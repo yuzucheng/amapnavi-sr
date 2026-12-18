@@ -1072,10 +1072,13 @@
   var target = {
     source: 'idle', hz: 0,
     ego: {
-      vKph: 0, cruiseKph: 0, limitKph: 0, engaged: false, steerDeg: 0, curvature: 0,
+      vKph: 0, cruiseKph: 0, limitKph: 0, engaged: false, latActive: false, longActive: false, cruiseMode: 'standby',
+      steerDeg: 0, curvature: 0,
       leftBlinker: false, rightBlinker: false, brakeLights: false,
       leftBlind: false, rightBlind: false, leftLineType: 0, rightLineType: 0,
-      laneChangeState: 'off', laneChangeDir: 'none', laneChangeProgress: 0, aEgo: 0, holdText: ''
+      laneChangeState: 'off', laneChangeDir: 'none', laneChangeProgress: 0,
+      aEgo: 0, planAccel: 0, planAccels: [], gasPressed: false, brakePressed: false,
+      brakeHold: false, allowThrottle: true, xState: '', activeLaneLine: false, holdText: ''
     },
     laneCount: 4, egoLaneIdx: 2, laneArrows: [],
     lanes: [], laneProbs: [0, 0, 0, 0], path: [], cars: [],
@@ -1090,7 +1093,12 @@
     navA1: 0, navK: 0, navBlend: 0, navKProf: new Float64Array(NAV_K_BINS), navKValidM: 0,
     interCam: 0, exitP: 0, interDist: null, rampDist: null, turnDist: 0, turnCamX: 0, turnCamZ: 0, unwrappedYaw: 0,
     laneW: 3.55, laneGlideX: 0,
-    scrollZ: 0, chevZ: 0, lanes: [null, null, null, null], path: null, cars: new Map()
+    scrollZ: 0, chevZ: 0, lanes: [null, null, null, null], path: null, cars: new Map(),
+    pathDyn: {
+      mode: 'cruise', accel: 0, farAccel: 0,
+      huePhase: 0, chevPhase: 0, flowDir: 1,
+      wHardBrake: 0, wBrake: 0, wDecel: 0, wAccel: 0, wHold: 0, wLatOnly: 0, wManual: 0
+    }
   };
   var lastMapPitch = -1, lastMapZoom = -1, glCtxLostTimer = null;
   var Z_SAMPLES = [0, 3, 6, 10, 15, 21, 28, 36, 45, 55, 67, 80, 95, 112, 130, 152, 178, 210, 250, 300];
@@ -2491,6 +2499,248 @@
     ctx.closePath();
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+  }
+
+  /* ── Authentic C3 (CarrotPilot) Dynamic Multi-State Rainbow Road Engine ──
+   * Supports 8 distinct morphologies with smooth hysteresis & zero curve seams:
+   * hard_brake | brake | decel | accel | cruise | hold | lat_only | manual */
+  function updateC3PathDynamics(dt) {
+    var pd = smooth.pathDyn;
+    if (!pd) return;
+    var e = target.ego || {};
+    var aEgo = (typeof e.aEgo === 'number' && isFinite(e.aEgo)) ? e.aEgo : 0;
+    var planA = (typeof e.planAccel === 'number' && isFinite(e.planAccel)) ? e.planAccel : aEgo;
+    var effA = aEgo * 0.68 + planA * 0.32;
+    var farA = effA;
+    if (Array.isArray(e.planAccels) && e.planAccels.length >= 3) {
+      var minFar = 99;
+      for (var i = 2; i < e.planAccels.length; i++) {
+        var av = e.planAccels[i];
+        if (typeof av === 'number' && isFinite(av) && av < minFar) minFar = av;
+      }
+      if (minFar < 90) farA = minFar;
+    }
+    var kA = 1 - Math.exp(-8.5 * dt);
+    pd.accel = lerp(pd.accel, effA, kA);
+    pd.farAccel = lerp(pd.farAccel, farA, 1 - Math.exp(-6.0 * dt));
+
+    var engaged = !!e.engaged;
+    var longOn = engaged && (e.longActive !== false) && (e.cruiseMode !== 'lat_only');
+    var latOnly = engaged && !longOn;
+    var ovtCrit = !!(target.overtake && target.overtake.level === 'critical');
+    var brakeOn = !!(e.brakeLights || e.brakePressed);
+    var gasOn = !!e.gasPressed;
+    var holdStr = e.holdText || '';
+    var holdOn = !!(e.brakeHold || holdStr.indexOf('驻车') >= 0 || holdStr.indexOf('保持') >= 0 ||
+      (engaged && smooth.vKph < 1.2 && (brakeOn || e.xState === 'e2eStop' || e.xState === 'softHold')));
+
+    var prev = pd.mode;
+    var brakeAccel = Math.min(aEgo, pd.accel);
+    var nextMode = 'cruise';
+    if (ovtCrit || brakeAccel < -1.80 || (brakeOn && brakeAccel < -1.50) ||
+        (prev === 'hard_brake' && (brakeAccel < -1.30 || (brakeOn && brakeAccel < -1.15)))) {
+      nextMode = 'hard_brake';
+    } else if (!longOn) {
+      nextMode = latOnly ? 'lat_only' : 'manual';
+    } else if (holdOn && smooth.vKph < 1.2) {
+      nextMode = 'hold';
+    } else if (brakeOn || pd.accel < -0.35 || planA < -0.45 || e.allowThrottle === false || e.xState === 'e2eStop' ||
+               (prev === 'decel' && pd.accel < -0.20)) {
+      nextMode = 'decel';
+    } else if (gasOn || pd.accel > 0.35 || planA > 0.45 || (prev === 'accel' && pd.accel > 0.20)) {
+      nextMode = 'accel';
+    } else {
+      nextMode = 'cruise';
+    }
+    pd.mode = nextMode;
+
+    var kW = 1 - Math.exp(-9.5 * dt);
+    pd.wHardBrake = lerp(pd.wHardBrake, nextMode === 'hard_brake' ? 1 : 0, kW);
+    pd.wBrake = lerp(pd.wBrake, nextMode === 'hard_brake' ? 1 : 0, kW);
+    pd.wDecel = lerp(pd.wDecel, nextMode === 'decel' ? 1 : 0, kW);
+    pd.wAccel = lerp(pd.wAccel, nextMode === 'accel' ? 1 : 0, kW);
+    pd.wHold = lerp(pd.wHold, nextMode === 'hold' ? 1 : 0, kW);
+    pd.wLatOnly = lerp(pd.wLatOnly, nextMode === 'lat_only' ? 1 : 0, kW);
+    pd.wManual = lerp(pd.wManual, nextMode === 'manual' ? 1 : 0, kW);
+
+    // Strictly speed-proportional forward flow: faster speed -> faster arrows, stopped -> 0!
+    var vKphNow = Math.max(0, smooth.vKph || 0);
+    var targetSpd = (vKphNow < 0.8 || nextMode === 'hold') ? 0.0 : clamp(vKphNow / 45.0, 0.04, 3.0);
+    pd.flowDir = lerp(pd.flowDir, targetSpd, 1 - Math.exp(-9.0 * dt));
+    if (vKphNow < 0.5 && pd.flowDir < 0.02) pd.flowDir = 0;
+    pd.huePhase = ((pd.huePhase + dt * (56 * pd.flowDir)) % 360 + 360) % 360;
+    pd.chevPhase += dt * (11.5 * pd.flowDir);
+  }
+
+  function c3RgbMix(a, b, k) {
+    return [
+      Math.round(lerp(a[0], b[0], k)),
+      Math.round(lerp(a[1], b[1], k)),
+      Math.round(lerp(a[2], b[2], k))
+    ];
+  }
+
+  function c3HslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360;
+    s = clamp(s, 0, 1); l = clamp(l, 0, 1);
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+    var m = l - c * 0.5, r = 0, g = 0, b = 0;
+    var sector = Math.floor(h * 6);
+    if (sector === 0) { r = c; g = x; }
+    else if (sector === 1) { r = x; g = c; }
+    else if (sector === 2) { g = c; b = x; }
+    else if (sector === 3) { g = x; b = c; }
+    else if (sector === 4) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  /* Pure 7-color rainbow ribbon (stays pure rainbow across ALL states!) */
+  function evalC3PathRgb(u, hueDeg, pd, t, interRedStop) {
+    return c3HslToRgb(hueDeg, 0.86, 0.51);
+  }
+
+  /* Clean translucent white border rails so rainbow ribbon stays pure */
+  function getC3RailStyle(pd, t, interRedStop) {
+    return { rgb: [255, 255, 255], alpha: 0.72, lw: 1.75, glowA: 0.16, pulse: 0.5 };
+  }
+
+  /* Interior forward ∧ arrow color: Cruise=White, Accel=Green, Decel=Orange, HardBrake=Red, CruiseOff=Blue */
+  function getC3ArrowRgb(pd, t, interRedStop) {
+    var pulse = 0.5 + 0.5 * Math.sin(t * 13.0);
+    var e = target.ego || {};
+    var rgb = [255, 255, 255]; // Cruise: pure white
+    var wOff = clamp(pd.wManual + pd.wLatOnly, 0, 1);
+    if (wOff > 0.02) rgb = c3RgbMix(rgb, [48, 156, 255], wOff); // Cruise OFF -> Blue
+    if (pd.wAccel > 0.02) rgb = c3RgbMix(rgb, e.gasPressed ? [56, 255, 192] : [34, 248, 146], pd.wAccel); // Accel -> Green
+    if (pd.wDecel > 0.02) rgb = c3RgbMix(rgb, [255, 168, 24], pd.wDecel); // Decel -> Orange
+    if (pd.wHardBrake > 0.02) rgb = c3RgbMix(rgb, c3RgbMix([255, 28, 44], [255, 92, 92], pulse * 0.30), pd.wHardBrake); // Hard Brake -> Red
+    if (pd.wHold > 0.02 || interRedStop) {
+      var hwAmt = Math.max(pd.wHold, interRedStop ? 0.85 : 0);
+      var hCol = interRedStop ? [255, 48, 60] : [255, 168, 24];
+      rgb = c3RgbMix(rgb, hCol, hwAmt);
+    }
+    return rgb;
+  }
+
+  function strokePathEdgeRails(leftPts, rightPts, pStart, pEnd, rail, weldEnd, visAlpha) {
+    var va = (typeof visAlpha === 'number') ? visAlpha : 1.0;
+    if (va < 0.04 || rail.alpha < 0.04) return;
+    var r = rail.rgb[0], g = rail.rgb[1], b = rail.rgb[2];
+    var x0 = pStart ? pStart.x : W * 0.5, y0 = pStart ? pStart.y : H;
+    var x1 = pEnd ? pEnd.x : W * 0.5, y1 = pEnd ? pEnd.y : 0;
+    if (Math.hypot(x1 - x0, y1 - y0) < 6) { x0 = W * 0.5; y0 = H; x1 = W * 0.5; y1 = 0; }
+    function makeRailGrad(aScale) {
+      var gr = ctx.createLinearGradient(x0, y0, x1, y1);
+      var aPeak = clamp(rail.alpha * aScale * va, 0, 1);
+      gr.addColorStop(0.00, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+      gr.addColorStop(0.08, 'rgba(' + r + ',' + g + ',' + b + ',' + aPeak.toFixed(3) + ')');
+      gr.addColorStop(0.65, 'rgba(' + r + ',' + g + ',' + b + ',' + (aPeak * 0.78).toFixed(3) + ')');
+      gr.addColorStop(1.00, 'rgba(' + r + ',' + g + ',' + b + ',' + (weldEnd ? (aPeak * 0.72).toFixed(3) : '0') + ')');
+      return gr;
+    }
+    function traceOpen(pts) {
+      ctx.beginPath();
+      var ok = false;
+      for (var i = 0; i < pts.length; i++) {
+        var p = pts[i]; if (!p) continue;
+        if (!ok) { ctx.moveTo(p.x, p.y); ok = true; } else ctx.lineTo(p.x, p.y);
+      }
+      return ok;
+    }
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (rail.glowA > 0.03) {
+      ctx.strokeStyle = makeRailGrad(rail.glowA / Math.max(0.05, rail.alpha));
+      ctx.lineWidth = rail.lw * 2.85;
+      if (traceOpen(leftPts)) ctx.stroke();
+      if (traceOpen(rightPts)) ctx.stroke();
+    }
+    ctx.strokeStyle = makeRailGrad(1.0);
+    ctx.lineWidth = rail.lw;
+    if (traceOpen(leftPts)) ctx.stroke();
+    if (traceOpen(rightPts)) ctx.stroke();
+    ctx.restore();
+  }
+
+  /* Authentic C3 3D Perspective Forward ∧ Arrows (rainbow ribbon stays pure; arrow COLOR indicates driving state!) */
+  function drawC3MainChevrons(road, cam, evalLat, sStart, maxS, hw, pd, t, interRedStop) {
+    if (maxS < 6.5) return;
+
+    var uStep = 0.34;
+    var uMax = Math.log((maxS + 16) / 16);
+    var phaseU = ((pd.chevPhase * 0.036) % uStep + uStep) % uStep;
+    var pulseFast = 0.5 + 0.5 * Math.sin(t * 13.0);
+    var aRgb = getC3ArrowRgb(pd, t, interRedStop);
+    var isColored = (pd.wAccel + pd.wDecel + pd.wHardBrake + pd.wHold + pd.wLatOnly + pd.wManual) > 0.25 || interRedStop;
+
+    var count = 0;
+    for (var u = phaseU; u < uMax && count < 14; u += uStep) {
+      var s = 16 * (Math.exp(u) - 1);
+      if (s < 2.6 || s > maxS - 2.4) continue;
+      count++;
+      var distFrac = clamp((s - sStart) / Math.max(1, maxS - sStart), 0, 1);
+      var fadeNear = clamp((s - 2.6) / 4.2, 0, 1);
+      var fadeFar = clamp((maxS - 2.4 - s) / Math.max(7.5, maxS * 0.26), 0, 1);
+      var fade = fadeNear * fadeFar;
+      if (fade < 0.06) continue;
+
+      var latC = evalLat(s);
+      var dLat = (evalLat(s + 1.4) - evalLat(Math.max(0, s - 1.4))) / 2.8;
+      var invL = 1.0 / Math.hypot(1.0, dLat);
+      var ts = invL, tl = dLat * invL;
+      var ns = -tl, nl = ts;
+
+      // Always point FORWARD (∧) — never reverse!
+      var cw = hw * 0.72 * (1 - 0.16 * distFrac);
+      var cl = 1.55 + s * 0.030;
+      var ct = 0.48 + s * 0.010;
+      var cPts = [
+        road.proj(s + ts * (cl * 0.62), latC + tl * (cl * 0.62), 0.034, cam),
+        road.proj(s - ts * (cl * 0.38) + ns * cw, latC - tl * (cl * 0.38) + nl * cw, 0.034, cam),
+        road.proj(s - ts * (cl * 0.38 + ct) + ns * (cw * 0.76), latC - tl * (cl * 0.38 + ct) + nl * (cw * 0.76), 0.034, cam),
+        road.proj(s + ts * (cl * 0.62 - ct), latC + tl * (cl * 0.62 - ct), 0.034, cam),
+        road.proj(s - ts * (cl * 0.38 + ct) - ns * (cw * 0.76), latC - tl * (cl * 0.38 + ct) - nl * (cw * 0.76), 0.034, cam),
+        road.proj(s - ts * (cl * 0.38) - ns * cw, latC - tl * (cl * 0.38) - nl * cw, 0.034, cam)
+      ];
+
+      var fillA = lerp(0.84, 0.96, Math.max(pd.wBrake, pd.wAccel, pd.wDecel));
+      if (pd.wHardBrake > 0.3) fillA = clamp(0.84 + 0.16 * pulseFast, 0, 1);
+      var fillCol = 'rgba(' + aRgb[0] + ',' + aRgb[1] + ',' + aRgb[2] + ',' + (fillA * fade).toFixed(3) + ')';
+      var strokeCol = isColored
+        ? ('rgba(14, 20, 32, ' + (0.64 * fade).toFixed(3) + ')')
+        : ('rgba(18, 26, 40, ' + (0.40 * fade).toFixed(3) + ')');
+      drawPoly(cPts, fillCol, strokeCol, isColored ? 1.35 : 0.95);
+    }
+  }
+
+  /* 3D Luminous Stop / Hold End Bar at stop-line or close lead during hold / braking */
+  function drawC3StopBar(road, cam, evalLat, sStop, hw, pd, t, interRedStop, hasCloseLead) {
+    var showStop = (pd.wHold > 0.25) || interRedStop || (pd.wBrake > 0.35 && hasCloseLead);
+    if (!showStop || sStop < 2.2 || sStop > 68) return;
+    var barAlpha = Math.max(pd.wHold, interRedStop ? 0.95 : 0, (pd.wBrake > 0.35 && hasCloseLead) ? pd.wBrake * 0.85 : 0);
+    var pulse = 0.5 + 0.5 * Math.sin(t * (pd.wHardBrake > 0.3 ? 12.0 : 4.2));
+    var latC = evalLat(sStop);
+    var w = hw * 1.08;
+    var isRed = interRedStop || pd.wBrake > 0.25 || target.ego.brakeLights || target.ego.brakePressed;
+    var r = isRed ? 255 : 255, g = isRed ? 54 : 196, b = isRed ? 68 : 64;
+    var halo = [
+      road.proj(sStop - 0.65, latC - w * 1.12, 0.036, cam),
+      road.proj(sStop + 0.65, latC - w * 1.12, 0.036, cam),
+      road.proj(sStop + 0.65, latC + w * 1.12, 0.036, cam),
+      road.proj(sStop - 0.65, latC + w * 1.12, 0.036, cam)
+    ];
+    drawPoly(halo, 'rgba(' + r + ',' + g + ',' + b + ',' + ((0.22 + 0.14 * pulse) * barAlpha).toFixed(3) + ')');
+    var core = [
+      road.proj(sStop - 0.22, latC - w, 0.042, cam),
+      road.proj(sStop + 0.22, latC - w, 0.042, cam),
+      road.proj(sStop + 0.22, latC + w, 0.042, cam),
+      road.proj(sStop - 0.22, latC + w, 0.042, cam)
+    ];
+    drawPoly(core, 'rgba(' + r + ',' + g + ',' + b + ',' + ((0.82 + 0.16 * pulse) * barAlpha).toFixed(3) + ')',
+      'rgba(255, 255, 255, ' + (0.72 * barAlpha).toFixed(3) + ')', 1.2);
   }
 
   /* Clean Daytime/Nighttime Procedural Map Terrain (hidden when real Amap JS Key is loaded!) */
@@ -4047,56 +4297,69 @@
     var branchJoinS = isTurningInter ? inter.stopZ : (isRampBranch ? Math.max(-2.0, ramp.startZ - 14.0) : 9999);
     if ((isTurningInter || isRampBranch) && branchJoinS < maxS) maxS = branchJoinS + 0.2;
     if (egoTurnDist > 0) maxS = 0;
+    var hasCloseLead = false;
     smooth.cars.forEach(function (sc) {
       if (sc.z > 3.5 && sc.z < maxS && sc.alpha > 0.25) {
         var carLat = sc.x - road.c3CenterX(sc.z);
         if (Math.abs(carLat - evalPathLat(sc.z)) < 1.55) {
           maxS = Math.min(maxS, sc.z - 2.3);
+          if (sc.z < 36) hasCloseLead = true;
         }
       }
     });
+    var pd = smooth.pathDyn;
     if (maxS > 3.0) {
-      var hw = target.ego.engaged ? (rainbowPath ? 1.06 : 0.94) : 0.68, bPts = [];
+      var baseW = rainbowPath ? 1.05 : (target.ego.engaged ? 0.94 : 0.68);
+      var hw = baseW, bPts = [], leftRailPts = [], rightRailPts = [];
       var sStart = -0.2;
       var segs = hasBridge ? 32 : (rainbowPath ? 56 : 48);
       for (var i = 0; i <= segs; i++) {
         var u = i / segs, s = sStart + (maxS - sStart) * u;
-        bPts.push(road.proj(s, evalPathLat(s) - hw * (1 - 0.16 * u), 0.026, cam));
+        var pL = road.proj(s, evalPathLat(s) - hw * (1 - 0.16 * u), 0.026, cam);
+        bPts.push(pL);
+        leftRailPts.push(pL);
       }
       for (var i = segs; i >= 0; i--) {
         var u = i / segs, s = sStart + (maxS - sStart) * u;
-        bPts.push(road.proj(s, evalPathLat(s) + hw * (1 - 0.16 * u), 0.026, cam));
+        var pR = road.proj(s, evalPathLat(s) + hw * (1 - 0.16 * u), 0.026, cam);
+        bPts.push(pR);
+        rightRailPts.push(pR);
       }
       var pN = road.proj(sStart, 0, 0, cam), pF = road.proj(maxS, evalPathLat(maxS), 0, cam);
-      var grad = ctx.createLinearGradient(0, pN ? pN.y : H, 0, pF ? pF.y : 0);
+      var yNear = pN ? pN.y : H, yFar = pF ? pF.y : 0;
+      var grad = ctx.createLinearGradient(0, yNear, 0, yFar);
       var isChanging = target.ego.laneChangeDir === 'left' || target.ego.laneChangeDir === 'right';
       var weldTurn = !!((isTurningInter && !interRedStop && inter && maxS >= inter.stopZ - 0.1) || (isRampBranch && maxS >= branchJoinS - 0.1));
-      if (rainbowPath && target.ego.engaged) {
-        var hs = (t * 72) % 360;
-        if (weldTurn) {
-          var spanHue = Math.max(0, branchJoinS) * 1.45;
-          grad.addColorStop(0.00, 'hsla(' + (hs % 360).toFixed(1) + ', 84%, 51%, 0.00)');
-          grad.addColorStop(0.10, 'hsla(' + ((hs + spanHue * 0.10) % 360).toFixed(1) + ', 84%, 51%, 0.62)');
-          grad.addColorStop(0.45, 'hsla(' + ((hs + spanHue * 0.45) % 360).toFixed(1) + ', 84%, 51%, 0.72)');
-          grad.addColorStop(0.80, 'hsla(' + ((hs + spanHue * 0.80) % 360).toFixed(1) + ', 84%, 51%, 0.68)');
-          grad.addColorStop(1.00, 'hsla(' + ((hs + spanHue) % 360).toFixed(1) + ', 84%, 51%, 0.68)');
-        } else {
-          grad.addColorStop(0.00, 'rgba(94, 242, 245, 0.00)');
-          grad.addColorStop(0.09, 'hsla(' + ((hs + 0) % 360) + ', 82%, 52%, 0.56)');
-          grad.addColorStop(0.24, 'hsla(' + ((hs + 58) % 360) + ', 86%, 50%, 0.72)');
-          grad.addColorStop(0.46, 'hsla(' + ((hs + 128) % 360) + ', 84%, 47%, 0.64)');
-          grad.addColorStop(0.68, 'hsla(' + ((hs + 204) % 360) + ', 86%, 50%, 0.48)');
-          grad.addColorStop(0.88, 'hsla(' + ((hs + 278) % 360) + ', 84%, 52%, 0.24)');
-          grad.addColorStop(1.00, 'hsla(' + ((hs + 335) % 360) + ', 84%, 52%, 0.00)');
+      var railStyle = getC3RailStyle(pd, t, interRedStop);
+      if (rainbowPath) {
+        var hs = pd.huePhase;
+        var baseA = 0.72;
+        var stops = weldTurn
+          ? [[0.00, 0.00], [0.10, 0.84], [0.45, 0.98], [0.80, 0.92], [1.00, 0.92]]
+          : [[0.00, 0.00], [0.09, 0.78], [0.24, 1.00], [0.46, 0.88], [0.68, 0.66], [0.88, 0.34], [1.00, 0.00]];
+        var spanHue = weldTurn ? Math.max(0, branchJoinS) * 1.45 : 335;
+        for (var si = 0; si < stops.length; si++) {
+          var su = stops[si][0], sa = stops[si][1] * baseA;
+          var cRgb = evalC3PathRgb(su, (hs + spanHue * su) % 360, pd, t, interRedStop);
+          grad.addColorStop(su, 'rgba(' + cRgb[0] + ',' + cRgb[1] + ',' + cRgb[2] + ',' + sa.toFixed(3) + ')');
         }
-      } else if (!target.ego.engaged) {
-        grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.08, 'rgba(255,255,255,0.34)'); grad.addColorStop(0.70, 'rgba(255,255,255,0.20)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-      } else if (isChanging) {
-        grad.addColorStop(0, 'rgba(20, 210, 175, 0)'); grad.addColorStop(0.08, 'rgba(20, 210, 175, 0.62)'); grad.addColorStop(0.68, 'rgba(45, 212, 191, 0.36)'); grad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        drawPoly(bPts, grad);
+        strokePathEdgeRails(leftRailPts, rightRailPts, pN, pF, railStyle, weldTurn, 1.0);
+        drawC3MainChevrons(road, cam, evalPathLat, sStart, maxS, hw, pd, t, interRedStop);
+        drawC3StopBar(road, cam, evalPathLat, maxS, hw, pd, t, interRedStop, hasCloseLead);
       } else {
-        grad.addColorStop(0, 'rgba(56, 224, 210, 0)'); grad.addColorStop(0.08, 'rgba(56, 224, 210, 0.58)'); grad.addColorStop(0.68, 'rgba(94, 234, 212, 0.42)'); grad.addColorStop(1, weldTurn ? 'rgba(56, 224, 210, 0.56)' : 'rgba(94, 234, 212, 0)');
+        if (!target.ego.engaged) {
+          grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.08, 'rgba(255,255,255,0.34)'); grad.addColorStop(0.70, 'rgba(255,255,255,0.20)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+        } else if (isChanging) {
+          grad.addColorStop(0, 'rgba(20, 210, 175, 0)'); grad.addColorStop(0.08, 'rgba(20, 210, 175, 0.62)'); grad.addColorStop(0.68, 'rgba(45, 212, 191, 0.36)'); grad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(56, 224, 210, 0)'); grad.addColorStop(0.08, 'rgba(56, 224, 210, 0.58)'); grad.addColorStop(0.68, 'rgba(94, 234, 212, 0.42)'); grad.addColorStop(1, weldTurn ? 'rgba(56, 224, 210, 0.56)' : 'rgba(94, 234, 212, 0)');
+        }
+        drawPoly(bPts, grad);
+        if (pd.wBrake > 0.2 || pd.wHardBrake > 0.2) {
+          strokePathEdgeRails(leftRailPts, rightRailPts, pN, pF, railStyle, weldTurn, 0.92);
+        }
       }
-      drawPoly(bPts, grad);
     }
 
     // 11b. Smooth Curved Turn / Highway Exit-Ramp Guidance Ribbon + Seamless Rainbow + Flowing 3D Chevrons
@@ -4111,8 +4374,9 @@
       }
       if (builtArc && arc.length >= 4 && totalL > 4) {
         road.turnArc = builtArc;
-        var isRb = !!(rainbowPath && target.ego.engaged);
-        var rbHs = (t * 72) % 360;
+        var isRb = !!rainbowPath;
+        var rbHs = pd.huePhase;
+        var arcRailStyle = getC3RailStyle(pd, t, interRedStop);
         var visAlpha = isTurningInter
           ? (clamp((175 - inter.stopZ) / 35, 0.25, 1.0) * (interRedStop ? 0.56 : 1.0))
           : clamp((250 - ramp.startZ) / 55, 0.35, 1.0);
@@ -4140,37 +4404,40 @@
             if (arc[i].d < startCut) continue;
             hPts.push(road.proj(arc[i].s - arc[i].tl * haloW, arc[i].l + arc[i].ts * haloW, 0.032, cam));
           }
-          var haloCol = isRb
-            ? ('hsla(' + ((rbHs + 165) % 360) + ', 86%, 60%, ' + (0.16 * visAlpha * turnGuideFade).toFixed(3) + ')')
-            : ('rgba(20, 230, 184, ' + (0.19 * visAlpha * turnGuideFade).toFixed(3) + ')');
+          var hRgb = isRb ? evalC3PathRgb(0.35, (rbHs + 165) % 360, pd, t, interRedStop) : [20, 230, 184];
+          var haloCol = 'rgba(' + hRgb[0] + ',' + hRgb[1] + ',' + hRgb[2] + ',' + ((isRb ? 0.18 : 0.19) * visAlpha * turnGuideFade).toFixed(3) + ')';
           drawPoly(hPts, haloCol);
         }
 
         // Layer 2: Crisp guidance ribbon core (single ultra-smooth full-DPR polygon clipped over an opaque offscreen curve-rainbow -> ZERO "一格一格" double-alpha seams & ZERO sharp corners!)
-        var coreW = isRb ? lerp(1.06, 1.08, turnGuideFade) : lerp(0.94, 0.98, turnGuideFade);
+        var coreW = isRb ? lerp(1.05, 1.08, turnGuideFade) : lerp(0.94, 0.98, turnGuideFade);
         var maxRibbonDist = startCut + lerp(260, 480, turnGuideFade);
-        var rPts = [];
+        var rPts = [], rLeftPts = [], rRightPts = [];
         for (var i = 0; i < arc.length; i++) {
           if (arc[i].d > maxRibbonDist) break;
           var w = coreW * (1 - 0.14 * clamp((arc[i].d - startCut) / 260, 0, 1));
           if (arc[i].d < startCut && i + 1 < arc.length && arc[i + 1].d > startCut) {
             var q0 = sampleArc(startCut);
-            rPts.push(road.proj(q0.s + q0.tl * w, q0.l - q0.ts * w, 0.036, cam));
+            var p0L = road.proj(q0.s + q0.tl * w, q0.l - q0.ts * w, 0.036, cam);
+            rPts.push(p0L); rLeftPts.push(p0L);
             continue;
           }
           if (arc[i].d < startCut) continue;
-          rPts.push(road.proj(arc[i].s + arc[i].tl * w, arc[i].l - arc[i].ts * w, 0.036, cam));
+          var piL = road.proj(arc[i].s + arc[i].tl * w, arc[i].l - arc[i].ts * w, 0.036, cam);
+          rPts.push(piL); rLeftPts.push(piL);
         }
         for (var i = arc.length - 1; i >= 0; i--) {
           if (arc[i].d > maxRibbonDist) continue;
           var w = coreW * (1 - 0.14 * clamp((arc[i].d - startCut) / 260, 0, 1));
           if (arc[i].d < startCut && i + 1 < arc.length && arc[i + 1].d > startCut) {
             var q0 = sampleArc(startCut);
-            rPts.push(road.proj(q0.s - q0.tl * w, q0.l + q0.ts * w, 0.036, cam));
+            var p0R = road.proj(q0.s - q0.tl * w, q0.l + q0.ts * w, 0.036, cam);
+            rPts.push(p0R); rRightPts.push(p0R);
             continue;
           }
           if (arc[i].d < startCut) continue;
-          rPts.push(road.proj(arc[i].s - arc[i].tl * w, arc[i].l + arc[i].ts * w, 0.036, cam));
+          var piR = road.proj(arc[i].s - arc[i].tl * w, arc[i].l + arc[i].ts * w, 0.036, cam);
+          rPts.push(piR); rRightPts.push(piR);
         }
         var qStart = sampleArc(startCut);
         var qEnd = sampleArc(Math.min(totalL, maxRibbonDist));
@@ -4178,7 +4445,7 @@
         var pb = road.proj(qEnd.s, qEnd.l, 0.036, cam);
 
         if (isRb) {
-          // 1) Paint 100% OPAQUE rainbow gradient following the exact curve onto half-res rbCanvas (opaque overlap = ZERO stripe seams!)
+          // 1) Paint 100% OPAQUE state-aware C3 rainbow gradient following the exact curve onto half-res rbCanvas (opaque overlap = ZERO stripe seams!)
           rbCtx.save();
           rbCtx.setTransform(1, 0, 0, 1, 0, 0);
           rbCtx.clearRect(0, 0, rbCanvas.width, rbCanvas.height);
@@ -4196,6 +4463,7 @@
             rbDists.push(dCur);
           }
           var hueBase = (rbHs + Math.max(0, branchJoinS) * 1.45) % 360;
+          var rbSpan = Math.max(1.0, rbEnd - startCut);
           for (var si = 0; si < rbDists.length - 1; si++) {
             var d0 = rbDists[si], d1 = Math.min(rbEnd, rbDists[si + 1] + 0.35);
             var qa = sampleArc(d0), qb = sampleArc(d1);
@@ -4207,9 +4475,13 @@
             if (!pAL || !pAR || !pBL || !pBR) continue;
             var pMAx = (pAL.x + pAR.x) * 0.5, pMAy = (pAL.y + pAR.y) * 0.5;
             var pMBx = (pBL.x + pBR.x) * 0.5, pMBy = (pBL.y + pBR.y) * 0.5;
+            var u0 = clamp((d0 - startCut) / rbSpan, 0, 1);
+            var u1 = clamp((d1 - startCut) / rbSpan, 0, 1);
+            var c0 = evalC3PathRgb(u0, (hueBase + Math.max(0, d0 - startCut) * 1.55) % 360, pd, t, interRedStop);
+            var c1 = evalC3PathRgb(u1, (hueBase + Math.max(0, d1 - startCut) * 1.55) % 360, pd, t, interRedStop);
             var sg = rbCtx.createLinearGradient(pMAx, pMAy, pMBx, pMBy);
-            sg.addColorStop(0, 'hsl(' + ((hueBase + Math.max(0, d0 - startCut) * 1.55) % 360).toFixed(1) + ', 84%, 51%)');
-            sg.addColorStop(1, 'hsl(' + ((hueBase + Math.max(0, d1 - startCut) * 1.55) % 360).toFixed(1) + ', 84%, 51%)');
+            sg.addColorStop(0, 'rgb(' + c0[0] + ',' + c0[1] + ',' + c0[2] + ')');
+            sg.addColorStop(1, 'rgb(' + c1[0] + ',' + c1[1] + ',' + c1[2] + ')');
             rbCtx.beginPath();
             rbCtx.moveTo(pAL.x, pAL.y); rbCtx.lineTo(pBL.x, pBL.y);
             rbCtx.lineTo(pBR.x, pBR.y); rbCtx.lineTo(pAR.x, pAR.y);
@@ -4242,10 +4514,12 @@
           if (rOk) {
             ctx.closePath();
             ctx.clip();
-            ctx.globalAlpha = 0.68 * visAlpha;
+            ctx.globalAlpha = 0.72 * visAlpha;
             ctx.drawImage(rbCanvas, 0, 0, W, H);
           }
           ctx.restore();
+          // 3) State-aware C3 dual edge rails along the curved turn / ramp ribbon!
+          strokePathEdgeRails(rLeftPts, rRightPts, pa, pb, arcRailStyle, false, visAlpha);
         } else {
           var rg = (pa && pb) ? ctx.createLinearGradient(pa.x, pa.y, pb.x, pb.y) : null;
           if (rg) {
@@ -4262,33 +4536,42 @@
           }
         }
 
-        // Layer 3: Animated flowing 3D chevron arrowheads (only during turn/exit guidance; completely gone once back in normal driving!)
-        if (turnGuideFade > 0.02) {
-          var chevStep = isRampBranch ? 9.0 : 4.8;
-          var chevSpeed = isRampBranch ? 16.0 : (interRedStop ? 3.2 : 8.2);
-          var chevPhase = (t * chevSpeed) % chevStep;
-          var tipDist = Math.min(totalL - 5.0, isRampBranch ? 64.0 : (tt === 'uturn' ? 22.0 : 28.0));
-          for (var cd = chevPhase + 1.4; cd < totalL - 4.0; cd += chevStep) {
-            if (cd < egoTurnDist + (isRampBranch ? 4.0 : 2.4)) continue;
-            if (Math.abs(cd - tipDist) < (isRampBranch ? 3.6 : 2.2)) continue;
-            var q = sampleArc(cd);
-            var fade = clamp(cd / 3.0, 0, 1) * clamp((totalL - cd) / 14.0, 0, 1) * visAlpha * turnGuideFade;
-            if (fade <= 0.05) continue;
-            var ns = q.tl, nl = -q.ts; // unit right normal in (s, lat)
-            var cw = isRampBranch ? 0.84 : 0.72, cl = isRampBranch ? 1.55 : 1.05, ct = isRampBranch ? 0.50 : 0.36;
-            var cPts = [
-              road.proj(q.s + q.ts * (cl * 0.55), q.l + q.tl * (cl * 0.55), 0.044, cam),
-              road.proj(q.s - q.ts * (cl * 0.45) + ns * cw, q.l - q.tl * (cl * 0.45) + nl * cw, 0.044, cam),
-              road.proj(q.s - q.ts * (cl * 0.45 + ct) + ns * (cw - 0.16), q.l - q.tl * (cl * 0.45 + ct) + nl * (cw - 0.16), 0.044, cam),
-              road.proj(q.s + q.ts * (cl * 0.55 - ct), q.l + q.tl * (cl * 0.55 - ct), 0.044, cam),
-              road.proj(q.s - q.ts * (cl * 0.45 + ct) - ns * (cw - 0.16), q.l - q.tl * (cl * 0.45 + ct) - nl * (cw - 0.16), 0.044, cam),
-              road.proj(q.s - q.ts * (cl * 0.45) - ns * cw, q.l - q.tl * (cl * 0.45) - nl * cw, 0.044, cam)
-            ];
-            drawPoly(cPts, 'rgba(240, 255, 252, ' + (0.90 * fade).toFixed(3) + ')');
+        // Layer 3: Animated forward 3D chevron arrowheads (ALWAYS forward ∧; color encodes driving state!)
+        if (turnGuideFade > 0.02 || isRb) {
+          var arcChevAlpha = isRb ? Math.max(turnGuideFade, 0.88) : turnGuideFade;
+          if (arcChevAlpha > 0.04) {
+            var chevStep = isRampBranch ? 9.5 : 5.2;
+            var chevPhase = isRb
+              ? (((pd.chevPhase * (isRampBranch ? 1.15 : 0.72)) % chevStep + chevStep) % chevStep)
+              : ((t * (isRampBranch ? 16.0 : (interRedStop ? 3.2 : 8.2))) % chevStep);
+            var tipDist = Math.min(totalL - 5.0, isRampBranch ? 64.0 : (tt === 'uturn' ? 22.0 : 28.0));
+            var arcArrowRgb = isRb ? getC3ArrowRgb(pd, t, interRedStop) : [240, 255, 252];
+            for (var cd = chevPhase + 1.4; cd < totalL - 4.0; cd += chevStep) {
+              if (cd < egoTurnDist + (isRampBranch ? 4.0 : 2.4)) continue;
+              if (turnGuideFade > 0.08 && Math.abs(cd - tipDist) < (isRampBranch ? 3.6 : 2.2)) continue;
+              var q = sampleArc(cd);
+              var fade = clamp(cd / 3.0, 0, 1) * clamp((totalL - cd) / 14.0, 0, 1) * visAlpha * arcChevAlpha;
+              if (fade <= 0.05) continue;
+              var ns = q.tl, nl = -q.ts; // unit right normal in (s, lat)
+              var cw = isRampBranch ? 0.82 : 0.72;
+              var cl = isRampBranch ? 1.55 : 1.08;
+              var ct = isRampBranch ? 0.48 : 0.36;
+              var cPts = [
+                road.proj(q.s + q.ts * (cl * 0.55), q.l + q.tl * (cl * 0.55), 0.044, cam),
+                road.proj(q.s - q.ts * (cl * 0.45) + ns * cw, q.l - q.tl * (cl * 0.45) + nl * cw, 0.044, cam),
+                road.proj(q.s - q.ts * (cl * 0.45 + ct) + ns * (cw - 0.16), q.l - q.tl * (cl * 0.45 + ct) + nl * (cw - 0.16), 0.044, cam),
+                road.proj(q.s + q.ts * (cl * 0.55 - ct), q.l + q.tl * (cl * 0.55 - ct), 0.044, cam),
+                road.proj(q.s - q.ts * (cl * 0.45 + ct) - ns * (cw - 0.16), q.l - q.tl * (cl * 0.45 + ct) - nl * (cw - 0.16), 0.044, cam),
+                road.proj(q.s - q.ts * (cl * 0.45) - ns * cw, q.l - q.tl * (cl * 0.45) - nl * cw, 0.044, cam)
+              ];
+              var chevFill = 'rgba(' + arcArrowRgb[0] + ',' + arcArrowRgb[1] + ',' + arcArrowRgb[2] + ',' + (0.92 * fade).toFixed(3) + ')';
+              var chevStroke = isRb ? ('rgba(14, 20, 32, ' + (0.58 * fade).toFixed(3) + ')') : null;
+              drawPoly(cPts, chevFill, chevStroke, chevStroke ? 1.15 : 0);
+            }
           }
 
           // Layer 4: Bold glowing directional arrow tip pointing down the exit cross-street (fades out & hides once passed)
-          if (tipDist > egoTurnDist + 2.2) {
+          if (turnGuideFade > 0.04 && tipDist > egoTurnDist + 2.2) {
             var qt = sampleArc(tipDist);
             var tns = qt.tl, tnl = -qt.ts;
             var aPts = [
@@ -4606,6 +4889,7 @@
     smooth.laneW = lerp(smooth.laneW || LANE_W, clamp(target.laneWidthM || LANE_W, 3.1, 4.0), kSlow);
     var vMps = smooth.vKph / 3.6;
     if (vMps > 0.2 && !target.ego.scrollLock) { smooth.scrollZ += vMps * dt; smooth.chevZ += vMps * 0.85 * dt; }
+    updateC3PathDynamics(dt);
 
     // Silky ego-lane glide: smooth continuous lane-change motion (zero sudden jump!)
     var dLane = target.egoLaneIdx - smooth.lastEgoLaneIdx;
@@ -5263,7 +5547,7 @@
       { sec: 'SR 视图与主题', rows: [
         { t: 'local_sel', k: 'view_mode', name: '显示模式', desc: '融合模式叠加高德 3D 矢量底图；纯 SR 专注智驾渲染', opts: [['fusion', 'SR + 地图融合'], ['sr', '纯 SR 视角'], ['map', '全览地图']] },
         { t: 'local_sel', k: 'theme_mode', name: '日间 / 夜间模式', desc: '自动模式随车机深色模式与日落时间 (18:30–06:30) 切换并自动开关大灯', opts: [['auto', '自动（跟随时间/系统）'], ['day', '浅色日间'], ['night', '深色夜间']] },
-        { t: 'local_sw', k: 'rainbow_path', name: '全长彩虹引导路径', desc: '开启后规划路径以彩虹流光贯穿至前车/远端' }
+        { t: 'local_sw', k: 'rainbow_path', name: 'C3 动态彩虹路径', desc: '按巡航/加速/减速/刹车/急刹/驻车自动切换彩虹流光、双侧边线与箭簇形态' }
       ]},
       { sec: '语音与感知日志', rows: [
         { t: 'sw', k: 'app_speak', name: '全局语音播报', desc: '播报关键系统事件与限速变化' },

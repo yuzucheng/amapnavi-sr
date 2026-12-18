@@ -102,6 +102,17 @@
       <button id="btnSigR">➡右灯</button>
     </div>
 
+    <div class="group" id="driveGroup">
+      <button data-drive="cruise" class="active">🌈 巡航</button>
+      <button data-drive="accel">⚡ 加速</button>
+      <button data-drive="decel">🟠 减速</button>
+      <button data-drive="brake">🔴 刹车</button>
+      <button data-drive="hard_brake">🚨 急刹</button>
+      <button data-drive="hold">🅿 驻车</button>
+      <button data-drive="lat_only">🌀 仅转向</button>
+      <button data-drive="manual">✋ 手动</button>
+    </div>
+
     <div class="slider-wrap">
       <span>距离</span>
       <input id="distSlider" type="range" min="-20" max="180" step="1" value="88" />
@@ -250,6 +261,7 @@
     portrait: false,
     amapLoaded: false,
     ready: false,
+    driveMode: 'cruise',
     traffic: []
   };
 
@@ -522,6 +534,19 @@
     var mergedOut = (state.phase === 'turning' && state.turnDist > (isRampNow ? 115 : (sc.turnType === 'roundabout_enter' ? 68 : 30)));
     var exitName = isRampNow ? (state.scene === 'subfork' ? '连霍高速匝道' : '金水立交匝道') : (sc.turnType === 'uturn' ? sc.curRoad : sc.road);
     var inTunnelNow = (state.scene === 'tunnel' && d <= 2 && d >= -145);
+    var dm = state.driveMode || 'cruise';
+    var simEngaged = (dm !== 'manual');
+    var simLat = (dm !== 'manual');
+    var simLong = (dm !== 'manual' && dm !== 'lat_only');
+    var simAEgo = dm === 'accel' ? 1.45 : dm === 'decel' ? -0.68 : dm === 'brake' ? -1.42 : dm === 'hard_brake' ? -2.95 : (state.braking ? -1.35 : 0.02);
+    var simPlanAccels = dm === 'decel' ? [-0.65, -0.72, -0.80, -0.85, -0.70, -0.50, -0.30, -0.15]
+      : dm === 'brake' ? [-1.40, -1.55, -1.60, -1.45, -1.20, -0.90, -0.50, -0.20]
+      : dm === 'hard_brake' ? [-2.95, -3.10, -2.80, -2.40, -1.80, -1.20, -0.60, -0.20]
+      : dm === 'accel' ? [1.45, 1.35, 1.15, 0.95, 0.72, 0.45, 0.25, 0.10]
+      : [0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    var simBrakeLights = (dm === 'brake' || dm === 'hard_brake' || dm === 'hold' || state.braking);
+    var simHold = (dm === 'hold') || (state.playing && state.curV < 0.2 && state.braking);
+    var simVkph = (dm === 'hold') ? 0 : (dm === 'accel' ? Math.max(state.curV * 3.6, sc.vKph + 12) : state.curV * 3.6);
     post('sr_state', {
       payload: {
         source: 'c3', hz: 20,
@@ -538,22 +563,33 @@
         path: path,
         cars: cars,
         ego: {
-          vKph: state.curV * 3.6,
+          vKph: simVkph,
           cruiseKph: sc.cruiseKph,
           limitKph: sc.limitKph,
-          engaged: true,
+          engaged: simEngaged,
+          latActive: simLat,
+          longActive: simLong,
+          cruiseMode: !simEngaged ? 'standby' : (simLong ? 'active' : 'lat_only'),
           steerDeg: 0,
           curvature: 0,
           // Strictly read real turn-signal state (NEVER auto-faked from navigation turn direction!)
           leftBlinker: !!state.sigLeft,
           rightBlinker: !!state.sigRight,
-          brakeLights: state.braking,
+          brakeLights: simBrakeLights,
+          brakePressed: (dm === 'brake' || dm === 'hard_brake'),
+          gasPressed: false,
+          brakeHold: simHold,
+          allowThrottle: (dm !== 'decel' && dm !== 'brake' && dm !== 'hard_brake' && dm !== 'hold'),
+          aEgo: simAEgo,
+          planAccel: simAEgo,
+          planAccels: simPlanAccels,
+          xState: dm === 'hold' ? 'softHold' : (dm === 'decel' || dm === 'brake' ? 'e2eStop' : 'cruise'),
           leftLineType: sc.egoLaneIdx === 0 ? 1 : 0,
           rightLineType: sc.egoLaneIdx === sc.laneCount - 1 ? 1 : 0,
           turnDist: state.phase === 'turning' ? state.turnDist : 0,
-          scrollLock: state.phase === 'turning',
+          scrollLock: state.phase === 'turning' || dm === 'hold',
           resetSnap: !!state.pendingReset,
-          holdText: (state.playing && state.curV < 0.2 && state.braking) ? '红灯驻车等待' : ''
+          holdText: simHold ? (dm === 'hold' ? '驻车保持' : '红灯驻车等待') : ''
         },
         nav: {
           active: true,
@@ -649,6 +685,18 @@
   btnSigR.addEventListener('click', function () {
     state.sigRight = !state.sigRight;
     if (state.sigRight) state.sigLeft = false;
+    updateUi();
+    pushFrame();
+  });
+
+  document.getElementById('driveGroup').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-drive]');
+    if (!b) return;
+    state.driveMode = b.dataset.drive;
+    document.querySelectorAll('#driveGroup button').forEach(function (x) {
+      x.classList.toggle('active', x === b);
+      x.classList.toggle('red-active', x === b && (state.driveMode === 'brake' || state.driveMode === 'hard_brake'));
+    });
     updateUi();
     pushFrame();
   });

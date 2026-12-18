@@ -146,6 +146,23 @@ object SrStateAssembler {
         val aEgo = carState?.num("aEgo")
             ?: (carControl?.map("actuators")?.get("accel") as? Number)?.toFloat()
             ?: 0f
+        val longAccels = longPlan?.floatList("accels")
+        val planAccel = longAccels?.firstOrNull() ?: aEgo
+        val planAccelsJson = JSONArray()
+        if (longAccels != null && longAccels.isNotEmpty()) {
+            val sampleCount = minOf(8, longAccels.size)
+            val denom = (sampleCount - 1).coerceAtLeast(1)
+            for (si in 0 until sampleCount) {
+                val idx = ((si.toFloat() / denom) * (longAccels.size - 1)).toInt().coerceIn(0, longAccels.size - 1)
+                planAccelsJson.put(round2(longAccels[idx]))
+            }
+        }
+        val gasPressed = carState?.bool("gasPressed") == true
+        val brakePressed = (carState?.bool("brakePressed") == true) || op.break_press
+        val brakeHoldActive = (carState?.bool("brakeHoldActive") == true) || ((carState?.int("softHoldActive") ?: 0) > 0)
+        val allowThrottle = longPlan?.bool("allowThrottle") ?: true
+        val xState = longPlan?.str("xState").orEmpty()
+        val activeLaneLine = controls?.bool("activeLaneLine") == true
 
         val manualLcActive = (srManualLcAction != LaneChangeAction.KEEP && now < srManualLcUntilMs)
         val leftBlinker = (carState?.bool("leftBlinker") == true) ||
@@ -154,7 +171,7 @@ object SrStateAssembler {
         val rightBlinker = (carState?.bool("rightBlinker") == true) ||
             (manualLcActive && srManualLcAction == LaneChangeAction.RIGHT) ||
             (act.overtakeCmdSent && act.overtakeAction == LaneChangeAction.RIGHT)
-        val brakeLights = (carState?.bool("brakeLights") == true) || op.break_press || (aEgo < -0.6f)
+        val brakeLights = (carState?.bool("brakeLights") == true) || brakePressed || (aEgo < -0.6f)
 
         val leftBlind = (carState?.bool("leftBlindspot") == true) || op.left_blindspot || op.blind_car_l || op.lidar_lblind
         val rightBlind = (carState?.bool("rightBlindspot") == true) || op.right_blindspot || op.blind_car_r || op.lidar_rblind
@@ -345,6 +362,14 @@ object SrStateAssembler {
                 put("laneChangeDir", rawLcDir)
                 put("laneChangeProgress", round2(lcProgress))
                 put("aEgo", round2(aEgo))
+                put("planAccel", round2(planAccel))
+                put("planAccels", planAccelsJson)
+                put("gasPressed", gasPressed)
+                put("brakePressed", brakePressed)
+                put("brakeHold", brakeHoldActive)
+                put("allowThrottle", allowThrottle)
+                put("xState", xState)
+                put("activeLaneLine", activeLaneLine)
                 put("holdText", holdText)
             })
         }
