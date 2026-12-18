@@ -2601,26 +2601,34 @@
     return c3HslToRgb(hueDeg, 0.86, 0.51);
   }
 
-  /* Clean translucent white border rails so rainbow ribbon stays pure */
+  /* Edge rails share the exact same continuous state color as the interior arrows! */
   function getC3RailStyle(pd, t, interRedStop) {
-    return { rgb: [255, 255, 255], alpha: 0.72, lw: 1.75, glowA: 0.16, pulse: 0.5 };
+    return { rgb: getC3ArrowRgb(pd, t, interRedStop), alpha: 0.88, lw: 2.0, glowA: 0.26, pulse: 0.5 };
   }
 
-  /* Interior forward ∧ arrow color: Cruise=White, Accel=Green, Decel=Orange, HardBrake=Red, CruiseOff=Blue */
+  /* Continuous arrow color: Cruise=Fresh Green -> Accel=Deeper Vivid Green; Decel/Brake=Yellow->Orange->Red; CruiseOff=Blue */
   function getC3ArrowRgb(pd, t, interRedStop) {
     var pulse = 0.5 + 0.5 * Math.sin(t * 13.0);
     var e = target.ego || {};
-    var rgb = [255, 255, 255]; // Cruise: pure white
-    var wOff = clamp(pd.wManual + pd.wLatOnly, 0, 1);
-    if (wOff > 0.02) rgb = c3RgbMix(rgb, [48, 156, 255], wOff); // Cruise OFF -> Blue
-    if (pd.wAccel > 0.02) rgb = c3RgbMix(rgb, e.gasPressed ? [56, 255, 192] : [34, 248, 146], pd.wAccel); // Accel -> Green
-    if (pd.wDecel > 0.02) rgb = c3RgbMix(rgb, [255, 168, 24], pd.wDecel); // Decel -> Orange
-    if (pd.wHardBrake > 0.02) rgb = c3RgbMix(rgb, c3RgbMix([255, 28, 44], [255, 92, 92], pulse * 0.30), pd.wHardBrake); // Hard Brake -> Red
-    if (pd.wHold > 0.02 || interRedStop) {
-      var hwAmt = Math.max(pd.wHold, interRedStop ? 0.85 : 0);
-      var hCol = interRedStop ? [255, 48, 60] : [255, 168, 24];
-      rgb = c3RgbMix(rgb, hCol, hwAmt);
+    var a = pd.accel;
+    if (e.brakeLights || e.brakePressed) a = Math.min(a, -0.95);
+    if (interRedStop) a = Math.min(a, -1.65);
+
+    var rgb;
+    if (a >= 0) {
+      if (a <= 0.75) rgb = c3RgbMix([128, 248, 168], [38, 242, 114], a / 0.75);
+      else rgb = c3RgbMix([38, 242, 114], [0, 220, 58], clamp((a - 0.75) / 1.10, 0, 1));
+    } else {
+      var d = -a;
+      if (d <= 0.35) rgb = c3RgbMix([128, 248, 168], [248, 222, 56], d / 0.35);
+      else if (d <= 0.90) rgb = c3RgbMix([248, 222, 56], [255, 146, 24], (d - 0.35) / 0.55);
+      else if (d <= 1.60) rgb = c3RgbMix([255, 146, 24], [255, 62, 38], (d - 0.90) / 0.70);
+      else rgb = c3RgbMix([255, 62, 38], [255, 14, 30], clamp((d - 1.60) / 0.90, 0, 1));
+      if (pd.wHardBrake > 0.2) rgb = c3RgbMix(rgb, [255, 76, 82], pulse * 0.22 * pd.wHardBrake);
     }
+
+    var wOff = clamp(pd.wManual + pd.wLatOnly, 0, 1) * (1.0 - pd.wHardBrake);
+    if (wOff > 0.02) rgb = c3RgbMix(rgb, [48, 156, 255], wOff);
     return rgb;
   }
 
