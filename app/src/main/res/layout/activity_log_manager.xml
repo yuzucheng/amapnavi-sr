@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  日志管理页
+    · 列表模式：主日志(app/) 与 超车日志(overtake/) 分成两块，各自独立滚动；
+                每行左侧有勾选框(用于分享)，点击行本身进入内容查看
+    · 内容模式：用 UTF-8 读取并显示(与写入编码一致，不会乱码)，可分享 / 删除
+    · 顶部：刷新 / 分享(分享勾选的) / 全删(删掉全部日志) / 删除(当前文件) / 返回
+    · 入口：设置页「日志管理」按钮
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FFFFFF"
+    android:padding="6dp">
+
+    <!-- 顶部栏：标题 + 刷新/分享/全删/删除/返回 -->
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="4dp">
+
+        <TextView
+            android:id="@+id/tvLogTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="日志管理"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#D84315"
+            android:maxLines="1"
+            android:ellipsize="middle"/>
+
+        <Button
+            android:id="@+id/btnLogRefresh"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:layout_marginEnd="5dp"
+            android:text="刷新"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/btn_green"/>
+
+        <!-- 列表模式：分享勾选的日志 -->
+        <Button
+            android:id="@+id/btnLogShare"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:layout_marginEnd="5dp"
+            android:text="分享"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/btn_blue"/>
+
+        <!-- 列表模式：删除全部日志 -->
+        <Button
+            android:id="@+id/btnLogDeleteAll"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:layout_marginEnd="5dp"
+            android:text="全删"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/btn_red"/>
+
+        <!-- 内容模式：删除当前打开的文件 -->
+        <Button
+            android:id="@+id/btnLogDelete"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:layout_marginEnd="5dp"
+            android:visibility="gone"
+            android:text="删除"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/btn_red"/>
+
+        <Button
+            android:id="@+id/btnLogBack"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="返回"
+            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/btn_blue"/>
+    </LinearLayout>
+
+    <!-- 日志落点 / 权限提示 -->
+    <TextView
+        android:id="@+id/tvLogDirTip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textSize="11sp"
+        android:textColor="#666666"
+        android:maxLines="3"
+        android:ellipsize="middle"
+        android:layout_marginBottom="4dp"/>
+
+    <!-- 列表模式：两块日志各自独立滚动 -->
+    <LinearLayout
+        android:id="@+id/layoutLogList"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <TextView
+            android:id="@+id/tvLogEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="(还没有日志文件)"
+            android:textSize="13sp"
+            android:textColor="#999999"
+            android:visibility="gone"/>
+
+        <!-- 主日志(app/) -->
+        <TextView
+            android:id="@+id/tvLogMainTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="主日志 (app/)"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#00695C"
+            android:paddingStart="4dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"/>
+
+        <!-- 高度由代码按内容自适应：两类合计未超一页时紧凑排列，超过时各占一半各自滚动 -->
+        <ScrollView
+            android:id="@+id/scrollLogMain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:id="@+id/logListViewMain"
+                android:orientation="vertical"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"/>
+        </ScrollView>
+
+        <!-- 超车日志(overtake/) -->
+        <TextView
+            android:id="@+id/tvLogOvtTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="超车日志 (overtake/)"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#00695C"
+            android:paddingStart="4dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="2dp"/>
+
+        <!-- 高度由代码按内容自适应：两类合计未超一页时紧凑排列，超过时各占一半各自滚动 -->
+        <ScrollView
+            android:id="@+id/scrollLogOvertake"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:id="@+id/logListViewOvertake"
+                android:orientation="vertical"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"/>
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- 内容模式 -->
+    <ScrollView
+        android:id="@+id/layoutLogContent"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone"
+        android:scrollbars="vertical">
+
+        <TextView
+            android:id="@+id/tvLogContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="12sp"
+            android:textColor="#000000"
+            android:fontFamily="monospace"
+            android:textIsSelectable="true"/>
+    </ScrollView>
+</LinearLayout>

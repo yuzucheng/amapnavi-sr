@@ -1,0 +1,855 @@
+package com.carrot.amapnavi
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
+import com.carrot.amapnavi.cpv2.AmapWebRouteClient
+import com.carrot.amapnavi.cpv2.NaviV2Bridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
+
+/* =========================================================
+ * 全屏 SR + 高德车道级融合 WebView 宿主模块（MainActivity 扩展）
+ *
+ * 职责：
+ *  1. 启动直接全屏呈现 V27 SR 融合界面（底层 MainActivity 保持存活，所有广播/UDP/超车零损耗）
+ *  2. 拦截 /three.min.js 从本地 assets 提供离线加载，避免离线断网白屏
+ *  3. 20Hz 推送 window.updateSr（带 inFlight 丢帧保护） + 2Hz 推送 window.updateNav
+ *  4. 响应 22 个交互按钮（手动变道、巡航加减5、超车/返回开关、限速微调、设置页、诊断页、搜地点）
+ * ========================================================= */
+
+private const val SR_TAG = "MainActivitySr"
+internal const val REQUEST_SR_VOICE_SEARCH = 9301
+private val srEvalInFlight = AtomicBoolean(false)
+@Volatile private var srEvalStartMs = 0L
+@Volatile private var srModalOpen = false
+@Volatile private var srLastRecreateMs = 0L
+private var srManualLcJob: kotlinx.coroutines.Job? = null
+@Volatile internal var srManualLcAction: LaneChangeAction = LaneChangeAction.KEEP
+@Volatile internal var srManualLcUntilMs: Long = 0L
+
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+fun MainActivity.setupSrWebView() {
+    val wv: WebView = findViewById(R.id.srWebView)
+    srWebView = wv
+    btnBackToSr = findViewById(R.id.btnBackToSr)
+
+    btnBackToSr?.setOnClickListener {
+        showSrFullscreen(true)
+    }
+
+    configureSrWebView(wv)
+    loadSrHtml()
+    showSrFullscreen(true)
+
+    // 支持启动 Intent 传参或记住的手动 C3 IP（解决模拟器 NAT 无法收到局域网 UDP 广播的问题）
+    val intentC3Ip = intent?.getStringExtra("c3_ip")?.trim().orEmpty()
+    val prefs = getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+    val savedC3Ip = if (intentC3Ip.isNotEmpty()) {
+        prefs.edit().putString("sr_manual_c3_ip", intentC3Ip).apply()
+        intentC3Ip
+    } else {
+        prefs.getString("sr_manual_c3_ip", "")?.trim().orEmpty()
+    }
+    if (savedC3Ip.isNotEmpty() && carrotManIp.isNullOrBlank()) {
+        Log.d(SR_TAG, "Auto-connecting saved C3 IP: $savedC3Ip")
+        carrotManIp = savedC3Ip
+        naviSrvIp = savedC3Ip
+        carrotManValid = true
+        NaviV2Bridge.start(savedC3Ip)
+        NaviV2Bridge.ensureCompact(savedC3Ip)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+private fun MainActivity.configureSrWebView(wv: WebView) {
+    // 注意：WebView 默认已启用硬件加速，严禁设 LAYER_TYPE_HARDWARE（双层离屏 FBO 易引发 RenderThread ANR）
+    wv.setLayerType(View.LAYER_TYPE_NONE, null)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+    }
+    wv.settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        cacheMode = WebSettings.LOAD_DEFAULT
+        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        useWideViewPort = true
+        loadWithOverviewMode = false
+        builtInZoomControls = false
+        setSupportZoom(false)
+        allowFileAccess = true
+    }
+
+    wv.webChromeClient = WebChromeClient()
+    wv.webViewClient = object : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView?,
+            request: WebResourceRequest?
+        ): WebResourceResponse? {
+            val path = request?.url?.path ?: return null
+            if (path.endsWith("/three.min.js") || path == "three.min.js") {
+                return runCatching {
+                    WebResourceResponse(
+                        "application/javascript",
+                        "UTF-8",
+                        assets.open("three.min.js")
+                    )
+                }.getOrNull()
+            }
+            return null
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            srLastNavSig = ""
+            srWebReady = true
+            syncSrThemeAndPrefs()
+        }
+
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) detail?.didCrash() == true else true
+            Log.e(SR_TAG, "SR WebView render process gone (didCrash=$crashed), recreating WebView")
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val dead = view ?: srWebView ?: return@runOnUiThread
+                stopSrPushLoops()
+                srWebReady = false
+                srLastNavSig = ""
+                srEvalInFlight.set(false)
+                srEvalStartMs = 0L
+                val parent = dead.parent as? ViewGroup ?: return@runOnUiThread
+                val idx = parent.indexOfChild(dead)
+                val lp = dead.layoutParams
+                val viewId = dead.id
+                parent.removeView(dead)
+                runCatching { dead.destroy() }
+
+                val now = android.os.SystemClock.elapsedRealtime()
+                val delayMs = if (now - srLastRecreateMs < 3500L) 1200L else 120L
+                srLastRecreateMs = now
+
+                val fresh = WebView(this@configureSrWebView).apply {
+                    id = viewId
+                    layoutParams = lp
+                    visibility = if (srVisible) View.VISIBLE else View.GONE
+                }
+                if (idx >= 0) parent.addView(fresh, idx) else parent.addView(fresh)
+                srWebView = fresh
+                Toast.makeText(this@configureSrWebView, "渲染进程已自动恢复", Toast.LENGTH_SHORT).show()
+                fresh.postDelayed({
+                    if (!isFinishing && !isDestroyed && srWebView === fresh) {
+                        configureSrWebView(fresh)
+                        loadSrHtml()
+                        if (srVisible) startSrPushLoops()
+                    }
+                }, delayMs)
+            }
+            return true
+        }
+    }
+
+    wv.addJavascriptInterface(object : Any() {
+        @JavascriptInterface
+        fun onNavReady() {
+            srWebReady = true
+            srLastNavSig = ""
+            Log.i(SR_TAG, "SR WebView ready")
+            runOnUiThread { syncSrThemeAndPrefs() }
+        }
+
+        @JavascriptInterface
+        fun onNavError(msg: String?) {
+            Log.w(SR_TAG, "SR map notice: ${msg.orEmpty()}")
+        }
+
+        @JavascriptInterface
+        fun onSrAction(act: String?) {
+            if (act.isNullOrBlank()) return
+            runOnUiThread { handleSrAction(act) }
+        }
+
+        @JavascriptInterface
+        fun onSearchDestination(query: String?) {
+            val q = query?.trim().orEmpty()
+            if (q.isEmpty()) return
+            runOnUiThread { launchAmapSearch(q) }
+        }
+
+        @JavascriptInterface
+        fun startVoiceSearch(): Boolean {
+            var launched = false
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread {
+                launched = launchVoiceRecognition()
+                latch.countDown()
+            }
+            runCatching { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) }
+            return launched
+        }
+
+        @JavascriptInterface
+        fun getSettingsJson(): String = runCatching {
+            buildFullSettingsJson().toString()
+        }.getOrDefault("{}")
+
+        @JavascriptInterface
+        fun updateSetting(key: String?, value: String?): String {
+            if (key.isNullOrBlank()) return getSettingsJson()
+            applySingleSetting(key, value.orEmpty())
+            // JS 侧 saveSetting 已同步收到返回值，不再回呼 syncSrThemeAndPrefs 避免触发重绘反馈环与高德重载样式
+            runOnUiThread {
+                loadUserSettings()
+            }
+            return getSettingsJson()
+        }
+
+        @JavascriptInterface
+        fun setModalOpen(open: Boolean) {
+            srModalOpen = open
+            if (!open) {
+                srEvalInFlight.set(false)
+                srEvalStartMs = 0L
+            }
+        }
+
+        @JavascriptInterface
+        fun getDiagnosticsJson(): String = runCatching {
+            buildFullDiagnosticsJson().toString()
+        }.getOrDefault("{}")
+
+        @JavascriptInterface
+        fun controlSimNav(mode: String?): String {
+            val m = mode?.trim().orEmpty()
+            runOnUiThread {
+                if (m == "stop" || m == "off" || m.isEmpty()) {
+                    SrNavSimulator.stop(this@configureSrWebView)
+                    Toast.makeText(this@configureSrWebView, "模拟导航已停止", Toast.LENGTH_SHORT).show()
+                } else {
+                    SrNavSimulator.start(this@configureSrWebView, m)
+                    Toast.makeText(this@configureSrWebView, "已启动模拟导航：$m", Toast.LENGTH_SHORT).show()
+                }
+                syncSrThemeAndPrefs()
+            }
+            return JSONObject().apply {
+                put("running", m != "stop" && m != "off" && m.isNotEmpty())
+                put("mode", if (m == "stop" || m == "off") "off" else m)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun connectC3Ip(ip: String?) {
+            val host = ip?.trim().orEmpty()
+            if (host.isEmpty()) return
+            runOnUiThread {
+                getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+                    .edit().putString("sr_manual_c3_ip", host).apply()
+                carrotManIp = host
+                naviSrvIp = host
+                carrotManValid = true
+                NaviV2Bridge.start(host)
+                NaviV2Bridge.ensureCompact(host)
+                Toast.makeText(this@configureSrWebView, "已连接 C3：$host", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun reloadMap() {
+            runOnUiThread { loadSrHtml() }
+        }
+    }, "NavBridge")
+}
+
+fun MainActivity.loadSrHtml() {
+    val wv = srWebView ?: return
+    srWebReady = false
+    srLastNavSig = ""
+    srModalOpen = false
+    val cfg = JsMapConfig.read(this)
+    val html = runCatching {
+        assets.open("sr_fusion.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__JS_KEY__", cfg.key)
+            .replace("__SECURITY_CODE__", cfg.securityCode)
+    }.getOrElse {
+        Log.e(SR_TAG, "读取 sr_fusion.html 失败: ${it.message}")
+        showSrFullscreen(false)
+        return
+    }
+    wv.loadDataWithBaseURL(cfg.baseUrl, html, "text/html", "UTF-8", null)
+}
+
+fun MainActivity.showSrFullscreen(show: Boolean) {
+    val wv = srWebView ?: return
+    srVisible = show
+    btnBackToSr?.visibility = if (show) View.GONE else View.VISIBLE
+    if (show) {
+        srModalOpen = false
+        srEvalInFlight.set(false)
+        srEvalStartMs = 0L
+        // 仅当经典主界面里的 OP 参数 WebView 处于可见时才暂停它，避免无谓触发 Chromium 共享渲染进程节流
+        runCatching { if (webView.visibility == View.VISIBLE) webView.onPause() }
+        wv.visibility = View.VISIBLE
+        wv.bringToFront()
+        runCatching {
+            wv.onResume()
+            wv.resumeTimers()
+        }
+        wv.invalidate()
+        SrStateAssembler.resetHzStats()
+        wv.post {
+            if (!srVisible || isFinishing || isDestroyed) return@post
+            wv.evaluateJavascript("window.setSrPaused && window.setSrPaused(false)", null)
+            syncSrThemeAndPrefs()
+            startSrPushLoops()
+        }
+    } else {
+        stopSrPushLoops()
+        srEvalInFlight.set(false)
+        srEvalStartMs = 0L
+        wv.evaluateJavascript("window.setSrPaused && window.setSrPaused(true)", null)
+        // 用 INVISIBLE 而不是 GONE：保留 WebView 尺寸与 CompositorFrameSink，彻底消除返回 SR 时卡死 1Hz/0Hz！
+        wv.visibility = View.INVISIBLE
+        btnBackToSr?.bringToFront()
+        runCatching { if (webView.visibility == View.VISIBLE) webView.onResume() }
+    }
+}
+
+fun MainActivity.syncSrThemeAndPrefs() {
+    val wv = srWebView ?: return
+    if (!srWebReady) return
+    val nightFlags = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    val isSysNight = nightFlags == Configuration.UI_MODE_NIGHT_YES
+    val themePref = getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+        .getString("sr_theme_mode", "auto") ?: "auto"
+    val prefsJson = SrStateAssembler.buildPrefsJson(this)
+    prefsJson.put("systemNight", isSysNight)
+    prefsJson.put("themeMode", themePref)
+    wv.evaluateJavascript("window.updateSrPrefs && window.updateSrPrefs($prefsJson)", null)
+}
+
+fun MainActivity.startSrPushLoops() {
+    val wv = srWebView ?: return
+    if (!srVisible) return
+    if (srPushJob?.isActive == true) return
+    srEvalInFlight.set(false)
+    srPushJob = lifecycleScope.launch {
+        while (isActive && srVisible) {
+            if (srModalOpen) {
+                delay(120L)
+                continue
+            }
+            val nowMs = System.currentTimeMillis()
+            // 仅当 evaluateJavascript 超过 2 秒未回调（异常丢失）时才复位，严禁短超时复位导致 IPC 队列堆积卡死！
+            if (srEvalInFlight.get() && srEvalStartMs > 0L && (nowMs - srEvalStartMs) > 2000L) {
+                srEvalInFlight.set(false)
+            }
+            if (srWebReady && srEvalInFlight.compareAndSet(false, true)) {
+                srEvalStartMs = nowMs
+                val payload = runCatching {
+                    withContext(Dispatchers.Default) {
+                        SrStateAssembler.buildSrJson(this@startSrPushLoops).toString()
+                    }
+                }.getOrNull()
+                if (payload != null) {
+                    wv.evaluateJavascript("window.updateSr($payload)") {
+                        srEvalInFlight.set(false)
+                    }
+                } else {
+                    srEvalInFlight.set(false)
+                }
+            }
+            delay(50L) // 锁定 20 Hz 推帧，匹配 C3 20Hz modelV2 感知，低功耗且稳定不积压
+        }
+    }
+    if (srNavJob?.isActive != true) {
+        srNavJob = lifecycleScope.launch {
+            while (isActive && srVisible) {
+                if (!srModalOpen && srWebReady) {
+                    val res = runCatching {
+                        SrStateAssembler.buildMapNavPayload(northUp = false, fit = false)
+                    }.getOrNull()
+                    if (res != null && res.first != srLastNavSig) {
+                        srLastNavSig = res.first
+                        wv.evaluateJavascript("window.updateNav(${res.second})", null)
+                    }
+                }
+                delay(500L) // 2 Hz 底图/路线/轨迹更新
+            }
+        }
+    }
+}
+
+fun MainActivity.stopSrPushLoops() {
+    srPushJob?.cancel()
+    srPushJob = null
+    srNavJob?.cancel()
+    srNavJob = null
+    srEvalInFlight.set(false)
+}
+
+fun MainActivity.triggerManualLaneChange(action: LaneChangeAction) {
+    val isLeft = (action == LaneChangeAction.LEFT)
+    val dirZh = if (isLeft) "左" else "右"
+    val st = opStateManager.state
+    val blindHazard = if (isLeft) {
+        st.left_blindspot || st.blind_car_l || st.lidar_lblind
+    } else {
+        st.right_blindspot || st.blind_car_r || st.lidar_rblind
+    }
+    if (blindHazard) {
+        // 盲区有车时仅打灯警示并拦截强制变道，保障安全
+        SendBlinkerControl(action)
+        Toast.makeText(this, "${dirZh}侧盲区有车，已拦截变道！", Toast.LENGTH_SHORT).show()
+        Log.w(SR_TAG, "Manual lane change blocked by blindspot: $action")
+        return
+    }
+
+    srManualLcJob?.cancel()
+    val now = System.currentTimeMillis()
+    srManualLcAction = action
+    srManualLcUntilMs = now + 3400L
+    overtakeAction = action
+    overtakeCmdSent = true
+    overtakeSpeak = true
+    lastOvertakeCmdSendTime = now
+    overtakeLastDirection = action
+    overtakeLastDirectionTime = now
+
+    // 立即下发：1) 转向灯信号  2) LANECHANGE 变道命令
+    SendBlinkerControl(action)
+    sendOvertakeActionCmd(action)
+    Toast.makeText(this, "已打${dirZh}转向灯并下发向${dirZh}变道指令", Toast.LENGTH_SHORT).show()
+    Log.d(SR_TAG, "Manual lane change fired immediately: action=$action")
+
+    // CP(desire_helper.py) 在 Prepare 阶段需要持续 250ms 保活重发，否则 220ms 后会退回 Off
+    srManualLcJob = lifecycleScope.launch(Dispatchers.Main) {
+        try {
+            val deadline = System.currentTimeMillis() + 2400L
+            while (isActive && System.currentTimeMillis() < deadline) {
+                delay(250L)
+                val atc = opStateManager.state.atc_state ?: LaneChangeOff
+                if (atc >= LaneChangeStarting) {
+                    // CP 已正式进入变道执行阶段，停止重发
+                    break
+                }
+                val stillBlind = if (isLeft) {
+                    opStateManager.state.left_blindspot || opStateManager.state.blind_car_l || opStateManager.state.lidar_lblind
+                } else {
+                    opStateManager.state.right_blindspot || opStateManager.state.blind_car_r || opStateManager.state.lidar_rblind
+                }
+                if (stillBlind) {
+                    Log.w(SR_TAG, "Manual lane change keepalive aborted: blindspot appeared ($action)")
+                    break
+                }
+                SendBlinkerControl(action)
+                sendOvertakeActionCmd(action)
+            }
+            delay(800L)
+        } finally {
+            if (srManualLcAction == action) {
+                srManualLcAction = LaneChangeAction.KEEP
+                srManualLcUntilMs = 0L
+            }
+        }
+    }
+}
+
+fun MainActivity.handleSrAction(act: String) {
+    Log.d(SR_TAG, "SR action: $act")
+    when (act) {
+        "lane_left" -> triggerManualLaneChange(LaneChangeAction.LEFT)
+        "lane_right" -> triggerManualLaneChange(LaneChangeAction.RIGHT)
+        "speed_up" -> sendCruiseSpeedStep("UP")
+        "speed_down" -> sendCruiseSpeedStep("DOWN")
+
+        "toggle_overtake" -> {
+            val hw = bHighWay
+            val next = !(if (hw) app_overtake else app_road_overtake)
+            OvertakeWebSettings.saveAutoSwitch(this, highway = hw, value = next)
+            if (hw && !next) OvertakeWebSettings.saveReturnSwitch(this, false)
+            syncSrThemeAndPrefs()
+            Toast.makeText(this, "${if (hw) "高速" else "公路"}自动超车：${if (next) "已开启" else "已关闭"}", Toast.LENGTH_SHORT).show()
+        }
+        "toggle_hw_overtake" -> {
+            val next = !app_overtake
+            OvertakeWebSettings.saveAutoSwitch(this, highway = true, value = next)
+            if (!next) OvertakeWebSettings.saveReturnSwitch(this, false)
+            syncSrThemeAndPrefs()
+        }
+        "toggle_road_overtake" -> {
+            val next = !app_road_overtake
+            OvertakeWebSettings.saveAutoSwitch(this, highway = false, value = next)
+            syncSrThemeAndPrefs()
+        }
+        "toggle_return_lane" -> {
+            val next = !webReturnToLane
+            if (next && !(bHighWay && app_overtake)) {
+                Toast.makeText(this, "需先开启高速超车后才能启用自动返回", Toast.LENGTH_SHORT).show()
+                syncSrThemeAndPrefs()
+            } else {
+                OvertakeWebSettings.saveReturnSwitch(this, next)
+                syncSrThemeAndPrefs()
+            }
+        }
+
+        "limit_up" -> {
+            if (roadLimitBtnsBound()) btnIncRoadLimit.performClick()
+            else {
+                bRoadLimitIncDec = true
+                nRoadLimitOffset = (nRoadLimitOffset + 5).coerceAtMost(60)
+                refreshRoadLimitBtnUi()
+            }
+            syncSrThemeAndPrefs()
+            Toast.makeText(this, "道路限速偏移：${if (nRoadLimitOffset >= 0) "+$nRoadLimitOffset" else "$nRoadLimitOffset"} km/h", Toast.LENGTH_SHORT).show()
+        }
+        "limit_down" -> {
+            if (roadLimitBtnsBound()) btnDecRoadLimit.performClick()
+            else {
+                bRoadLimitIncDec = true
+                nRoadLimitOffset = (nRoadLimitOffset - 5).coerceAtLeast(-60)
+                refreshRoadLimitBtnUi()
+            }
+            syncSrThemeAndPrefs()
+            Toast.makeText(this, "道路限速偏移：${if (nRoadLimitOffset >= 0) "+$nRoadLimitOffset" else "$nRoadLimitOffset"} km/h", Toast.LENGTH_SHORT).show()
+        }
+        "limit_reset" -> {
+            nRoadLimitOffset = 0
+            bRoadLimitIncDec = false
+            refreshRoadLimitBtnUi()
+            syncSrThemeAndPrefs()
+            Toast.makeText(this, "道路限速偏移已重置", Toast.LENGTH_SHORT).show()
+        }
+
+        "open_overtake_setting" -> startActivity(Intent(this, OvertakeSettingActivity::class.java))
+        "open_overtake_debug" -> setOvertakeDebugPanelVisible(true)
+        "open_nav_setting" -> startActivity(Intent(this, NavSettingActivity::class.java))
+        "open_setting" -> startActivity(Intent(this, SettingActivity::class.java))
+        "open_device" -> startActivity(Intent(this, UdpDeviceActivity::class.java))
+        "open_logs" -> startActivity(Intent(this, LogManagerActivity::class.java))
+        "open_c3_web", "open_c3_search" -> {
+            val ip = carrotManIp ?: naviSrvIp
+            if (ip.isNullOrBlank()) {
+                Toast.makeText(this, "尚未发现 C3 IP，请先在「设备连接」确认联网", Toast.LENGTH_SHORT).show()
+            } else {
+                val url = if (act == "open_c3_search") "http://$ip:7000/search" else "http://$ip:7000"
+                startActivity(Intent(this, WebViewActivity::class.java).apply {
+                    putExtra("url", url)
+                })
+            }
+        }
+        "open_nav_state" -> showSrStatusDialog()
+        "close" -> showSrFullscreen(false)
+    }
+}
+
+private fun MainActivity.sendCruiseSpeedStep(arg: String) {
+    val idx = nextLaneCmdIndex()
+    val payload = JSONObject().apply {
+        put("index", idx)
+        put("cmd", "SPEED")
+        put("arg", arg)
+        put("timestamp", System.currentTimeMillis())
+    }.toString()
+    cmUdpServiceSend(payload, port = naviOpPort)
+    Toast.makeText(this, if (arg == "UP") "巡航速度 +5" else "巡航速度 -5", Toast.LENGTH_SHORT).show()
+}
+
+private fun MainActivity.launchVoiceRecognition(): Boolean {
+    val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(
+            android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+        )
+        putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+        putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说出目的地，例如：郑州东站、加油站")
+        putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    }
+    return runCatching {
+        if (intent.resolveActivity(packageManager) != null) {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_SR_VOICE_SEARCH)
+            true
+        } else {
+            false
+        }
+    }.getOrDefault(false)
+}
+
+internal fun MainActivity.deliverSrVoiceResult(spoken: String) {
+    val wv = srWebView ?: return
+    val quoted = JSONObject.quote(spoken)
+    wv.evaluateJavascript("window.onVoiceSearchResult && window.onVoiceSearchResult($quoted)", null)
+}
+
+private fun MainActivity.launchAmapSearch(query: String) {
+    val encoded = runCatching { URLEncoder.encode(query, "UTF-8") }.getOrDefault(query)
+    val amapUri = Uri.parse("androidamap://poi?sourceApplication=AmapNaviSR&keywords=$encoded&dev=0")
+    val autoIntent = Intent(Intent.ACTION_VIEW, amapUri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (autoIntent.resolveActivity(packageManager) != null) {
+        startActivity(autoIntent)
+        return
+    }
+    val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (geoIntent.resolveActivity(packageManager) != null) {
+        startActivity(geoIntent)
+        return
+    }
+    Toast.makeText(this, "未检测到高德地图，请打开高德车机版搜索：$query", Toast.LENGTH_LONG).show()
+}
+
+private fun MainActivity.buildFullSettingsJson(): JSONObject {
+    val prefs = getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+    val legacyHint = prefs.getBoolean("overtake_block_on_nav_lane_hint", true)
+    return JSONObject().apply {
+        // 自动超车
+        put("app_overtake", prefs.getBoolean("app_overtake", app_overtake))
+        put("app_road_overtake", prefs.getBoolean("app_road_overtake", app_road_overtake))
+        put("return_to_lane", webReturnToLane)
+        put("overtake_mode", prefs.getInt("overtake_mode", 2))
+        put("app_lidar_self_check", prefs.getBoolean("app_lidar_self_check", true))
+        put("app_thresh_follow_cp", prefs.getBoolean("app_thresh_follow_cp", true))
+        put("overtake_block_on_blocked_lane", prefs.getBoolean("overtake_block_on_blocked_lane", legacyHint))
+        put("overtake_block_on_suggest_lane", prefs.getBoolean("overtake_block_on_suggest_lane", legacyHint))
+        put("overtake_reverse_cooldown_s", prefs.getInt("overtake_reverse_cooldown_s", 20))
+        put("lidar_front_dist_m", prefs.getFloat("lidar_front_dist_m", 5f).toDouble())
+        put("lidar_rear_dist_m", prefs.getFloat("lidar_rear_dist_m", 10f).toDouble())
+        put("lidar_front_vrel_time_s", prefs.getFloat("lidar_front_vrel_time_s", 4f).toDouble())
+        put("lidar_rear_vrel_time_s", prefs.getFloat("lidar_rear_vrel_time_s", 4f).toDouble())
+
+        // 车道领航与匝道
+        put("app_navi", prefs.getBoolean("app_navi", false))
+        put("app_road_navi", prefs.getBoolean("app_road_navi", false))
+        put("navi_v2", NaviV2Bridge.isNaviV2)
+        put("nav_mode", prefs.getInt("nav_mode", 2))
+        put("suggest_lane_en", prefs.getBoolean("suggest_lane_en", false))
+        put("dis_lane_en", prefs.getBoolean("dis_lane_en", false))
+        put("keep_left_en", prefs.getBoolean("keep_left_en", false))
+        put("keep_right_en", prefs.getBoolean("keep_right_en", false))
+        put("navi_speak", prefs.getBoolean("navi_speak", true))
+        put("navi_blind_dec_speed", prefs.getBoolean("navi_blind_dec_speed", false))
+        put("ramp_slowdown_en", prefs.getBoolean("ramp_slowdown_en", true))
+        put("ramp_slowdown_left_fork_en", prefs.getBoolean("ramp_slowdown_left_fork_en", false))
+        put("navi_min_speed", prefs.getInt("navi_min_speed", 20))
+        put("atc_dist_h", prefs.getInt("atc_dist_h", 2000))
+        put("atc_dist_l", prefs.getInt("atc_dist_l", 500))
+        put("fork_dist_h", prefs.getInt("fork_dist_h", 80))
+        put("fork_dist_l", prefs.getInt("fork_dist_l", 30))
+        put("ramp_slowdown_dist_h", prefs.getInt("ramp_slowdown_dist_h", 400))
+        put("ramp_slowdown_speed_h", prefs.getInt("ramp_slowdown_speed_h", 60))
+        put("ramp_slowdown_speed_l", prefs.getInt("ramp_slowdown_speed_l", 45))
+
+        // 限速与红灯辅助
+        put("road_limit_offset", nRoadLimitOffset)
+        put("offset_highway", prefs.getInt("offset_highway", 20))
+        put("offset_road", prefs.getInt("offset_road", 15))
+        put("min_speed_limit", prefs.getInt("min_speed_limit", 30))
+        put("max_speed_limit", prefs.getInt("max_speed_limit", 130))
+        put("road_speed_limit_percent", prefs.getInt("road_speed_limit_percent", 0))
+        put("tunnel_dec_speed", prefs.getBoolean("tunnel_dec_speed", true))
+        put("smooth_speed_limit", prefs.getBoolean("smooth_speed_limit", false))
+        put("navi_traffic_assist", prefs.getBoolean("navi_traffic_assist", false))
+        put("cp_traffic_assist", prefs.getBoolean("cp_traffic_assist", false))
+        put("redlight_traffic_assist", prefs.getBoolean("redlight_traffic_assist", false))
+        put("navi_traffic_assist_time", prefs.getInt("navi_traffic_assist_time", 10))
+        put("vision_lane_mode", prefs.getInt("vision_lane_mode", 1))
+
+        // 画面 / 日志 / 语音
+        put("sr_theme_mode", prefs.getString("sr_theme_mode", "auto") ?: "auto")
+        put("app_speak", prefs.getBoolean("app_speak", false))
+        put("app_log", prefs.getBoolean("app_log", true))
+        put("drive_log_en", prefs.getBoolean("drive_log_en", true))
+        put("lane_detect", prefs.getBoolean("lane_detect", true))
+        put("lane_type_publish_en", prefs.getBoolean("lane_type_publish_en", true))
+
+        // 连接与高德 Key
+        val jsCfg = JsMapConfig.read(this@buildFullSettingsJson)
+        put("c3_ip", carrotManIp ?: naviSrvIp ?: "")
+        put("c3_connected", NaviV2Bridge.isCompactConnected())
+        put("amap_js_key", jsCfg.key)
+        put("amap_js_sec", jsCfg.securityCode)
+        put("amap_web_key", prefs.getString(AmapWebRouteClient.PREF_API_KEY, "") ?: "")
+        put("amap_web_route", prefs.getBoolean(AmapWebRouteClient.PREF_ENABLED, true))
+
+        // 模拟导航状态
+        put("sim_running", SrNavSimulator.running)
+        put("sim_mode", SrNavSimulator.mode)
+        put("sim_stage", SrNavSimulator.stageLabel)
+        put("is_highway", bHighWay)
+    }
+}
+
+private fun MainActivity.applySingleSetting(key: String, raw: String) {
+    val prefs = getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+    val ed = prefs.edit()
+    fun asBool() = raw == "1" || raw.equals("true", ignoreCase = true)
+    fun asInt(def: Int) = raw.toIntOrNull() ?: def
+    fun asFloat(def: Float) = raw.toFloatOrNull() ?: def
+
+    when (key) {
+        "app_overtake" -> {
+            val v = asBool()
+            OvertakeWebSettings.saveAutoSwitch(this, highway = true, value = v)
+            if (!v) OvertakeWebSettings.saveReturnSwitch(this, false)
+            return
+        }
+        "app_road_overtake" -> {
+            OvertakeWebSettings.saveAutoSwitch(this, highway = false, value = asBool())
+            return
+        }
+        "return_to_lane" -> {
+            OvertakeWebSettings.saveReturnSwitch(this, asBool())
+            return
+        }
+        "navi_v2" -> {
+            NaviV2Bridge.setMode(this, if (asBool()) NaviV2Bridge.MODE_NAVI_V2 else NaviV2Bridge.MODE_LEGACY)
+            return
+        }
+        "road_limit_offset" -> {
+            val v = asInt(0).coerceIn(-60, 60)
+            nRoadLimitOffset = v
+            bRoadLimitIncDec = (v != 0)
+            runOnUiThread { refreshRoadLimitBtnUi() }
+            return
+        }
+        "sr_theme_mode" -> {
+            val mode = when (raw.trim().lowercase()) {
+                "day", "night", "auto" -> raw.trim().lowercase()
+                else -> "auto"
+            }
+            ed.putString("sr_theme_mode", mode)
+        }
+        "amap_js_key" -> ed.putString(JsMapConfig.PREF_JS_KEY, raw.trim())
+        "amap_js_sec" -> ed.putString(JsMapConfig.PREF_JS_SECURITY_CODE, raw.trim())
+        "amap_web_key" -> ed.putString(AmapWebRouteClient.PREF_API_KEY, raw.trim())
+        "amap_web_route" -> ed.putBoolean(AmapWebRouteClient.PREF_ENABLED, asBool())
+        "lidar_front_dist_m" -> ed.putFloat(key, asFloat(5f).coerceIn(1f, 50f))
+        "lidar_rear_dist_m" -> ed.putFloat(key, asFloat(10f).coerceIn(1f, 50f))
+        "lidar_front_vrel_time_s" -> ed.putFloat(key, asFloat(4f).coerceIn(0f, 8f))
+        "lidar_rear_vrel_time_s" -> ed.putFloat(key, asFloat(4f).coerceIn(0f, 8f))
+        "overtake_mode", "nav_mode", "vision_lane_mode" -> ed.putInt(key, asInt(2).coerceIn(1, 3))
+        "overtake_reverse_cooldown_s" -> ed.putInt(key, asInt(20).coerceIn(0, 120))
+        "navi_min_speed" -> ed.putInt(key, asInt(20).coerceIn(0, 120))
+        "atc_dist_h" -> ed.putInt(key, asInt(2000).coerceIn(200, 10000))
+        "atc_dist_l" -> ed.putInt(key, asInt(500).coerceIn(100, 5000))
+        "fork_dist_h" -> ed.putInt(key, asInt(80).coerceIn(20, 500))
+        "fork_dist_l" -> ed.putInt(key, asInt(30).coerceIn(10, 300))
+        "ramp_slowdown_dist_h" -> ed.putInt(key, asInt(400).coerceIn(100, 1500))
+        "ramp_slowdown_speed_h" -> ed.putInt(key, asInt(60).coerceIn(30, 110))
+        "ramp_slowdown_speed_l" -> ed.putInt(key, asInt(45).coerceIn(20, 90))
+        "offset_highway" -> ed.putInt(key, asInt(20).coerceIn(-30, 60))
+        "offset_road" -> ed.putInt(key, asInt(15).coerceIn(-30, 60))
+        "min_speed_limit" -> ed.putInt(key, asInt(30).coerceIn(10, 80))
+        "max_speed_limit" -> ed.putInt(key, asInt(130).coerceIn(60, 150))
+        "road_speed_limit_percent" -> ed.putInt(key, asInt(0).coerceIn(-30, 50))
+        "navi_traffic_assist_time" -> ed.putInt(key, asInt(10).coerceIn(3, 60))
+        "drive_log_en" -> {
+            val v = asBool()
+            ed.putBoolean(key, v)
+            drive_log_en = v
+        }
+        else -> ed.putBoolean(key, asBool())
+    }
+    ed.apply()
+}
+
+private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
+    val op = opStateManager.state
+    val sr = SrStateAssembler.buildSrJson(this)
+    val ego = sr.optJSONObject("ego") ?: JSONObject()
+    val nav = sr.optJSONObject("nav") ?: JSONObject()
+    val cars = sr.optJSONArray("cars") ?: JSONArray()
+
+    // 读取最新行车日志文件尾部 12 行（纯弹窗查看，无需跳 Activity）
+    val recentLogs = JSONArray()
+    runCatching {
+        val logDir = File(getExternalFilesDir(null), "logs")
+        val latest = logDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+        if (latest != null) {
+            val lines = latest.readLines(Charsets.UTF_8)
+            lines.takeLast(12).forEach { recentLogs.put(it) }
+        }
+    }
+
+    return JSONObject().apply {
+        put("c3Ip", carrotManIp ?: naviSrvIp ?: "未发现")
+        put("compactConnected", NaviV2Bridge.isCompactConnected())
+        put("hz", sr.optDouble("hz", 0.0))
+        put("source", sr.optString("source", "idle"))
+        put("protocol", if (NaviV2Bridge.isNaviV2) "Navi v2 (7714)" else "经典协议 (7706)")
+        put("vKph", ego.optDouble("vKph", 0.0))
+        put("cruiseKph", ego.optDouble("cruiseKph", 0.0))
+        put("limitKph", ego.optDouble("limitKph", 0.0))
+        put("cruiseMode", ego.optString("cruiseMode", "standby"))
+        put("latActive", ego.optBoolean("latActive", false))
+        put("longActive", ego.optBoolean("longActive", false))
+        put("gear", ego.optString("gear", "-"))
+        put("laneCount", sr.optInt("laneCount", 0))
+        put("egoLaneIdx", sr.optInt("egoLaneIdx", 0) + 1)
+        put("navLaneCount", navLane.validCount)
+        put("visLaneCount", vLaneResult.laneCnt)
+        put("carCount", cars.length())
+        put("lidarL", op.lidar_l)
+        put("lidarR", op.lidar_r)
+        put("navActive", nav.optBoolean("active", false))
+        put("navRoad", nav.optString("curRoad", "-"))
+        put("navNext", nav.optString("road", "-"))
+        put("navDistM", nav.optInt("distM", 0))
+        put("overtakeStage", overtakeDebugStage.ifEmpty { "待机" })
+        put("overtakeDecision", overtakeDebugDecision.ifEmpty { "-" })
+        put("overtakeReason", overtakeLastReason.ifEmpty { "-" })
+        put("simRunning", SrNavSimulator.running)
+        put("simStage", SrNavSimulator.stageLabel)
+        put("recentLogs", recentLogs)
+    }
+}
+
+private fun MainActivity.showSrStatusDialog() {
+    val op = opStateManager.state
+    val msg = buildString {
+        append("C3 IP: ").append(carrotManIp ?: naviSrvIp ?: "未连接").append('\n')
+        append("C3 :7000 遥测: ").append(if (NaviV2Bridge.isCompactConnected()) "已连接" else "等待连接").append('\n')
+        append("导航协议: ").append(if (NaviV2Bridge.isNaviV2) "Navi v2 (7714)" else "经典协议 (7706)").append('\n')
+        append("高德广播: ").append(if (!naviDataTimeout) "在线" else "无信号").append('\n')
+        append("道路: ").append(naviState.szPosRoadName ?: "-").append(" (").append(if (bHighWay) "高速" else "公路").append(")\n")
+        append("激光雷达: 左=").append(if (op.lidar_l) "在线" else "离线")
+            .append(" / 右=").append(if (op.lidar_r) "在线" else "离线").append('\n')
+        append("超车状态: 高速=").append(if (app_overtake) "开" else "关")
+            .append(" 公路=").append(if (app_road_overtake) "开" else "关")
+            .append(" 返回=").append(if (webReturnToLane) "开" else "关").append('\n')
+        append("超车阶段: ").append(overtakeDebugStage.ifEmpty { "-" })
+            .append(" → ").append(overtakeDebugDecision.ifEmpty { "-" })
+    }
+    AlertDialog.Builder(this)
+        .setTitle("SR 融合与导航诊断")
+        .setMessage(msg)
+        .setPositiveButton("确定", null)
+        .setNeutralButton("刷新地图") { _, _ -> loadSrHtml() }
+        .show()
+}

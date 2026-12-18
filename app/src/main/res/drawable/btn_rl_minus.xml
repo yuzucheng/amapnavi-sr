@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主界面「限速 -5」按钮：圆角卡片，橙色表示"收紧限速"。
+     不用红色 —— 红色在车上通常读作"危险/禁止"，而这里只是收紧一档，不是危险操作。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#EF6C00"/> <!-- 按下：深橙 -->
+            <corners android:radius="18dp"/>
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FB8C00"/> <!-- 默认：橙 -->
+            <corners android:radius="18dp"/>
+        </shape>
+    </item>
+
+</selector>

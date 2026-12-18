@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+  html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #0d1626; }
+</style>
+<script>
+  window._AMapSecurityConfig = { securityJsCode: '__SECURITY_CODE__' };
+</script>
+<script src="https://webapi.amap.com/maps?v=2.0&key=__JS_KEY__"></script>
+</head>
+<body>
+<div id="map"></div>
+<script>
+(function () {
+  var map = null, routeLine = null, trackLine = null, carMarker = null, destMarker = null;
+  var lastRouteKey = '', lastTrackKey = '', lastFit = false, lastNorthUp = false;
+  var ARROW_SVG = '<div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 28 28" width="28" height="28"><path d="M14 2 L22 24 L14 19 L6 24 Z" fill="#2570eb" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>';
+
+  function reportReady() { if (window.NavBridge && window.NavBridge.onNavReady) window.NavBridge.onNavReady(); }
+  function reportError(m) { if (window.NavBridge && window.NavBridge.onNavError) window.NavBridge.onNavError(m); }
+  function arrKey(a) { return (!a || !a.length) ? '' : (a.length + ':' + a[0][0] + ',' + a[0][1] + ':' + a[a.length - 1][0] + ',' + a[a.length - 1][1]); }
+
+  try {
+    if (typeof AMap === 'undefined') { reportError('AMap SDK 未加载'); return; }
+    map = new AMap.Map('map', {
+      zoom: 16, center: [113.6253, 34.7466], viewMode: '3D', pitch: 35,
+      mapStyle: 'amap://styles/whitesmoke', resizeEnable: true
+    });
+    routeLine = new AMap.Polyline({ path: [], strokeColor: '#2563eb', strokeWeight: 7, strokeOpacity: 0.85, lineJoin: 'round', showDir: true });
+    trackLine = new AMap.Polyline({ path: [], strokeColor: '#10b981', strokeWeight: 4, strokeOpacity: 0.85, lineJoin: 'round' });
+    carMarker = new AMap.Marker({ position: [113.6253, 34.7466], content: ARROW_SVG, offset: new AMap.Pixel(-14, -14), zIndex: 100 });
+    destMarker = new AMap.Marker({ position: [113.6253, 34.7466], content: '<div style="width:14px;height:14px;border-radius:50%;background:#ef4444;border:2px solid #fff;"></div>', offset: new AMap.Pixel(-7, -7), zIndex: 90 });
+    destMarker.hide();
+    map.add([routeLine, trackLine, carMarker, destMarker]);
+    reportReady();
+  } catch (e) {
+    reportError('AMap init: ' + e.message);
+  }
+
+  window.updateNav = function (d) {
+    if (!map || !d) return;
+    try {
+      var rk = arrKey(d.route);
+      if (rk !== lastRouteKey) {
+        lastRouteKey = rk;
+        if (d.route && d.route.length >= 2) { routeLine.setPath(d.route); routeLine.show(); } else routeLine.hide();
+      }
+      var tk = arrKey(d.track);
+      if (tk !== lastTrackKey) {
+        lastTrackKey = tk;
+        if (d.track && d.track.length >= 2) { trackLine.setPath(d.track); trackLine.show(); } else trackLine.hide();
+      }
+      if (d.dest && d.dest.length === 2) { destMarker.setPosition(d.dest); destMarker.show(); } else destMarker.hide();
+      var hd = Number(d.heading) || 0;
+      if (d.car && d.car.length === 2) {
+        carMarker.setPosition(d.car);
+        carMarker.show();
+        var northUp = !!d.northUp, fit = !!d.fit;
+        if (fit) {
+          if (!lastFit) { map.setPitch(0); map.setRotation(0); map.setFitView(); }
+          carMarker.setAngle(hd);
+        } else {
+          if (lastFit || northUp !== lastNorthUp) map.setPitch(northUp ? 0 : 35);
+          map.setCenter(d.car, true);
+          if (northUp) { map.setRotation(0); carMarker.setAngle(hd); }
+          else { map.setRotation(-hd); carMarker.setAngle(0); }
+        }
+        lastFit = fit; lastNorthUp = northUp;
+      }
+    } catch (e) {}
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1540 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingTop="5dp"
+    android:paddingStart="5dp"
+    android:paddingEnd="5dp"
+    android:paddingBottom="5dp"
+    android:id="@+id/settingScrollView"
+    android:background="#FFFFFF">
+
+    <LinearLayout
+        android:id="@+id/settingContentLayout"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <!-- 设置分页入口 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="6dp">
+
+            <Button
+                android:id="@+id/btnGotoGeneral"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="42dp"
+                android:minWidth="0dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="通用参数"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnGotoNav"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:minHeight="42dp"
+                android:minWidth="0dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="领航参数"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnGotoOvertake"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:minHeight="42dp"
+                android:minWidth="0dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="超车参数"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- 1. 导航红灯辅助停车 -->
+        <com.google.android.flexbox.FlexboxLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:flexDirection="row"
+            app:flexWrap="wrap">
+
+            <CheckBox
+                android:id="@+id/cbNaviTrafficAssist"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="APP辅助停车("
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbCpTrafficAssist"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="OP视觉辅助"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbRedLightTrafficAssist"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="导航红灯辅助)"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+        </com.google.android.flexbox.FlexboxLayout>
+
+        <LinearLayout
+            android:id="@+id/cbLayoutCpMinSpeedLimt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="视觉辅助目标速度: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etCpMinSpeedLimt"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusCpMinSpeedLimt"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusCpMinSpeedLimt"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- 红灯减速最低速度 -->
+        <LinearLayout
+            android:id="@+id/cbLayoutRedLightMinSpeedLimt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="红灯辅助目标速度: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etRedLightMinSpeedLimt"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusRedLightMinSpeedLimt"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusRedLightMinSpeedLimt"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- 红灯减速维持时间 -->
+        <LinearLayout
+            android:id="@+id/cbLayoutNaviTrafficAssistTime"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="辅助降速维持时间: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etNaviTrafficAssistTime"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="秒"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusNaviTrafficAssistTime"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusNaviTrafficAssistTime"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- 车道线检测 -->
+        <com.google.android.flexbox.FlexboxLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:flexDirection="row"
+            app:flexWrap="wrap">
+
+            <CheckBox
+                android:id="@+id/cbLaneDetect"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="车道线检测("
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbVideoShow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="显示视频画面"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbLaneShow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="显示车道线)"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <!-- 实线检测结果是否发送给 CP/OP：关掉后仍发 lane 报文(通道不断)，
+                 但线型发 -1、lane_valid 发 0，CP 不再据 App 的实线结果拦变道 -->
+            <CheckBox
+                android:id="@+id/cbLaneTypePublish"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="实线结果发送给OP"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbVideoShowFast"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:text="高帧率显示"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbLaneColor"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:text="彩色画面"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+        </com.google.android.flexbox.FlexboxLayout>
+
+        <!-- 车道线检测周期 -->
+        <LinearLayout
+            android:id="@+id/etLayoutLaneDetectInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="车道线检测周期: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etLaneDetectInterval"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="500"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="毫秒"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusLaneDetectInterval"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusLaneDetectInterval"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <com.google.android.flexbox.FlexboxLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:flexDirection="row"
+            app:flexWrap="wrap">
+            <CheckBox
+                android:id="@+id/cbAppLog"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="APP日志"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbAppSpeak"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="APP播报"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbTunnelDecSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="隧道强制减速"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+
+            <CheckBox
+                android:id="@+id/cbSmoothSpeedLimit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="平滑道路限速"
+                android:visibility="gone"
+                android:textSize="14sp"
+                android:textColor="#000000"
+                android:padding="0dp"/>
+        </com.google.android.flexbox.FlexboxLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#DDDDDD"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:id="@+id/cbLayoutVisionLaneMode"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="视觉车道识别: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <RadioGroup
+                android:id="@+id/rgVisionLaneMode"
+                android:orientation="horizontal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content">
+
+                <RadioButton
+                    android:id="@+id/rbVisionLaneFastMode"
+                    android:text="快速"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+                <RadioButton
+                    android:id="@+id/rbVisionLaneNormalMode"
+                    android:text="标准"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true" />
+
+                <RadioButton
+                    android:id="@+id/rbVisionLaneSlowMode"
+                    android:text="保守"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </RadioGroup>
+
+        </LinearLayout>
+
+        <!-- 车辆已靠边判定时间(秒)：该侧实线持续这么久 → 判定"已靠边"，禁止继续往该侧变道 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="已靠边判定时间: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etLastLaneSuppress"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="5"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="秒"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusLastLaneSuppress"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusLastLaneSuppress"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- 出现新车道判定时间(秒)：该侧变成虚线/出现车道持续这么久 → 判定"出现新车道"，允许变道。
+             填 0 = 按导航模式自动(激进 1s / 常规 2s / 保守 5s) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="新车道出现时间: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etNewLaneAppear"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="秒(0=自动)"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusNewLaneAppear"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusNewLaneAppear"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#DDDDDD"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="收费站限速: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etStationSpeed"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusStationSpeed"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusStationSpeed"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="收费站提前减速距离: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etStationDistOffset"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="米"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusStationDistOffset"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusStationDistOffset"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="过收费站后限速维持时间: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etStationKeepTime"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="秒"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusStationKeepTime"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusStationKeepTime"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#DDDDDD"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="最低道路限速: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etMinSpeedLimit"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusMinSpeedLimit"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusMinSpeedLimit"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="最高道路限速: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etMaxSpeedLimit"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="130"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusMaxSpeedLimit"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusMaxSpeedLimit"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="提高道路限速百分比: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etRoadSpeedLimitPercent"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="%"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusRoadSpeedLimitPercent"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusRoadSpeedLimitPercent"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="提高道路限速: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etRoadSpeedLimitKph"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusRoadSpeedLimitKph"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusRoadSpeedLimitKph"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- 2. 高速偏移 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="限速低于60时提速(高速): "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etOffsetHighway"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusHighway"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusHighway"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- 3. 公路偏移 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="限速低于60时提速(公路): "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etOffsetRoad"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="km/h"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusRoad"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusRoad"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="0dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="APP顶部留空: "
+                android:textSize="13sp"
+                android:textColor="#000000"/>
+
+            <EditText
+                android:id="@+id/etTopPad"
+                android:layout_width="40dp"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:gravity="start|center_vertical"
+                android:text="0"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:backgroundTint="#888888"
+                android:background="@android:color/white"
+                android:paddingStart="4dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="dp"
+                android:textSize="13sp"
+                android:textColor="#000000"
+                android:layout_marginStart="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@+id/btnMinusTopPad"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="-"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+
+            <Button
+                android:id="@+id/btnPlusTopPad"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="14sp"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- Web 路径规划补线（短期方案）：补齐 7714 route.polyline，让 CP 的 mapsd 能渲染导航地图。
+             需要高德「Web 服务」类型的 Key（不是 Android 平台 SDK Key）。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="8dp"
+            android:padding="6dp"
+            android:background="#F2F6FA">
+
+            <CheckBox
+                android:id="@+id/cbAmapWebRoute"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="启用 Web 路线折线 (7714 route.polyline)"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/cbAmapWebGateStrict"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="严格路名门控 (路名对不上就不发折线)"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="4dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="WebKey"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/etAmapWebKey"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="高德 Web 服务 Key"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="手机 GPS 自动下发定位：需在系统权限弹窗授予定位权限；拒绝则 CP 继续用内置 GPS。"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnOpenRouteCompare"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:layout_marginTop="6dp"
+                android:text="打开导航显示页（地图 / 规划路线 / 车位置 / 行驶轨迹）"
+                android:textSize="13sp"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/btn_blue" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="JS 矢量地图（三角车标 / 车头朝上）：需另申请「Web端(JS API)」Key 和安全密钥；留空则继续使用静态地图。"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="4dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="JSKey"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/etAmapJsKey"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="高德 Web端(JS API) Key"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="2dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="安全密钥"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/etAmapJsSecurity"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="securityJsCode"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="2dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="域名"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/etAmapJsBaseUrl"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="留空=webapi.amap.com"
+                    android:inputType="textUri"
+                    android:maxLines="1"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="若 JS Key 绑定了域名白名单，在「域名」填白名单里的地址（留空则用 webapi.amap.com）；加载失败会自动降级回静态地图。"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 底部按钮：用 FlexboxLayout 自动换行 —— 屏幕够宽就排成一行，
+             不够则自动折到下一行（不再固定一行把"CV2/车道线测试"挤出屏幕，
+             也不会把"安装Flask"折成"安装/FLAS/K"三行） -->
+        <com.google.android.flexbox.FlexboxLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            app:flexDirection="row"
+            app:flexWrap="wrap"
+            app:justifyContent="center"
+            app:alignItems="center">
+
+            <Button
+                android:id="@+id/btnSaveSetting"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:text="保存"
+                android:maxLines="1"/>
+
+            <Button
+                android:id="@+id/btnCancelSetting"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:text="取消"
+                android:maxLines="1"/>
+
+            <!-- 日志管理：列出/查看/分享/删除日志(App 内按 UTF-8 读取，不会乱码) -->
+            <Button
+                android:id="@+id/btnLogManager"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:text="日志管理"
+                android:maxLines="1"/>
+
+            <!-- 安装Flask / CV2 / 车道线测试：这三个原在主界面第一行，
+                 它们依赖 MainActivity 的 UDP 服务与日志视图，
+                 所以点击后回到主界面执行(见 AppGlobalState.pendingMainAction) -->
+            <!-- 「安装Flask」「CV2」两个按键已隐藏(2026-11-01 用户要求)：
+                 按钮与点击逻辑都保留，把 visibility 改回 visible 即可恢复 -->
+            <Button
+                android:id="@+id/btnSettingInstallFlask"
+                android:visibility="gone"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:text="安装Flask"
+                android:maxLines="1"/>
+
+            <Button
+                android:id="@+id/btnSettingInstallOpencv"
+                android:visibility="gone"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:text="CV2"
+                android:maxLines="1"/>
+
+            <Button
+                android:id="@+id/btnSettingLaneTest"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:text="车道线测试"
+                android:maxLines="1"/>
+
+        </com.google.android.flexbox.FlexboxLayout>
+
+    </LinearLayout>
+</ScrollView>

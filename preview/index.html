@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AmapNavi SR 智驾融合 · 实时预览</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #04070c; color: #e8f0fb;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .toolbar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; background: #0c1420;
+    border-bottom: 1px solid rgba(148, 184, 232, .18);
+    font-size: 12px; z-index: 20;
+  }
+  .tb-group { display: inline-flex; align-items: center; gap: 4px; padding-right: 8px; border-right: 1px solid rgba(148, 184, 232, .14); }
+  .tb-group:last-child { border-right: 0; }
+  .tb-label { color: #7f97b8; font-weight: 600; margin-right: 2px; font-size: 11px; }
+  .tb-btn {
+    border: 1px solid rgba(148, 184, 232, .2); background: rgba(255, 255, 255, .04);
+    color: #dbe8fa; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all .15s ease;
+  }
+  .tb-btn:hover { background: rgba(59, 158, 255, .18); }
+  .tb-btn.active { background: #218bff; border-color: #58b4ff; color: #fff; }
+  .tb-btn.live-on { background: #16b87b; border-color: #4ef0b2; color: #031f14; }
+  .tb-btn.warn { border-color: rgba(255, 176, 46, .45); color: #ffd98f; }
+  .tb-btn.danger { border-color: rgba(255, 84, 84, .5); color: #ffb3b3; }
+  .tb-input {
+    background: #070d16; border: 1px solid rgba(148, 184, 232, .22);
+    color: #e8f0fb; padding: 4px 8px; border-radius: 7px; font-size: 11.5px; width: 125px;
+  }
+  .tb-status { margin-left: auto; font-size: 11.5px; color: #8ea5c4; font-variant-numeric: tabular-nums; }
+  .tb-status.ok { color: #36e8a6; }
+  .tb-status.err { color: #ff7676; }
+
+  .stage {
+    flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden;
+    background: radial-gradient(circle at center, #0e1726 0%, #03060a 100%);
+    padding: 0;
+  }
+  .stage.framed { padding: 12px; }
+  .device-frame {
+    width: 100%; height: 100%; position: relative; overflow: hidden;
+    transition: width .25s ease, height .25s ease, border-radius .25s ease;
+  }
+  .device-frame.landscape {
+    width: 100%; max-width: 1280px; max-height: 100%; aspect-ratio: 16 / 9; height: auto;
+    border-radius: 22px; border: 6px solid #1d2a3d;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .72);
+  }
+  .device-frame.portrait {
+    height: 100%; max-height: 820px; width: auto; aspect-ratio: 9 / 19.2; max-width: 100%;
+    border-radius: 34px; border: 8px solid #1d2a3d;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .72);
+  }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: #070c14; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <div class="tb-group">
+    <span class="tb-label">数据源</span>
+    <button class="tb-btn active" id="srcDemoHw">高速超车演示</button>
+    <button class="tb-btn" id="srcDemoCity">城区红绿灯</button>
+    <button class="tb-btn" id="srcC3">直连 C3</button>
+    <input class="tb-input" id="c3Host" value="192.168.11.221" title="C3 IP 地址">
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">屏幕</span>
+    <button class="tb-btn active" data-frame="full">全屏</button>
+    <button class="tb-btn" data-frame="landscape">横屏车机</button>
+    <button class="tb-btn" data-frame="portrait">竖屏</button>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">演示事件</span>
+    <button class="tb-btn" id="evOvt">发起左超车</button>
+    <button class="tb-btn warn" id="evCutIn">右侧加塞</button>
+    <button class="tb-btn danger" id="evLidar">左后激光逼近</button>
+    <button class="tb-btn danger" id="evBrake">前车急刹</button>
+    <button class="tb-btn" id="evLanes">切 4/3 车道</button>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">高德 JS Key</span>
+    <input class="tb-input" id="amapKey" value="" placeholder="可选：填 Key 看真图" style="width:130px">
+    <input class="tb-input" id="amapSec" placeholder="安全密钥" style="width:105px">
+    <button class="tb-btn" id="btnApplyKey">加载真图</button>
+  </div>
+  <div class="tb-status" id="tbStatus">演示中 · 60fps</div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="device-frame" id="frameBox">
+    <iframe id="srFrame" src="../app/src/main/assets/route_map.html?v=27"></iframe>
+  </div>
+</div>
+
+<script>
+(function () {
+  var iframe = document.getElementById('srFrame');
+  var statusEl = document.getElementById('tbStatus');
+  var frameBox = document.getElementById('frameBox');
+  var stage = document.getElementById('stage');
+  var mode = 'demo_hw'; // 'demo_hw' | 'demo_city' | 'c3'
+
+  // Restore saved Amap JS key if user entered one before
+  var savedKey = localStorage.getItem('sr_amap_key') || '';
+  var savedSec = localStorage.getItem('sr_amap_sec') || '';
+  var savedHost = localStorage.getItem('sr_c3_host') || '192.168.11.221';
+  document.getElementById('amapKey').value = savedKey;
+  document.getElementById('amapSec').value = savedSec;
+  document.getElementById('c3Host').value = savedHost;
+
+  function post(msg) {
+    if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage(msg, '*');
+  }
+  function setStatus(txt, cls) {
+    statusEl.textContent = txt;
+    statusEl.className = 'tb-status' + (cls ? ' ' + cls : '');
+  }
+
+  iframe.addEventListener('load', function () {
+    if (savedKey) post({ type: 'amap_key', key: savedKey, sec: savedSec });
+  });
+
+  document.getElementById('btnApplyKey').addEventListener('click', function () {
+    var k = document.getElementById('amapKey').value.trim();
+    var s = document.getElementById('amapSec').value.trim();
+    localStorage.setItem('sr_amap_key', k);
+    localStorage.setItem('sr_amap_sec', s);
+    if (k) { post({ type: 'amap_key', key: k, sec: s }); setStatus('正在加载高德 3D 矢量图…', ''); }
+  });
+
+  // Screen frame selector
+  document.querySelectorAll('[data-frame]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('[data-frame]').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      var f = btn.dataset.frame;
+      frameBox.className = 'device-frame' + (f === 'full' ? '' : ' ' + f);
+      stage.classList.toggle('framed', f !== 'full');
+    });
+  });
+
+  /* ──────────────────────────────────────────────────────────
+   *  Pure-JS CVS1 / CVB1 Decoder (matches CompactStateDecoder.kt)
+   * ────────────────────────────────────────────────────────── */
+  function parseFields(spec) {
+    return spec.trim().split(/\s+/).map(function (s) {
+      var i = s.indexOf(':');
+      return [s.slice(0, i), s.slice(i + 1)];
+    });
+  }
+  var STRUCTS = {
+    xyz: parseFields('x:ucm y:mm z:mm'),
+    velocity: parseFields('x:cm'),
+    modelLead: parseFields('prob:f x:ucm y:first v:first'),
+    tpms: parseFields('fl:f fr:f rl:f rr:f'),
+    radarLead: parseFields('dRel:f yRel:f vRel:f aRel:f vLead:f aLead:f dPath:f vLat:f vLeadK:f aLeadK:f fcw:b status:b aLeadTau:f modelProb:f radar:b radarTrackId:i jLead:f score:f'),
+    actuators: parseFields('steeringAngleDeg:f accel:f curvature:f'),
+    vehicle: parseFields('present:b latitude:d longitude:d headingDeg:f speedKph:f roadName:t'),
+    guidance: parseFields('present:b distanceM:i timeSec:i turnType:i roadName:t mainText:t pointValid:b latitude:d longitude:d'),
+    lane: parseFields('present:b count:h distanceM:i visible:b available:hs'),
+    speed: parseFields('roadLimitValid:b roadLimitKph:h sdiPresent:b sdiType:i sdiDistanceM:i sdiSpeedLimitKph:h sdiSectionType:i sdiBlockType:i sdiBlockSpeedKph:h sdiBlockDistanceM:i secondarySdiPresent:b secondarySdiType:i secondarySdiDistanceM:i secondarySdiSpeedLimitKph:h secondarySdiSectionType:i secondarySdiBlockType:i secondarySdiBlockSpeedKph:h secondarySdiBlockDistanceM:i sectionPresent:b sectionActive:b sectionSpeedLimitKph:h sectionAverageKph:f sectionOverallAverageKph:f sectionRemainingDistanceM:f sectionRemainingTimeSec:i sectionProgress:f sectionSuspended:b sectionOffRoute:b'),
+    signal: parseFields('visible:b distanceM:i redValid:b redOn:b redRemainSec:h leftValid:b leftOn:b leftRemainSec:h greenValid:b greenOn:b greenRemainSec:h rightValid:b rightOn:b rightRemainSec:h uturnValid:b uturnOn:b uturnRemainSec:h uiCounterValid:b uiCounterRemainSec:h'),
+    crossroad: parseFields('visible:b distanceM:i imageCode:i'),
+    route: parseFields('present:b remainingDistanceM:i remainingTimeSec:i movedDistanceM:i totalDistanceM:i polyline:coords'),
+    status: parseFields('guidanceActive:b offRoute:b routePresent:b')
+  };
+  var SCHEMAS = {
+    1: { name: 'carState', fields: parseFields('vEgo:f aEgo:f vEgoCluster:f vCruiseCluster:f steeringAngleDeg:f brakeHoldActive:b softHoldActive:h carrotCruise:h gearStep:h useLaneLineSpeed:f brakeLights:b leftBlindspot:b rightBlindspot:b leftLaneLine:h rightLaneLine:h gearShifter:e_unknown,park,drive,neutral,reverse,sport,low,brake,eco,manumatic leftBlinker:b rightBlinker:b fuelGauge:f ureaGauge:f tpms:s_tpms evModeValid:b evModeActive:b') },
+    2: { name: 'controlsState', fields: parseFields('enabled:b vCruiseCluster:f activeLaneLine:b curvature:f desiredCurvature:f actualLateralAccel:f desiredLateralAccel:f lateralOutput:f') },
+    5: { name: 'carrotMan', fields: parseFields('activeCarrot:i nRoadLimitSpeed:i xSpdType:i xSpdLimit:i xSpdDist:i xSpdCountDown:i xTurnInfo:i xDistToTurn:i xTurnCountDown:i atcType:t szPosRoadName:t szTBTMainText:t desiredSpeed:i xPosLat:f xPosLon:f xPosAngle:f xPosSpeed:f trafficState:i nGoPosDist:i nGoPosTime:i szSdiDescr:t naviPaths:t desiredSource:t vehicleNaviActive:b vehicleNaviSpeed:i vehicleNaviSectionActive:b vehicleNaviAvailable:b') },
+    6: { name: 'selfdriveState', fields: parseFields('enabled:b personality:e_aggressive,standard,relaxed,moreRelaxed alertStatus:e_normal,userPrompt,critical alertSize:e_none,small,mid,full alertType:t alertText1:t alertText2:t') },
+    8: { name: 'longitudinalPlan', fields: parseFields('accels:first speeds:first jerks:first tFollow:f desiredDistance:f myDrivingMode:i xState:i trafficState:i longitudinalPlanSource:e_cruise,lead0,lead1,lead2,e2e cruiseTarget:f') },
+    9: { name: 'modelV2', fields: parseFields('frameId:u frameIdExtra:u position:s_xyz velocity:s_velocity laneLines:l_xyz laneLineProbs:fs roadEdges:l_xyz roadEdgeStds:fs leadsV3:l_modelLead laneLineStds:fs frameAge:i frameDropPerc:f modelExecutionTime:f') },
+    12: { name: 'lateralPlan', fields: parseFields('useLaneLines:b latDebugText:t position:s_xyz distances:fs laneChangeState:e_off,preLaneChange,laneChangeStarting,laneChangeFinishing laneChangeDirection:e_none,left,right') },
+    13: { name: 'radarState', fields: parseFields('leadOne:s_radarLead leadTwo:s_radarLead leadRight:s_radarLead leadLeft:s_radarLead leadsLeft:l_radarLead leadsCenter:l_radarLead leadsRight:l_radarLead leadsLeft2:l_radarLead leadsRight2:l_radarLead leadsCutIn:l_radarLead') },
+    14: { name: 'carControl', fields: parseFields('latActive:b longActive:b actuators:s_actuators') },
+    21: { name: 'carrotNavi', fields: parseFields('schemaVersion:H generation:q sessionId:t publishMonoTimeNanos:q connected:b vehicle:s_vehicle guidanceCurrent:s_guidance guidanceNext:s_guidance laneCurrent:s_lane laneAhead:l_lane speed:s_speed trafficSignal:s_signal crossroad:s_crossroad route:s_route navigationStatus:s_status') }
+  };
+  var utf8 = new TextDecoder('utf-8');
+
+  function makeReader(buf, off, len) {
+    var dv = new DataView(buf, off, len);
+    var p = 0;
+    var r = {
+      rem: function () { return len - p; },
+      u8: function () { return dv.getUint8(p++); },
+      i8: function () { return dv.getInt8(p++); },
+      u16: function () { var v = dv.getUint16(p, true); p += 2; return v; },
+      i16: function () { var v = dv.getInt16(p, true); p += 2; return v; },
+      u32: function () { var v = dv.getUint32(p, true); p += 4; return v; },
+      i32: function () { var v = dv.getInt32(p, true); p += 4; return v; },
+      f32: function () { var v = dv.getFloat32(p, true); p += 4; return v; },
+      f64: function () { var v = dv.getFloat64(p, true); p += 8; return v; },
+      i64: function () { var lo = dv.getUint32(p, true); var hi = dv.getInt32(p + 4, true); p += 8; return hi * 4294967296 + lo; },
+      magic: function () { var s = String.fromCharCode(dv.getUint8(p), dv.getUint8(p + 1), dv.getUint8(p + 2), dv.getUint8(p + 3)); p += 4; return s; },
+      slice: function (n) { var sub = makeReader(buf, off + p, n); p += n; return sub; },
+      val: function (t) {
+        if (t === 'b') return r.u8() === 1;
+        if (t === 'a') return r.i8();
+        if (t === 'h') return r.i16();
+        if (t === 'H') return r.u16();
+        if (t === 'i') return r.i32();
+        if (t === 'u') return r.u32();
+        if (t === 'q') return r.i64();
+        if (t === 'f') return r.f32();
+        if (t === 'd') return r.f64();
+        if (t === 't') { var n = r.u16(); var s = utf8.decode(new Uint8Array(buf, off + p, n)); p += n; return s; }
+        if (t === 'fs' || t === 'first') { var n = r.u16(), a = []; for (var i = 0; i < n; i++) a.push(r.f32()); return a; }
+        if (t === 'hs') { var n = r.u16(), a = []; for (var i = 0; i < n; i++) a.push(r.i16()); return a; }
+        if (t === 'ucm') { var n = r.u16(), a = []; for (var i = 0; i < n; i++) a.push(r.u16() / 100); return a; }
+        if (t === 'cm') { var n = r.u16(), a = []; for (var i = 0; i < n; i++) a.push(r.i16() / 100); return a; }
+        if (t === 'mm') { var n = r.u16(), a = []; for (var i = 0; i < n; i++) a.push(r.i16() / 1000); return a; }
+        if (t === 'coords') {
+          var n = r.u8(), a = [];
+          if (n > 0) {
+            var lat0 = r.f64(), lon0 = r.f64(); a.push([lon0, lat0]);
+            for (var i = 1; i < n; i++) a.push([lon0 + r.f32(), lat0 + r.f32()]);
+          }
+          return a;
+        }
+        if (t.indexOf('e_') === 0) { var names = t.slice(2).split(','); return names[r.u8()] || ''; }
+        if (t.indexOf('s_') === 0) return r.struct(t.slice(2));
+        if (t.indexOf('l_') === 0) { var n = r.u8(), nm = t.slice(2), a = []; for (var i = 0; i < n; i++) a.push(r.struct(nm)); return a; }
+        throw new Error('unknown type ' + t);
+      },
+      struct: function (nm) {
+        var fs = STRUCTS[nm], o = {};
+        for (var i = 0; i < fs.length; i++) o[fs[i][0]] = r.val(fs[i][1]);
+        return o;
+      }
+    };
+    return r;
+  }
+
+  function decodeBatch(ab) {
+    var r = makeReader(ab, 0, ab.byteLength);
+    var m = r.magic();
+    if (m === 'CVS1') {
+      try { return [decodeOne(r)]; } catch (e) { console.warn('CVS1 err:', e); return []; }
+    }
+    if (m === 'CVB1') {
+      var n = r.u16(), out = [];
+      for (var i = 0; i < n; i++) {
+        var ln = r.u32();
+        var sub = r.slice(ln);
+        try {
+          if (sub.magic() === 'CVS1') { var f = decodeOne(sub); if (f) out.push(f); }
+        } catch (e) { console.warn('CVB1 item err:', e); }
+      }
+      return out;
+    }
+    return [];
+  }
+  function decodeOne(r) {
+    var id = r.u8(); r.u8(); r.u16();
+    var sc = SCHEMAS[id];
+    if (!sc) return null;
+    var vals = {};
+    for (var i = 0; i < sc.fields.length; i++) {
+      if (r.rem() <= 0) break;
+      vals[sc.fields[i][0]] = r.val(sc.fields[i][1]);
+    }
+    return { service: sc.name, values: vals };
+  }
+
+  /* ──────────────────────────────────────────────────────────
+   *  Live C3 WebSocket Client
+   * ────────────────────────────────────────────────────────── */
+  var ws = null, c3State = {}, c3Frames = 0, c3Hz = 0, c3LastHzAt = performance.now(), c3Retry = null;
+  var SERVICES = 'carState,controlsState,selfdriveState,longitudinalPlan,modelV2,lateralPlan,radarState,carControl,carrotMan,carrotNavi';
+
+  function stopC3() {
+    if (c3Retry) { clearTimeout(c3Retry); c3Retry = null; }
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+  }
+
+  function connectC3() {
+    stopC3();
+    var host = document.getElementById('c3Host').value.trim() || '192.168.11.221';
+    localStorage.setItem('sr_c3_host', host);
+    var url = 'ws://' + host.replace(/^ws:\/\//, '').replace(/:7000$/, '') + ':7000/ws/compact_state?services=' + SERVICES;
+    setStatus('正在连接 ' + host + ':7000…', '');
+    try { ws = new WebSocket(url); ws.binaryType = 'arraybuffer'; }
+    catch (e) { setStatus('连接失败: ' + e.message, 'err'); return; }
+    ws.onopen = function () { setStatus('C3 已连接 · 等待流…', 'ok'); };
+    ws.onmessage = function (ev) {
+      if (typeof ev.data === 'string') {
+        try {
+          var h = JSON.parse(ev.data);
+          if (h.services) setStatus('C3 已握手 (' + h.services.length + ' 服务) · 等首帧…', 'ok');
+        } catch (e) {}
+        return;
+      }
+      var frames = [];
+      try {
+        frames = decodeBatch(ev.data);
+      } catch (e) {
+        console.warn('compact_state decode error:', e);
+        setStatus('解码异常: ' + (e && e.message ? e.message : String(e)), 'err');
+        return;
+      }
+      for (var i = 0; i < frames.length; i++) {
+        if (frames[i]) c3State[frames[i].service] = frames[i].values;
+      }
+      c3Frames++;
+      var now = performance.now();
+      if (now - c3LastHzAt >= 1000) {
+        c3Hz = c3Frames * 1000 / (now - c3LastHzAt);
+        c3Frames = 0; c3LastHzAt = now;
+      }
+      if (mode === 'c3') pushC3ToSr();
+    };
+    ws.onerror = function () { setStatus('C3 连接出错，检查同一局域网', 'err'); };
+    ws.onclose = function () {
+      if (mode === 'c3') {
+        setStatus('C3 断开，2 秒后重连…', 'err');
+        c3Retry = setTimeout(connectC3, 2000);
+      }
+    };
+  }
+
+  function xyzToPairs(xyz) {
+    if (!xyz || !xyz.x || !xyz.y) return [];
+    var n = Math.min(xyz.x.length, xyz.y.length), out = [];
+    for (var i = 0; i < n; i++) out.push([xyz.x[i], xyz.y[i]]);
+    return out;
+  }
+
+  function pushC3ToSr() {
+    var cs = c3State.carState || {};
+    var ctrl = c3State.controlsState || {};
+    var cc = c3State.carControl || {};
+    var sd = c3State.selfdriveState || {};
+    var md = c3State.modelV2 || {};
+    var lp = c3State.lateralPlan || {};
+    var rs = c3State.radarState || {};
+    var cm = c3State.carrotMan || {};
+    var cn = c3State.carrotNavi || {};
+
+    var vKph = (cs.vEgo || 0) * 3.6;
+    var cruise = ctrl.vCruiseCluster || cs.vCruiseCluster || cm.desiredSpeed || 0;
+    if (cruise > 0 && cruise < 45 && vKph > 55) cruise *= 3.6;
+
+    // Collect & deduplicate C3 radar + vision cars (radar yRel > 0 is LEFT -> negate for SR +x right!)
+    var seen = {}, cars = [];
+    function addLead(ld, role, cutIn) {
+      if (!ld || !ld.status || !(ld.dRel > 0.5 && ld.dRel < 130)) return;
+      var xR = -ld.yRel;
+      var tid = (ld.radarTrackId >= 0) ? ('r' + ld.radarTrackId) : ('p' + ld.dRel.toFixed(0) + '_' + ld.yRel.toFixed(0));
+      if (seen[tid]) { if (role === 'lead1') seen[tid].role = 'lead1'; if (cutIn) seen[tid].cutIn = true; return; }
+      // Spatial dedup against already accepted leads so duplicate radar/vision tracks never crowd together
+      for (var ci = 0; ci < cars.length; ci++) {
+        if (Math.abs(cars[ci].x - xR) < 2.35 && Math.abs(cars[ci].z - ld.dRel) < 7.0) {
+          if (role === 'lead1') cars[ci].role = 'lead1';
+          if (cutIn) cars[ci].cutIn = true;
+          return;
+        }
+      }
+      var item = {
+        id: tid, z: ld.dRel, x: xR,
+        vKph: (ld.vLead || 0) * 3.6, vRelKph: (ld.vRel || 0) * 3.6,
+        aRel: ld.aRel || 0, role: role, src: ld.radar ? 'radar' : 'vision',
+        fcw: !!ld.fcw, cutIn: !!cutIn, danger: !!ld.fcw
+      };
+      seen[tid] = item; cars.push(item);
+    }
+    addLead(rs.leadOne, 'lead1', false);
+    addLead(rs.leadTwo, 'lead2', false);
+    addLead(rs.leadLeft, 'side', false);
+    addLead(rs.leadRight, 'side', false);
+    (rs.leadsCenter || []).forEach(function (l) { addLead(l, 'center', false); });
+    (rs.leadsLeft || []).forEach(function (l) { addLead(l, 'left', false); });
+    (rs.leadsRight || []).forEach(function (l) { addLead(l, 'right', false); });
+    (rs.leadsLeft2 || []).forEach(function (l) { addLead(l, 'left2', false); });
+    (rs.leadsRight2 || []).forEach(function (l) { addLead(l, 'right2', false); });
+    (rs.leadsCutIn || []).forEach(function (l) { addLead(l, 'cutin', true); });
+    // Fallback to modelV2.leadsV3 if radar empty
+    if (!cars.length && md.leadsV3) {
+      md.leadsV3.forEach(function (ml, idx) {
+        if (ml.prob > 0.5 && ml.x && ml.x[0] > 1) {
+          cars.push({
+            id: 'v' + idx, z: ml.x[0], x: (ml.y && ml.y[0]) ? ml.y[0] : 0,
+            vKph: (ml.v && ml.v[0]) ? ml.v[0] * 3.6 : 0, role: idx === 0 ? 'lead1' : 'vision', src: 'vision'
+          });
+        }
+      });
+    }
+
+    // Stable lane fusion using modelV2.roadEdges + actual lane width + laneLineProbs hysteresis + 1.8s debounce (zero jumping!)
+    var probs = md.laneLineProbs || [0, 0, 0, 0];
+    var lanes = (md.laneLines || []).slice(0, 4).map(xyzToPairs);
+    var edges = (md.roadEdges || []).slice(0, 2).map(xyzToPairs);
+    var edgeStds = md.roadEdgeStds || [9, 9];
+    function sampleYAt(pts, zTarget) {
+      if (!pts || pts.length < 2) return null;
+      for (var k = 0; k < pts.length - 1; k++) {
+        if (pts[k + 1][0] >= zTarget) {
+          var dz = pts[k + 1][0] - pts[k][0];
+          var u = dz > 0.01 ? (zTarget - pts[k][0]) / dz : 0;
+          return pts[k][1] + (pts[k + 1][1] - pts[k][1]) * Math.max(0, Math.min(1, u));
+        }
+      }
+      return pts[pts.length - 1][1];
+    }
+    var yL1 = (probs[1] > 0.35) ? sampleYAt(lanes[1], 10) : null;
+    var yR1 = (probs[2] > 0.35) ? sampleYAt(lanes[2], 10) : null;
+    var egoCenter = (yL1 !== null && yR1 !== null) ? (yL1 + yR1) * 0.5 : 0;
+    var laneW = (yL1 !== null && yR1 !== null) ? Math.max(2.9, Math.min(4.2, yR1 - yL1)) : 3.55;
+    var yEdgeL = (edgeStds[0] < 2.2) ? sampleYAt(edges[0], 10) : null;
+    var yEdgeR = (edgeStds[1] < 2.2) ? sampleYAt(edges[1], 10) : null;
+
+    var rawL = null, rawR = null;
+    if (yEdgeL !== null) rawL = Math.max(0, Math.min(3, Math.round((Math.max(0, (egoCenter - yEdgeL) - 0.5 * laneW)) / laneW)));
+    if (yEdgeR !== null) rawR = Math.max(0, Math.min(3, Math.round((Math.max(0, (yEdgeR - egoCenter) - 0.5 * laneW)) / laneW)));
+    // Combine with outer lane line hysteresis so outer line never flickers 0↔1
+    if (!window._c3LaneFuser) {
+      window._c3LaneFuser = {
+        lc: 3, ego: 1, pendLc: 3, pendEgo: 1, pendSince: 0,
+        outerL: false, outerR: false, lastLcState: 'off'
+      };
+    }
+    var lf = window._c3LaneFuser;
+    if (probs[0] > 0.55) lf.outerL = true; else if (probs[0] < 0.22) lf.outerL = false;
+    if (probs[3] > 0.55) lf.outerR = true; else if (probs[3] < 0.22) lf.outerR = false;
+    var candL = (rawL !== null) ? Math.max(rawL, lf.outerL ? 1 : 0) : (lf.outerL ? 1 : 0);
+    var candR = (rawR !== null) ? Math.max(rawR, lf.outerR ? 1 : 0) : (lf.outerR ? 1 : 0);
+    var navCnt = (cn.laneCurrent && cn.laneCurrent.present && cn.laneCurrent.count > 0) ? cn.laneCurrent.count : 0;
+    var candLc = Math.max(1 + candL + candR, navCnt, 2);
+    candLc = Math.min(6, candLc);
+    var candEgo = Math.max(0, Math.min(candLc - 1, candL));
+
+    var nowMs = performance.now();
+    var lcStateNow = lp.laneChangeState || 'off';
+    var justFinishedLc = (lf.lastLcState === 'laneChangeFinishing' && lcStateNow === 'off');
+    lf.lastLcState = lcStateNow;
+
+    if (justFinishedLc) {
+      lf.lc = candLc; lf.ego = candEgo; lf.pendSince = 0;
+    } else if (candLc !== lf.lc || candEgo !== lf.ego) {
+      if (candLc !== lf.pendLc || candEgo !== lf.pendEgo) {
+        lf.pendLc = candLc; lf.pendEgo = candEgo; lf.pendSince = nowMs;
+      } else if (nowMs - lf.pendSince >= 1800) {
+        lf.lc = candLc; lf.ego = candEgo; lf.pendSince = 0;
+      }
+    } else {
+      lf.pendSince = 0;
+    }
+    var laneCount = lf.lc;
+    var egoIdx = Math.max(0, Math.min(laneCount - 1, lf.ego));
+    var path = xyzToPairs((lp.position && lp.position.x && lp.position.x.length) ? lp.position : md.position);
+
+    var gCur = (cn.guidanceCurrent && cn.guidanceCurrent.present) ? cn.guidanceCurrent : null;
+    var sig = (cn.trafficSignal && cn.trafficSignal.visible) ? {
+      red: cn.trafficSignal.redOn ? cn.trafficSignal.redRemainSec : 0,
+      green: cn.trafficSignal.greenOn ? cn.trafficSignal.greenRemainSec : 0,
+      leftGreen: cn.trafficSignal.leftOn ? cn.trafficSignal.leftRemainSec : 0,
+      leftRed: (cn.trafficSignal.leftValid && !cn.trafficSignal.leftOn && cn.trafficSignal.redOn) ? cn.trafficSignal.redRemainSec : 0,
+      rightGreen: cn.trafficSignal.rightOn ? cn.trafficSignal.rightRemainSec : 0,
+      distM: cn.trafficSignal.distanceM
+    } : null;
+
+    var alertText = (sd.alertSize && sd.alertSize !== 'none') ? (sd.alertText1 || '') : '';
+    post({
+      type: 'sr_state',
+      payload: {
+        source: 'c3', hz: c3Hz,
+        ego: {
+          vKph: vKph, cruiseKph: cruise, limitKph: cm.nRoadLimitSpeed || 0,
+          engaged: !!(ctrl.enabled || sd.enabled || cc.latActive),
+          latActive: !!cc.latActive, longActive: !!cc.longActive,
+          steerDeg: cs.steeringAngleDeg || 0, curvature: ctrl.curvature || 0,
+          leftBlinker: !!cs.leftBlinker, rightBlinker: !!cs.rightBlinker,
+          brakeLights: !!cs.brakeLights, aEgo: cs.aEgo || 0,
+          leftBlind: !!cs.leftBlindspot, rightBlind: !!cs.rightBlindspot,
+          leftLineType: cs.leftLaneLine || 0, rightLineType: cs.rightLaneLine || 0,
+          laneChangeState: lp.laneChangeState || 'off',
+          laneChangeDir: lp.laneChangeDirection || 'none'
+        },
+        laneCount: laneCount, egoLaneIdx: egoIdx,
+        lanes: lanes, laneProbs: probs, path: path, cars: cars,
+        nav: {
+          active: !!(gCur || cm.activeCarrot > 0),
+          distM: gCur ? gCur.distanceM : (cm.xDistToTurn || 0),
+          turnType: 'straight',
+          road: gCur ? (gCur.mainText || gCur.roadName) : (cm.szPosRoadName || 'C3 实时直连中'),
+          remainText: cm.nGoPosDist > 0 ? ((cm.nGoPosDist / 1000).toFixed(1) + ' km') : '实机实时画面',
+          etaText: '目标 ' + cars.length
+        },
+        signal: sig,
+        overtake: { state: sd.alertStatus === 'critical' ? 'danger' : alertText ? 'warn' : 'idle', text: alertText, sub: sd.alertText2 || '' }
+      }
+    });
+    setStatus('C3 实时 · ' + Math.round(vKph) + ' km/h · ' + Math.round(c3Hz) + 'Hz · ' + cars.length + ' 车', 'ok');
+  }
+
+  /* ──────────────────────────────────────────────────────────
+   *  Rich Interactive Demo Scenarios (Highway Overtake & City)
+   * ────────────────────────────────────────────────────────── */
+  var demo = {
+    t: 0, vKph: 108, cruiseKph: 110, laneCount: 4, egoLaneIdx: 2,
+    lcTimer: 0, lcDir: 'none', cutInTimer: 0, lidarTimer: 0, brakeTimer: 0,
+    navDist: 360
+  };
+
+  function makeCurve(offsetX, curv) {
+    var pts = [];
+    for (var z = 0; z <= 200; z += 4) pts.push([z, offsetX + 0.5 * curv * z * z]);
+    return pts;
+  }
+
+  function stepDemo(dt) {
+    demo.t += dt;
+    var isCity = (mode === 'demo_city');
+    var activeLanes = isCity ? 3 : demo.laneCount;
+    if (demo.egoLaneIdx >= activeLanes) demo.egoLaneIdx = activeLanes - 1;
+    if (demo.egoLaneIdx < 0) demo.egoLaneIdx = 0;
+
+    var curv = isCity ? 0.0009 * Math.sin(demo.t * 0.25) : 0.0016 * Math.sin(demo.t * 0.20);
+    if (demo.brakeTimer > 0) demo.brakeTimer -= dt;
+    if (demo.cutInTimer > 0) demo.cutInTimer -= dt;
+    if (demo.lidarTimer > 0) demo.lidarTimer -= dt;
+    if (demo.lcTimer > 0) {
+      demo.lcTimer -= dt;
+      if (demo.lcTimer <= 0) {
+        if (demo.lcDir === 'left' && demo.egoLaneIdx > 0) demo.egoLaneIdx--;
+        if (demo.lcDir === 'right' && demo.egoLaneIdx < activeLanes - 1) demo.egoLaneIdx++;
+        demo.lcDir = 'none';
+      }
+    }
+
+    // City traffic light cycle: 14s red, 18s green
+    var sigCycle = demo.t % 32;
+    var cityIsRed = isCity && sigCycle < 14;
+    var citySec = cityIsRed ? (14 - Math.floor(sigCycle)) : (32 - Math.floor(sigCycle));
+    var cityDistM = isCity ? Math.max(22, Math.min(140, 140 - ((demo.t * 7) % 125))) : 0;
+
+    var targetV = isCity ? (cityIsRed && cityDistM < 65 ? 18 : 48) : demo.cruiseKph;
+    if (demo.brakeTimer > 0) targetV = isCity ? 14 : 68;
+    else if (!isCity && demo.egoLaneIdx === Math.min(2, activeLanes - 1)) targetV = 86;
+    demo.vKph += (targetV - demo.vKph) * Math.min(1, dt * 1.6);
+    demo.navDist -= (demo.vKph / 3.6) * dt;
+    if (demo.navDist < 45) demo.navDist = isCity ? 380 : 620;
+
+    var W = 3.55;
+    var shift = 0, lcProgress = 0, lcRem = 0;
+    if (demo.lcTimer > 0) {
+      var u = 1 - demo.lcTimer / 3.0;
+      lcProgress = u;
+      var ease = u * u * u * (u * (u * 6 - 15) + 10); // C2 quintic smootherstep (zero jerk/kink at start & end!)
+      var targetShift = demo.lcDir === 'left' ? -W : W;
+      shift = targetShift * ease;
+      lcRem = targetShift - shift;
+    }
+    var lanes = [
+      makeCurve(-1.5 * W - shift, curv),
+      makeCurve(-0.5 * W - shift, curv),
+      makeCurve(0.5 * W - shift, curv),
+      makeCurve(1.5 * W - shift, curv)
+    ];
+    // Single unified C2-smooth trajectory path: gracefully converges to exact target lane center (zero kinks, extends to 200m!)
+    var path = [];
+    for (var pz = 0; pz <= 200; pz += 3) {
+      var pu = Math.min(1, pz / 42);
+      var pe = pu * pu * pu * (pu * (pu * 6 - 15) + 10);
+      path.push([pz, lcRem * pe + 0.5 * curv * pz * pz]);
+    }
+
+    function laneX(laneIdx, z) {
+      return (laneIdx - demo.egoLaneIdx) * W - shift + 0.5 * curv * z * z;
+    }
+
+    var cars = [];
+    // Lead 1 in lane 1 (city) or lane 2 (highway, clamped strictly inside activeLanes)
+    var leadLane = isCity ? 1 : Math.min(2, activeLanes - 1);
+    var leadZ = isCity ? (24 + 4 * Math.sin(demo.t * 0.45)) : (demo.egoLaneIdx === leadLane ? (30 + 2.5 * Math.sin(demo.t * 0.55)) : 18);
+    if (demo.brakeTimer > 0) leadZ = Math.max(13, leadZ - 10);
+    var leadX = laneX(leadLane, leadZ);
+    cars.push({
+      id: 'lead1', z: leadZ, x: leadX,
+      vKph: demo.brakeTimer > 0 ? 45 : (isCity ? 36 : 82),
+      aRel: demo.brakeTimer > 0 || (cityIsRed && cityDistM < 65) ? -3.0 : 0,
+      role: Math.abs(leadX) < 1.8 ? 'lead1' : 'other', src: 'radar',
+      fcw: demo.brakeTimer > 1.2, danger: demo.brakeTimer > 1.2
+    });
+
+    // Distant lead 2 in a DIFFERENT lane (leadLane - 1) so it never hides behind lead1's pill
+    var l2Lane = Math.max(0, leadLane - 1);
+    var l2Z = 66;
+    cars.push({ id: 'lead2', z: l2Z, x: laneX(l2Lane, l2Z), vKph: isCity ? 46 : 108, role: 'lead2', src: 'radar' });
+
+    // Rightmost lane C3 car (ONLY if rightLane !== leadLane and strictly < activeLanes!)
+    var rightLane = activeLanes - 1;
+    if (rightLane !== leadLane && rightLane >= 0) {
+      var rZ = 44 + 5 * Math.sin(demo.t * 0.30 + 1);
+      var rX = laneX(rightLane, rZ);
+      if (demo.cutInTimer > 0 && rightLane === demo.egoLaneIdx + 1) {
+        var cu = Math.sin((1 - demo.cutInTimer / 4.0) * Math.PI);
+        rZ = 22; rX -= cu * 1.85;
+      }
+      cars.push({
+        id: 'right1', z: rZ, x: rX, vKph: isCity ? 40 : 78,
+        role: 'right', src: 'radar', cutIn: demo.cutInTimer > 0 && rightLane === demo.egoLaneIdx + 1
+      });
+    }
+
+    // Far-left lane 0 fast car (ONLY on 4-lane highway, lap-indexed ID so zero backward zip!)
+    if (!isCity && activeLanes >= 4) {
+      var flLap = Math.floor((demo.t * 7.5) / 80);
+      var flZ = 18 + ((demo.t * 7.5) % 80);
+      if (flZ > 20 && flZ < 88 && !(demo.egoLaneIdx === 0 && flZ < 28)) {
+        cars.push({ id: 'left2_' + flLap, z: flZ, x: laneX(0, flZ), vKph: 118, role: 'left2', src: 'radar' });
+      }
+    }
+
+    // LiDAR adjacent-lane approaching car: NEVER spawn outside road edge (check egoLaneIdx > 0)!
+    var lidarSide = (demo.egoLaneIdx > 0) ? -1 : (demo.egoLaneIdx < activeLanes - 1 ? 1 : 0);
+    var lidActive = lidarSide !== 0 && (demo.lidarTimer > 0 || (Math.sin(demo.t * 0.38) > 0.45 && demo.lcTimer <= 0 && !isCity));
+    if (lidActive) {
+      var lz = demo.lidarTimer > 0 ? (-5.5 + (1 - demo.lidarTimer / 4.5) * 12) : (-2.5 + 2.0 * Math.sin(demo.t * 0.85));
+      var targetLidLane = demo.egoLaneIdx + lidarSide;
+      var lx = laneX(targetLidLane, Math.max(0, lz));
+      cars.push({ id: 'lidar_' + (lidarSide < 0 ? 'l' : 'r'), z: lz, x: lx, vKph: 122, vRelKph: 16, role: 'side', src: 'lidar', danger: lz > -5.5 && lz < 5.0 });
+    }
+
+    // City LiDAR front-right/left car strictly inside an unoccupied adjacent lane
+    if (isCity && demo.egoLaneIdx + 1 < activeLanes && (demo.egoLaneIdx + 1) !== rightLane) {
+      cars.push({ id: 'lidar_cf', z: 7.5, x: laneX(demo.egoLaneIdx + 1, 7.5), vKph: 42, role: 'side', src: 'lidar', danger: false });
+    }
+
+    // Dynamically promote the closest ahead car in Ego's current lane to tracked CIPV ('lead1') so lane changes re-target naturally!
+    var bestLead = null;
+    for (var ci = 0; ci < cars.length; ci++) {
+      var cItem = cars[ci];
+      if (cItem.role === 'lead1') cItem.role = 'other';
+      var laneCenterAtZ = 0.5 * curv * cItem.z * cItem.z;
+      if (cItem.z > 4.0 && Math.abs(cItem.x - laneCenterAtZ) < 1.85) {
+        if (!bestLead || cItem.z < bestLead.z) bestLead = cItem;
+      }
+    }
+    if (bestLead) bestLead.role = 'lead1';
+
+    var ovState = 'idle', ovText = '', ovSub = '';
+    if (demo.brakeTimer > 0) { ovState = 'danger'; ovText = '⚠ 前车急刹减速'; ovSub = '已协同制动'; }
+    else if (demo.cutInTimer > 0 && rightLane === demo.egoLaneIdx + 1 && rightLane !== leadLane) { ovState = 'warn'; ovText = '⚠ 旁道车辆加塞'; ovSub = '提前减速避让'; }
+    else if (demo.lcTimer > 0) { ovState = 'active'; ovText = demo.lcDir === 'left' ? '⚡ 正在向左超越慢车' : '⚡ 正在向右返回原道'; ovSub = '激光雷达安全'; }
+    else if (demo.lidarTimer > 0 && lidarSide !== 0) { ovState = 'warn'; ovText = lidarSide < 0 ? '⛔ 左后激光雷达来车逼近' : '⛔ 右后激光雷达来车逼近'; ovSub = '暂缓向该侧变道'; }
+    else if (cityIsRed && cityDistM < 90) { ovState = 'warn'; ovText = '🔴 前方红灯 ' + citySec + ' 秒'; ovSub = Math.round(cityDistM) + 'm 后停止线'; }
+    else if (!isCity && demo.egoLaneIdx === leadLane && demo.egoLaneIdx > 0) { ovState = 'preparing'; ovText = '🎯 前车 82 km/h 偏慢 · 准备超车'; ovSub = '监测左侧车道'; }
+
+    var laneArrows = isCity
+      ? [{ icon: '↰', ok: false }, { icon: '↑', ok: true }, { icon: '↑', ok: true }]
+      : (activeLanes === 4
+          ? (demo.navDist < 520
+              ? [{ icon: '↑', ok: false }, { icon: '↑', ok: true }, { icon: '↑', ok: true }, { icon: '↗', ok: true }]
+              : [{ icon: '↑', ok: true }, { icon: '↑', ok: true }, { icon: '↑', ok: true }, { icon: '↗', ok: false }])
+          : [{ icon: '↑', ok: false }, { icon: '↑', ok: true }, { icon: '↗', ok: true }]);
+
+    post({
+      type: 'sr_state',
+      payload: {
+        source: 'demo', hz: 60,
+        ego: {
+          vKph: demo.vKph, cruiseKph: isCity ? 60 : demo.cruiseKph, limitKph: isCity ? 60 : 120,
+          engaged: true, latActive: true, longActive: true,
+          steerDeg: curv * 3200, curvature: curv,
+          leftBlinker: demo.lcDir === 'left', rightBlinker: demo.lcDir === 'right',
+          brakeLights: demo.brakeTimer > 0 || (cityIsRed && cityDistM < 65), aEgo: demo.brakeTimer > 0 ? -2.8 : 0,
+          leftBlind: lidarSide < 0 && (demo.lidarTimer > 0 || (lidActive && Math.abs(lz) < 5.8)),
+          rightBlind: lidarSide > 0 && (demo.lidarTimer > 0 || (lidActive && Math.abs(lz) < 5.8)),
+          leftLineType: isCity ? 1 : 0, rightLineType: 0,
+          laneChangeState: demo.lcTimer > 0 ? 'laneChangeStarting' : 'off',
+          laneChangeDir: demo.lcDir,
+          laneChangeProgress: lcProgress
+        },
+        laneCount: activeLanes, egoLaneIdx: demo.egoLaneIdx, isHighway: !isCity,
+        laneArrows: laneArrows, lanes: lanes, laneProbs: [0.85, 0.96, 0.95, 0.8], path: path, cars: cars,
+        nav: {
+          active: true, distM: isCity ? cityDistM : demo.navDist,
+          turnType: isCity ? 'straight' : (demo.navDist < 560 ? 'slight_right' : 'straight'),
+          isExit: !isCity && demo.navDist < 560,
+          road: isCity ? '沿中山大道直行' : '中州大道南三环立交桥',
+          curRoad: isCity ? '中山大道' : '中州大道',
+          remainText: isCity ? '8.4公里 16分' : '42.6公里 28分',
+          etaText: isCity ? '12:08到' : '12:18到',
+          lights: isCity ? 6 : 3
+        },
+        signal: isCity ? { leftRed: cityIsRed ? 0 : citySec, leftGreen: cityIsRed ? citySec : 0, red: cityIsRed ? citySec : 0, green: cityIsRed ? 0 : citySec, distM: cityDistM } : null,
+        overtake: { state: ovState, text: ovText, sub: ovSub, targetDir: demo.lcDir }
+      }
+    });
+  }
+
+  // Handle commands clicked inside the SR dock
+  window.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (!m || m.type !== 'sr_action') return;
+    if (m.act === 'speed_up') demo.cruiseKph = Math.min(135, demo.cruiseKph + 5);
+    if (m.act === 'speed_down') demo.cruiseKph = Math.max(30, demo.cruiseKph - 5);
+    if (m.act === 'lane_left' && demo.lcTimer <= 0 && demo.egoLaneIdx > 0) { demo.lcDir = 'left'; demo.lcTimer = 3.0; }
+    if (m.act === 'lane_right' && demo.lcTimer <= 0 && demo.egoLaneIdx < demo.laneCount - 1) { demo.lcDir = 'right'; demo.lcTimer = 3.0; }
+  });
+
+  // Source buttons
+  function setMode(m) {
+    mode = m;
+    document.getElementById('srcDemoHw').className = 'tb-btn' + (m === 'demo_hw' ? ' active' : '');
+    document.getElementById('srcDemoCity').className = 'tb-btn' + (m === 'demo_city' ? ' active' : '');
+    document.getElementById('srcC3').className = 'tb-btn' + (m === 'c3' ? ' live-on' : '');
+    if (m === 'c3') connectC3();
+    else { stopC3(); setStatus(m === 'demo_hw' ? '高速超车演示 · 60fps' : '城区红绿灯演示 · 60fps', ''); }
+  }
+  document.getElementById('srcDemoHw').addEventListener('click', function () { setMode('demo_hw'); });
+  document.getElementById('srcDemoCity').addEventListener('click', function () { setMode('demo_city'); });
+  document.getElementById('srcC3').addEventListener('click', function () { setMode('c3'); });
+
+  // Event triggers
+  document.getElementById('evOvt').addEventListener('click', function () {
+    if (mode === 'c3') setMode('demo_hw');
+    demo.egoLaneIdx = Math.max(1, demo.egoLaneIdx);
+    demo.lcDir = 'left'; demo.lcTimer = 3.0;
+  });
+  document.getElementById('evCutIn').addEventListener('click', function () {
+    if (mode === 'c3') setMode('demo_hw');
+    demo.cutInTimer = 4.0;
+  });
+  document.getElementById('evLidar').addEventListener('click', function () {
+    if (mode === 'c3') setMode('demo_hw');
+    demo.lidarTimer = 4.5;
+  });
+  document.getElementById('evBrake').addEventListener('click', function () {
+    if (mode === 'c3') setMode('demo_hw');
+    demo.brakeTimer = 3.0;
+  });
+  document.getElementById('evLanes').addEventListener('click', function () {
+    demo.laneCount = demo.laneCount === 4 ? 3 : 4;
+    if (demo.egoLaneIdx >= demo.laneCount) demo.egoLaneIdx = demo.laneCount - 1;
+  });
+
+  // 20Hz demo feed loop (matches C3 modelV2 rate so 60fps interpolation is genuinely exercised!)
+  setInterval(function () {
+    if (mode !== 'c3') stepDemo(0.05);
+  }, 50);
+})();
+</script>
+</body>
+</html>

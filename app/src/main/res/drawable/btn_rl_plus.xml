@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主界面「限速 +5」按钮：圆角卡片，绿色表示"放宽限速"。
+     单独一份而不是复用 btn_blue/btn_red，因为那两个是全局共用的(日志页/其它按钮)，
+     改圆角会波及它们。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#2E7D32"/> <!-- 按下：深绿 -->
+            <corners android:radius="18dp"/>
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#43A047"/> <!-- 默认：绿 -->
+            <corners android:radius="18dp"/>
+        </shape>
+    </item>
+
+</selector>

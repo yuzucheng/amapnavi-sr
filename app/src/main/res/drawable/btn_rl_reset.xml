@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主界面「重置」按钮：圆角卡片，中性蓝灰(不用红色)。
+     圆角比上面两个略小(14dp)，配合更矮的高度做出主次层次。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#455A64"/> <!-- 按下：深蓝灰 -->
+            <corners android:radius="14dp"/>
+        </shape>
+    </item>
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#607D8B"/> <!-- 默认：蓝灰 -->
+            <corners android:radius="14dp"/>
+        </shape>
+    </item>
+
+</selector>

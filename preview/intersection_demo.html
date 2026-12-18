@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SR 路口引导 & 俯拍全景转场 交互预览</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #0b1220; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    color: #e2e8f0;
+  }
+  .shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
+  .bar {
+    flex: 0 0 auto;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    padding: 6px 10px;
+    background: rgba(15, 23, 42, 0.96);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    z-index: 20;
+  }
+  .title { font-size: 12px; font-weight: 700; color: #5eead4; margin-right: 4px; white-space: nowrap; }
+  .group {
+    display: inline-flex; align-items: center; gap: 2px;
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 999px; padding: 2px;
+  }
+  button {
+    appearance: none; border: 0; background: transparent; color: #cbd5e1;
+    font-size: 11.5px; font-weight: 600; padding: 4px 8px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+  }
+  button:hover { background: rgba(148, 163, 184, 0.16); color: #fff; }
+  button.active {
+    background: linear-gradient(135deg, #10b981, #06b6d4);
+    color: #04131a; box-shadow: 0 2px 10px rgba(16, 185, 129, 0.35);
+  }
+  button.red-active {
+    background: linear-gradient(135deg, #ef4444, #f97316);
+    color: #fff;
+  }
+  .slider-wrap {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 999px; padding: 3px 10px; font-size: 11.5px;
+  }
+  .slider-wrap input[type="range"] { width: 110px; accent-color: #14b8a6; cursor: pointer; }
+  .dist-val {
+    min-width: 48px; text-align: right; font-variant-numeric: tabular-nums;
+    font-weight: 700; color: #5eead4;
+  }
+  .badge {
+    margin-left: auto; pointer-events: none;
+    background: rgba(20, 184, 166, 0.14); border: 1px solid rgba(94, 234, 212, 0.30);
+    color: #99f6e4; font-size: 11px; padding: 4px 10px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .stage {
+    flex: 1 1 auto; position: relative;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 40%, #162338, #090f1a 75%);
+    overflow: hidden;
+  }
+  iframe {
+    width: 100%; height: 100%; border: 0; background: #e6eef6;
+    transition: width 0.25s ease, height 0.25s ease, border-radius 0.25s ease, box-shadow 0.25s ease;
+  }
+  .stage.portrait iframe {
+    width: 390px; height: min(820px, calc(100% - 24px));
+    border-radius: 28px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 0 6px #1e293b;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="bar">
+    <span class="title">SR 路口交互预览</span>
+
+    <div class="group" id="sceneGroup">
+      <button data-scene="left" class="active">⬅ 左转</button>
+      <button data-scene="right">➡ 右转</button>
+      <button data-scene="uturn">↩ 掉头</button>
+      <button data-scene="straight">↑ 直行灯</button>
+      <button data-scene="ramp">↗ 高速匝道</button>
+      <button data-scene="subfork">⑂ 分叉再分叉</button>
+      <button data-scene="expressway">🌉 高架快速</button>
+      <button data-scene="roundabout">⭕ 环岛</button>
+      <button data-scene="tunnel">🚇 隧道</button>
+      <button data-scene="camera">📷 测速</button>
+      <button data-scene="sbend">🛣 S弯道</button>
+      <button data-scene="toll">🏢 收费站</button>
+      <button data-scene="align1">1车道纠偏</button>
+    </div>
+
+    <div class="group">
+      <button id="btnPlay" class="active">⏸ 暂停</button>
+      <button id="btnSigL">⬅左灯</button>
+      <button id="btnSigR">➡右灯</button>
+    </div>
+
+    <div class="slider-wrap">
+      <span>距离</span>
+      <input id="distSlider" type="range" min="-20" max="180" step="1" value="88" />
+      <span class="dist-val" id="distVal">88m</span>
+    </div>
+
+    <div class="group">
+      <button id="btnLight" class="active">🟢 绿灯 16s</button>
+    </div>
+
+    <div class="group">
+      <button id="btnTheme">☀ 白天</button>
+      <button id="btnLayout">🖥 横屏</button>
+      <button id="btnMap">🗺 高德底图</button>
+    </div>
+
+    <div class="badge" id="statusBadge">直连 sr_fusion.html</div>
+  </div>
+
+  <div class="stage" id="stage">
+    <iframe id="srFrame" src="../app/src/main/assets/sr_fusion.html"></iframe>
+  </div>
+</div>
+
+<script>
+(function () {
+  var frame = document.getElementById('srFrame');
+  var stage = document.getElementById('stage');
+  var distSlider = document.getElementById('distSlider');
+  var distVal = document.getElementById('distVal');
+  var btnPlay = document.getElementById('btnPlay');
+  var btnSigL = document.getElementById('btnSigL');
+  var btnSigR = document.getElementById('btnSigR');
+  var btnLight = document.getElementById('btnLight');
+  var btnTheme = document.getElementById('btnTheme');
+  var btnLayout = document.getElementById('btnLayout');
+  var btnMap = document.getElementById('btnMap');
+  var statusBadge = document.getElementById('statusBadge');
+
+  var SCENES = {
+    left: {
+      label: '十字路口左转',
+      laneCount: 3, egoLaneIdx: 0, isHighway: false, vKph: 36, cruiseKph: 50, limitKph: 60,
+      turnType: 'left', road: '金茂一路', curRoad: '中州大道', isExit: false,
+      arrows: [{ icon: '←↶', kind: 'lu', ok: true }, { icon: '↑', kind: 'straight', ok: false }, { icon: '↑↗', kind: 'sr', ok: false }]
+    },
+    right: {
+      label: '十字路口右转',
+      laneCount: 3, egoLaneIdx: 2, isHighway: false, vKph: 34, cruiseKph: 50, limitKph: 60,
+      turnType: 'right', road: '农业东路', curRoad: '众意西路', isExit: false,
+      arrows: [{ icon: '↖↑', kind: 'sl', ok: false }, { icon: '⇄', kind: 'variable', ok: false }, { icon: '→', kind: 'right', ok: true }]
+    },
+    uturn: {
+      label: '路口掉头',
+      laneCount: 3, egoLaneIdx: 0, isHighway: false, vKph: 28, cruiseKph: 40, limitKph: 60,
+      turnType: 'uturn', road: '黄河东路调头口', curRoad: '黄河东路', isExit: false,
+      arrows: [{ icon: '↶', kind: 'uturn', ok: true }, { icon: '↑', kind: 'straight', ok: false }, { icon: '↑↗', kind: 'sr', ok: false }]
+    },
+    straight: {
+      label: '直行多相位灯',
+      laneCount: 4, egoLaneIdx: 1, isHighway: false, vKph: 36, cruiseKph: 60, limitKph: 60,
+      turnType: 'straight', road: '商都路', curRoad: '商都路', isExit: false,
+      arrows: [{ icon: '←', kind: 'left', ok: false }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑↗', kind: 'sr', ok: true }, { icon: '→', kind: 'right', ok: false }]
+    },
+    ramp: {
+      label: '高速右出匝道(有应急车道)',
+      laneCount: 3, egoLaneIdx: 2, isHighway: true, roadClass: 'highway', hasEmergencyLane: true, isElevated: true,
+      vKph: 88, cruiseKph: 100, limitKph: 120,
+      turnType: 'slight_right', road: '金水立交右转出口', curRoad: '京港澳高速', isExit: true,
+      arrows: [{ icon: '↑', kind: 'straight', ok: false }, { icon: '↑', kind: 'straight', ok: false }, { icon: '↗', kind: 'right', ok: true }]
+    },
+    subfork: {
+      label: '高速分叉再分叉(有应急车道)',
+      laneCount: 3, egoLaneIdx: 2, isHighway: true, roadClass: 'highway', hasEmergencyLane: true, isElevated: true,
+      vKph: 82, cruiseKph: 100, limitKph: 120,
+      turnType: 'fork_right', road: '连霍高速枢纽出口', curRoad: '京港澳高速', isExit: true,
+      nextTurn: { turnType: 'slight_left', distM: 86, road: '开封方向' },
+      arrows: [{ icon: '↑', kind: 'straight', ok: false }, { icon: '↑', kind: 'straight', ok: false }, { icon: '↗', kind: 'right', ok: true }]
+    },
+    expressway: {
+      label: '城市高架快速路(无应急车道)',
+      laneCount: 3, egoLaneIdx: 1, isHighway: true, roadClass: 'expressway', hasEmergencyLane: false, isElevated: true,
+      vKph: 76, cruiseKph: 80, limitKph: 80,
+      turnType: 'straight', road: '沿中州大道高架直行', curRoad: '中州大道高架', isExit: false,
+      arrows: [{ icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }]
+    },
+    roundabout: {
+      label: '环岛绕行引导',
+      laneCount: 3, egoLaneIdx: 1, isHighway: false, roadClass: 'urban', hasEmergencyLane: false, isElevated: false,
+      vKph: 32, cruiseKph: 40, limitKph: 50,
+      turnType: 'roundabout_enter', road: '如意湖环岛第2出口', curRoad: '商务内环路', isExit: false,
+      arrows: [{ icon: '↖↑', kind: 'sl', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑↗', kind: 'sr', ok: false }]
+    },
+    tunnel: {
+      label: '隧道进洞自动大灯',
+      laneCount: 3, egoLaneIdx: 1, isHighway: true, roadClass: 'expressway', hasEmergencyLane: false, isElevated: false,
+      vKph: 76, cruiseKph: 80, limitKph: 80,
+      turnType: 'tunnel', road: '京广北路隧道', curRoad: '京广快速路', isExit: false,
+      arrows: [{ icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }]
+    },
+    camera: {
+      label: '测速龙门架 & 区间测速',
+      laneCount: 3, egoLaneIdx: 1, isHighway: true, roadClass: 'highway', hasEmergencyLane: true, isElevated: true,
+      vKph: 78, cruiseKph: 80, limitKph: 80,
+      turnType: 'straight', road: '沿连霍高速直行', curRoad: '连霍高速', isExit: false,
+      hasCamera: true,
+      arrows: [{ icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }]
+    },
+    sbend: {
+      label: '导航 S 弯道分段曲率',
+      laneCount: 3, egoLaneIdx: 1, isHighway: true, roadClass: 'expressway', hasEmergencyLane: false, isElevated: true,
+      vKph: 72, cruiseKph: 80, limitKph: 80,
+      turnType: 'straight', road: '沿盘山高架快速路行驶', curRoad: '伏牛山高架快速路', isExit: false,
+      isSBend: true,
+      arrows: [{ icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }]
+    },
+    toll: {
+      label: '高速 ETC 收费站',
+      laneCount: 4, egoLaneIdx: 1, isHighway: true, roadClass: 'highway', hasEmergencyLane: true, isElevated: false,
+      vKph: 48, cruiseKph: 60, limitKph: 60,
+      turnType: 'toll', road: '郑州新区收费站', curRoad: '京港澳高速', isExit: false,
+      arrows: [{ icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }, { icon: '↑', kind: 'straight', ok: true }]
+    },
+    align1: {
+      label: '1车道红灯纠偏',
+      laneCount: 1, egoLaneIdx: 0, isHighway: false, vKph: 28, cruiseKph: 40, limitKph: 40,
+      turnType: 'left', road: '金茂一路', curRoad: '龙湖内环', isExit: false,
+      arrows: [{ icon: '↰', kind: 'left', ok: true }],
+      injectDrift: true
+    }
+  };
+
+  var state = {
+    scene: 'left',
+    phase: 'approach', // 'approach' | 'turning'
+    distM: 58,         // distance from ego to intersection stop line reference
+    turnDist: 0,       // meters driven along the turn/ramp Bézier arc when phase === 'turning'
+    curV: 9.5,         // m/s (0 when paused or stopped at red crosswalk!)
+    braking: false,
+    playing: true,     // actually drives forward by default; pause = truly stopped (0 KM/H)!
+    light: 'green',    // 'green' | 'red'
+    lightSec: 16,
+    sigLeft: false,    // manual turn signal test ONLY (never auto-faked from turn direction!)
+    sigRight: false,
+    theme: 'day',
+    portrait: false,
+    amapLoaded: false,
+    ready: false,
+    traffic: []
+  };
+
+  function spawnTraffic(sceneKey, startDistM) {
+    var sc = SCENES[sceneKey];
+    var list = [];
+    if (sceneKey === 'left' || sceneKey === 'uturn') {
+      list.push({ id: 'adj1', laneRel: 1, distM: Math.max(8, startDistM - 20), v: 9.0, maxV: 9.5, role: 'other', stopOnRed: true });
+      list.push({ id: 'adj2', laneRel: 2, distM: Math.max(8, startDistM - 34), v: 10.2, maxV: 10.5, role: 'other', stopOnRed: false });
+    } else if (sceneKey === 'right') {
+      list.push({ id: 'adj1', laneRel: -1, distM: Math.max(8, startDistM - 18), v: 8.8, maxV: 9.5, role: 'other', stopOnRed: true });
+      list.push({ id: 'adj2', laneRel: -2, distM: Math.max(8, startDistM - 32), v: 8.2, maxV: 8.8, role: 'other', stopOnRed: true });
+    } else if (sceneKey === 'straight') {
+      list.push({ id: 'lead1', laneRel: 0, distM: 10.5, v: 0, maxV: 9.5, role: 'lead1', stopOnRed: true });
+      list.push({ id: 'adj1', laneRel: 1, distM: Math.max(10, startDistM - 24), v: 7.5, maxV: 9.5, role: 'other', stopOnRed: true });
+    } else if (sceneKey === 'ramp' || sceneKey === 'subfork') {
+      list.push({ id: 'adj1', laneRel: -1, distM: startDistM - 28, v: 26.0, maxV: 27.0, role: 'other', stopOnRed: false });
+      list.push({ id: 'adj2', laneRel: -2, distM: startDistM - 56, v: 28.0, maxV: 29.0, role: 'other', stopOnRed: false });
+    } else if (sceneKey === 'tunnel' || sceneKey === 'camera' || sceneKey === 'sbend' || sceneKey === 'toll' || sceneKey === 'expressway') {
+      list.push({ id: 'adj1', laneRel: -1, distM: startDistM - 24, v: 19.0, maxV: 20.0, role: 'other', stopOnRed: false });
+      list.push({ id: 'adj2', laneRel: 1, distM: startDistM - 42, v: 21.0, maxV: 22.0, role: 'other', stopOnRed: false });
+    } else if (sceneKey === 'align1') {
+      list.push({ id: 'lead1', laneRel: 0, distM: 10.0, v: 0, maxV: 8.0, role: 'lead1', stopOnRed: true });
+    }
+    state.traffic = list;
+  }
+
+  function resetApproach(sceneKey, startDistM, lightMode, lightSec) {
+    var sc = SCENES[sceneKey];
+    state.scene = sceneKey;
+    state.phase = 'approach';
+    state.distM = startDistM;
+    state.turnDist = 0;
+    state.curV = state.playing ? (sc.vKph / 3.6) : 0;
+    state.braking = false;
+    state.pendingReset = true;
+    if (lightMode) state.light = lightMode;
+    if (typeof lightSec === 'number') state.lightSec = lightSec;
+    spawnTraffic(sceneKey, startDistM);
+  }
+
+  function post(type, payload) {
+    if (!state.ready || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(Object.assign({ type: type }, payload), '*');
+  }
+
+  function makeStraightLanes(offset) {
+    var l1 = [], r1 = [];
+    for (var z = 0; z <= 120; z += 10) {
+      l1.push([z, offset - 1.78]);
+      r1.push([z, offset + 1.78]);
+    }
+    return [l1, r1];
+  }
+
+  function buildRoute(scene, distM) {
+    var lng0 = 113.6253, lat0 = 34.7466;
+    var cosLat = Math.cos(lat0 * Math.PI / 180);
+    if (scene.isSBend) {
+      // Realistic S-bend polyline: gentle left sweeper (0..140m) smoothly inflecting into right sweeper (140..360m)!
+      var sRoute = [], x = 0, z = -10, ang = 0, ds = 8;
+      var phase = (180 - distM) * 0.015;
+      for (var s = -10; s <= 370; s += ds) {
+        var k = 0.0052 * Math.sin((s * 0.020) + phase);
+        ang += k * ds;
+        x += ds * Math.sin(ang);
+        z += ds * Math.cos(ang);
+        sRoute.push([lng0 + x / (111320 * cosLat), lat0 + z / 111320]);
+      }
+      return sRoute;
+    }
+    var turnD = Math.max(0, distM);
+    var route = [];
+    for (var d = -20; d <= turnD; d += 12) {
+      route.push([lng0, lat0 + d / 111320]);
+    }
+    route.push([lng0, lat0 + turnD / 111320]);
+    if (scene.turnType === 'left' || scene.turnType === 'uturn') {
+      for (var x = 15; x <= 180; x += 20) {
+        route.push([lng0 - x / (111320 * cosLat), lat0 + turnD / 111320]);
+      }
+    } else if (scene.turnType === 'right' || scene.turnType === 'slight_right' || scene.turnType === 'fork_right') {
+      for (var x = 15; x <= 180; x += 20) {
+        route.push([lng0 + x / (111320 * cosLat), lat0 + turnD / 111320]);
+      }
+    } else {
+      for (var d2 = 20; d2 <= 180; d2 += 20) {
+        route.push([lng0, lat0 + (turnD + d2) / 111320]);
+      }
+    }
+    return route;
+  }
+
+  function stepPhysics(dt) {
+    var sc = SCENES[state.scene];
+    if (!state.playing) {
+      state.curV = 0;
+      state.braking = false;
+      return;
+    }
+
+    var isRamp = (state.scene === 'ramp' || state.scene === 'subfork');
+    var isNoLight = isRamp || sc.isHighway || state.scene === 'roundabout';
+    var isTurnScene = (sc.turnType === 'left' || sc.turnType === 'right' || sc.turnType === 'uturn' || sc.turnType === 'roundabout_enter');
+    var stopLineD = 6.5;
+
+    if (state.phase === 'turning' && (isTurnScene || isRamp)) {
+      if (isRamp) {
+        // Peel smoothly off highway mainline across dashed exit throat & down the sweeping 32° curved ramp!
+        var rampSpd = (state.turnDist > 120) ? 18.0 : 16.5; // ~60-65 km/h on exit ramp
+        if (state.curV < rampSpd) state.curV = Math.min(rampSpd, state.curV + 2.5 * dt);
+        else state.curV = Math.max(rampSpd, state.curV - 3.0 * dt);
+        state.braking = (state.curV - rampSpd) > 0.8;
+        state.distM = 66.0; // exact handoff: splitZ=62, startZ=14, sJoin=0.0 -> zero 1px jump!
+        state.turnDist += state.curV * dt;
+      } else {
+        // Hold intersection rock-solid while ego physically drives & steers along the exact 90/180-deg Bézier turn arc!
+        // Once straightened out onto the new road (turnDist > 30), smoothly accelerate back to normal cruise speed!
+        var settledSpd = sc.vKph / 3.6;
+        var cornerSpd = (sc.turnType === 'uturn') ? 6.2 : 7.6;
+        var turnSpd = (state.turnDist > 30) ? settledSpd : cornerSpd;
+        if (state.curV < turnSpd) state.curV = Math.min(turnSpd, state.curV + 2.6 * dt);
+        else state.curV = Math.max(turnSpd, state.curV - 2.6 * dt);
+        state.braking = false;
+        state.distM = 4.0;
+        state.turnDist += state.curV * dt;
+      }
+    } else {
+      var mustStopRed = !isNoLight && (state.light === 'red') && (sc.turnType !== 'right') && (state.distM > 5.0);
+
+      // Check lead car in ego lane so we also never clip through a stopped lead car
+      var leadGap = 999;
+      for (var i = 0; i < state.traffic.length; i++) {
+        var tc = state.traffic[i];
+        if (tc.laneRel === 0) {
+          var relZ = state.distM - tc.distM;
+          if (relZ > 0 && relZ < leadGap) leadGap = relZ;
+        }
+      }
+
+      var cruiseV = sc.vKph / 3.6;
+      if (isTurnScene && state.distM < 30) {
+        cruiseV = Math.min(cruiseV, (sc.turnType === 'uturn') ? 6.2 : 7.6);
+      }
+      var desiredV = cruiseV;
+      var stopGap = 999;
+      if (mustStopRed) stopGap = Math.min(stopGap, Math.max(0, state.distM - stopLineD));
+      if (leadGap < 999) stopGap = Math.min(stopGap, Math.max(0, leadGap - 6.8));
+
+      if (stopGap < 999) {
+        var brakeV = Math.sqrt(2 * 2.5 * Math.max(0, stopGap));
+        desiredV = Math.min(desiredV, brakeV);
+      }
+
+      if (stopGap <= 0.15 && desiredV < 0.8) {
+        state.curV = 0;
+        state.braking = true;
+      } else if (desiredV < state.curV) {
+        state.curV = Math.max(desiredV, state.curV - 4.2 * dt);
+        state.braking = (state.curV - desiredV) > 0.35 || stopGap < 14;
+      } else {
+        state.curV = Math.min(desiredV, state.curV + 2.8 * dt);
+        state.braking = false;
+      }
+
+      state.distM -= state.curV * dt;
+      if (mustStopRed && state.distM < stopLineD) {
+        state.distM = stopLineD;
+        state.curV = 0;
+        state.braking = true;
+      }
+      // Seamlessly enter the turning phase right at the stop line or highway exit throat (exact sJoin = 0.0 -> zero jump!)
+      if (isTurnScene && !mustStopRed && state.distM <= 4.0) {
+        state.phase = 'turning';
+        state.turnDist = 0.6 + (4.0 - state.distM);
+        state.distM = 4.0;
+      } else if (isRamp && state.distM <= 66.0) {
+        state.phase = 'turning';
+        state.turnDist = 66.0 - state.distM;
+        state.distM = 66.0;
+      }
+    }
+
+    // Step surrounding traffic vehicles along road-world coordinates
+    for (var j = 0; j < state.traffic.length; j++) {
+      var c = state.traffic[j];
+      var cMustStop = !isNoLight && c.stopOnRed && (state.light === 'red') && (c.distM > 5.0);
+      var cDes = c.maxV;
+      if (cMustStop) {
+        var cGap = Math.max(0, c.distM - 7.0);
+        cDes = Math.min(cDes, Math.sqrt(2 * 2.5 * cGap));
+        if (cGap <= 0.15) { c.v = 0; c.braking = true; continue; }
+      }
+      if (cDes < c.v) { c.v = Math.max(cDes, c.v - 4.0 * dt); c.braking = true; }
+      else { c.v = Math.min(cDes, c.v + 2.4 * dt); c.braking = false; }
+      c.distM -= c.v * dt;
+    }
+
+    // Traffic light countdown (gently accelerated when stopped at red so you don't wait 20s!)
+    if (!isNoLight) {
+      var waitingRed = (state.light === 'red' && state.curV < 0.2 && state.distM <= stopLineD + 1.0);
+      state.lightSec -= dt * (waitingRed ? 2.6 : 1.0);
+      if (state.lightSec <= 0.2) {
+        state.light = state.light === 'green' ? 'red' : 'green';
+        state.lightSec = state.light === 'red' ? 12 : 16;
+      }
+    }
+
+    // Loop cleanly once ego has completed the turn/exit AND finished cruising back in low chase view!
+    var turnDone = (state.phase === 'turning' && state.turnDist >= (isRamp ? 260 : (sc.turnType === 'uturn' ? 64 : (sc.turnType === 'roundabout_enter' ? 118 : 72))));
+    var endLimit = isRamp ? 12 : (state.scene === 'tunnel' ? -195 : (sc.isHighway ? -36 : -44));
+    if (turnDone || state.distM <= endLimit) {
+      var redScene = (state.scene === 'straight' || state.scene === 'align1');
+      var restartDist = isRamp ? 195 : (state.scene === 'tunnel' ? 86 : (state.scene === 'toll' ? 118 : (sc.isHighway ? 180 : 108)));
+      resetApproach(state.scene, restartDist, redScene ? 'red' : 'green', redScene ? 10 : 16);
+      state.pendingReset = true;
+    }
+  }
+
+  function pushFrame() {
+    var sc = SCENES[state.scene];
+    var d = state.distM;
+    var laneOffset = sc.injectDrift ? 1.85 : 0;
+    var lr = makeStraightLanes(laneOffset);
+    var path = [];
+    for (var z = 0; z <= 120; z += 10) {
+      var px = sc.injectDrift ? (-0.06 * z - 1.4) : laneOffset;
+      path.push([z, px]);
+    }
+
+    var isRampNow = (state.scene === 'ramp' || state.scene === 'subfork');
+    var isNoLightNow = isRampNow || sc.isHighway || state.scene === 'roundabout';
+    var signal = null;
+    if (!isNoLightNow && d > -20 && d < 200 && !(state.phase === 'turning' && state.turnDist > 14)) {
+      var sec = Math.max(1, Math.round(state.lightSec));
+      if (state.light === 'red') {
+        signal = { distM: d, red: sec, green: 0, leftRed: sc.turnType === 'left' ? sec : 0, leftGreen: 0, rightGreen: state.scene === 'straight' ? 18 : 0 };
+      } else {
+        signal = { distM: d, red: 0, green: sec, leftRed: state.scene === 'straight' ? 14 : 0, leftGreen: sc.turnType === 'left' ? sec : 0, rightGreen: state.scene === 'straight' ? 18 : 0 };
+      }
+    }
+
+    var cameraObj = null;
+    if (sc.hasCamera) {
+      cameraObj = {
+        type: 'speed',
+        distM: d > -4 ? d : 0,
+        speedLimit: 80,
+        section: { limitKph: 80, avgKph: 76, remainM: Math.max(0, Math.round(d + 1200)) }
+      };
+    }
+
+    var cars = [];
+    for (var i = 0; i < state.traffic.length; i++) {
+      var tc = state.traffic[i];
+      var relZ = d - tc.distM;
+      if (relZ < -12 || relZ > 150) continue;
+      cars.push({
+        id: tc.id,
+        x: laneOffset + tc.laneRel * 3.55,
+        z: relZ,
+        dRel: Math.max(0, relZ - 4.0),
+        vKph: state.playing ? tc.v * 3.6 : 0,
+        vRel: state.playing ? (tc.v - state.curV) : 0,
+        role: tc.role,
+        brakeLights: !!tc.braking || (!state.playing && tc.role === 'lead1' && state.light === 'red')
+      });
+    }
+
+    var mergedOut = (state.phase === 'turning' && state.turnDist > (isRampNow ? 115 : (sc.turnType === 'roundabout_enter' ? 68 : 30)));
+    var exitName = isRampNow ? (state.scene === 'subfork' ? '连霍高速匝道' : '金水立交匝道') : (sc.turnType === 'uturn' ? sc.curRoad : sc.road);
+    var inTunnelNow = (state.scene === 'tunnel' && d <= 2 && d >= -145);
+    post('sr_state', {
+      payload: {
+        source: 'c3', hz: 20,
+        isHighway: sc.isHighway,
+        roadClass: sc.roadClass || (sc.isHighway ? 'highway' : 'urban'),
+        hasEmergencyLane: typeof sc.hasEmergencyLane === 'boolean' ? sc.hasEmergencyLane : false,
+        isElevated: typeof sc.isElevated === 'boolean' ? sc.isElevated : false,
+        laneCount: sc.laneCount,
+        egoLaneIdx: sc.egoLaneIdx,
+        laneWidthM: 3.55,
+        laneArrows: mergedOut ? sc.arrows.map(function () { return { icon: '↑', kind: 'straight', ok: true }; }) : sc.arrows,
+        lanes: [[], lr[0], lr[1], []],
+        laneProbs: [0, 0.92, 0.92, 0],
+        path: path,
+        cars: cars,
+        ego: {
+          vKph: state.curV * 3.6,
+          cruiseKph: sc.cruiseKph,
+          limitKph: sc.limitKph,
+          engaged: true,
+          steerDeg: 0,
+          curvature: 0,
+          // Strictly read real turn-signal state (NEVER auto-faked from navigation turn direction!)
+          leftBlinker: !!state.sigLeft,
+          rightBlinker: !!state.sigRight,
+          brakeLights: state.braking,
+          leftLineType: sc.egoLaneIdx === 0 ? 1 : 0,
+          rightLineType: sc.egoLaneIdx === sc.laneCount - 1 ? 1 : 0,
+          turnDist: state.phase === 'turning' ? state.turnDist : 0,
+          scrollLock: state.phase === 'turning',
+          resetSnap: !!state.pendingReset,
+          holdText: (state.playing && state.curV < 0.2 && state.braking) ? '红灯驻车等待' : ''
+        },
+        nav: {
+          active: true,
+          distM: d,
+          turnType: sc.turnType,
+          inTunnel: inTunnelNow,
+          tunnelLenM: state.scene === 'tunnel' ? 145 : 0,
+          nextTurn: sc.nextTurn || null,
+          displayDistM: mergedOut ? Math.max(100, Math.round(1200 - (state.turnDist - (isRampNow ? 115 : 30)))) : (isRampNow && state.phase === 'turning' ? Math.max(0, Math.round(62 - state.turnDist)) : null),
+          displayTurn: mergedOut ? 'straight' : null,
+          road: mergedOut ? ('沿' + exitName + '直行') : sc.road,
+          curRoad: (state.phase === 'turning' && state.turnDist > (isRampNow ? 85 : 26) && sc.turnType !== 'uturn') ? exitName : sc.curRoad,
+          remainText: '4.2公里 9分',
+          etaText: '18:24到',
+          lights: isNoLightNow ? 0 : 3,
+          isExit: sc.isExit
+        },
+        signal: signal,
+        camera: cameraObj
+      }
+    });
+
+    post('nav_state', {
+      payload: {
+        car: [113.6253, 34.7466],
+        heading: 0,
+        route: buildRoute(sc, d),
+        northUp: false,
+        fit: false
+      }
+    });
+  }
+
+  function updateUi() {
+    var sc = SCENES[state.scene];
+    var isRamp = (state.scene === 'ramp' || state.scene === 'subfork');
+    var isNoLight = isRamp || sc.isHighway || state.scene === 'roundabout';
+    distSlider.min = isRamp ? 10 : -44;
+    distSlider.max = (isRamp || sc.isHighway) ? 300 : 180;
+    distSlider.value = Math.round(state.distM);
+    distVal.textContent = state.phase === 'turning' ? (state.turnDist > (isRamp ? 115 : 34) ? '直行中' : (isRamp ? '进匝道' : '转弯中')) : (state.distM <= 0 ? '通过中' : (Math.round(state.distM) + 'm'));
+    btnPlay.textContent = state.playing ? '⏸ 暂停' : '▶ 行驶';
+    btnPlay.classList.toggle('active', state.playing);
+    btnSigL.classList.toggle('active', !!state.sigLeft);
+    btnSigR.classList.toggle('active', !!state.sigRight);
+    var sec = Math.max(1, Math.round(state.lightSec));
+    if (isNoLight) {
+      btnLight.textContent = '无信号灯';
+      btnLight.classList.remove('active', 'red-active');
+    } else if (state.light === 'red') {
+      btnLight.textContent = '🔴 红灯 ' + sec + 's';
+      btnLight.classList.remove('active');
+      btnLight.classList.add('red-active');
+    } else {
+      btnLight.textContent = '🟢 绿灯 ' + sec + 's';
+      btnLight.classList.remove('red-active');
+      btnLight.classList.add('active');
+    }
+    btnTheme.textContent = state.theme === 'day' ? '☀ 白天' : '🌙 夜间';
+    btnLayout.textContent = state.portrait ? '📱 竖屏' : '🖥 横屏';
+    btnLayout.classList.toggle('active', state.portrait);
+    stage.classList.toggle('portrait', state.portrait);
+    var turnWord = (state.turnDist > (isRamp ? 115 : 34)) ? '已切回正常行驶' : (isRamp ? '正在驶入匝道' : (sc.turnType === 'roundabout_enter' ? '正在环岛绕行' : sc.turnType === 'left' ? '正在左转通过' : sc.turnType === 'right' ? '正在右转通过' : '正在掉头通过'));
+    var runTag = !state.playing ? '已停车' : (state.phase === 'turning' ? turnWord : (state.curV < 0.2 ? '斑马线前刹停' : (state.distM <= 0 ? '正在通过' : (Math.round(state.curV * 3.6) + ' km/h 行驶中'))));
+    statusBadge.textContent = sc.label + ' · ' + runTag;
+  }
+
+  document.getElementById('sceneGroup').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-scene]');
+    if (!b) return;
+    var k = b.dataset.scene;
+    document.querySelectorAll('#sceneGroup button').forEach(function (x) { x.classList.toggle('active', x === b); });
+    state.playing = true;
+    if (k === 'ramp' || k === 'subfork') resetApproach(k, 185, 'green', 16);
+    else if (k === 'tunnel') resetApproach(k, 92, 'green', 16);
+    else if (k === 'toll') resetApproach(k, 118, 'green', 16);
+    else if (k === 'camera' || k === 'sbend' || k === 'expressway') resetApproach(k, 170, 'green', 16);
+    else if (k === 'roundabout') resetApproach(k, 68, 'green', 16);
+    else if (k === 'straight') resetApproach(k, 62, 'red', 10);
+    else if (k === 'align1') resetApproach(k, 58, 'red', 10);
+    else if (k === 'uturn') resetApproach(k, 52, 'green', 16);
+    else resetApproach(k, 56, 'green', 16);
+    updateUi();
+    pushFrame();
+  });
+
+  btnSigL.addEventListener('click', function () {
+    state.sigLeft = !state.sigLeft;
+    if (state.sigLeft) state.sigRight = false;
+    updateUi();
+    pushFrame();
+  });
+  btnSigR.addEventListener('click', function () {
+    state.sigRight = !state.sigRight;
+    if (state.sigRight) state.sigLeft = false;
+    updateUi();
+    pushFrame();
+  });
+
+  distSlider.addEventListener('input', function () {
+    // Dragging the slider pauses at 0 KM/H so the user can inspect any distance cleanly!
+    state.playing = false;
+    state.phase = 'approach';
+    state.turnDist = 0;
+    state.curV = 0;
+    state.braking = false;
+    state.distM = Number(distSlider.value);
+    updateUi();
+    pushFrame();
+  });
+
+  btnPlay.addEventListener('click', function () {
+    state.playing = !state.playing;
+    if (!state.playing) { state.curV = 0; state.braking = false; }
+    updateUi();
+    pushFrame();
+  });
+
+  btnLight.addEventListener('click', function () {
+    if (state.scene === 'ramp') return;
+    state.light = state.light === 'green' ? 'red' : 'green';
+    state.lightSec = state.light === 'red' ? 12 : 16;
+    updateUi();
+    pushFrame();
+  });
+
+  btnTheme.addEventListener('click', function () {
+    state.theme = state.theme === 'day' ? 'night' : 'day';
+    post('sr_theme', { mode: state.theme });
+    updateUi();
+  });
+
+  btnLayout.addEventListener('click', function () {
+    state.portrait = !state.portrait;
+    updateUi();
+  });
+
+  btnMap.addEventListener('click', function () {
+    if (!state.amapLoaded) {
+      const savedKey = localStorage.getItem('amap_demo_key') || '';
+      const key = (savedKey || window.prompt('请输入高德 Web JS API Key（可选，留空跳过）：', '') || '').trim();
+      if (!key) return;
+      localStorage.setItem('amap_demo_key', key);
+      state.amapLoaded = true;
+      btnMap.classList.add('active');
+      btnMap.textContent = '🗺 已加载高德';
+      post('amap_key', { key, sec: '' });
+      setTimeout(pushFrame, 800);
+    }
+  });
+
+  frame.addEventListener('load', function () {
+    state.ready = true;
+    post('sr_theme', { mode: state.theme });
+    updateUi();
+    pushFrame();
+  });
+
+  resetApproach('left', 56, 'green', 16);
+  updateUi();
+
+  var lastTs = performance.now(), lastUiTs = 0;
+  function demoLoop(now) {
+    var dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
+    if (state.ready) {
+      stepPhysics(dt);
+      pushFrame();
+      state.pendingReset = false;
+      if (now - lastUiTs >= 100) { lastUiTs = now; updateUi(); }
+    }
+    requestAnimationFrame(demoLoop);
+  }
+  requestAnimationFrame(demoLoop);
+})();
+</script>
+</body>
+</html>
