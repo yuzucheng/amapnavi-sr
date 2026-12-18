@@ -31,6 +31,8 @@ import java.util.Locale
  */
 class LogManagerActivity : AppCompatActivity() {
 
+    private val fileTimeFmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+
     private lateinit var tvLogTitle: TextView
     private lateinit var tvLogDirTip: TextView
     private lateinit var layoutLogList: LinearLayout
@@ -259,7 +261,7 @@ class LogManagerActivity : AppCompatActivity() {
         }
         row.addView(cb)
 
-        val time = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(f.lastModified()))
+        val time = fileTimeFmt.format(Date(f.lastModified()))
         val tv = TextView(this).apply {
             text = "${f.name}    ${sizeStr(f.length())}    $time"
             textSize = 13f
@@ -362,19 +364,27 @@ class LogManagerActivity : AppCompatActivity() {
         // 后台读，避免大文件卡住界面；固定按 UTF-8 读(与写入一致，不会乱码)
         Thread {
             val text = try {
-                val lines = f.readLines(Charsets.UTF_8)
-                if (lines.size > MAX_VIEW_LINES) {
-                    "（文件较大，只显示最后 $MAX_VIEW_LINES 行，共 ${lines.size} 行）\n" +
-                            lines.takeLast(MAX_VIEW_LINES).joinToString("\n")
+                val tail = ArrayDeque<String>(MAX_VIEW_LINES + 1)
+                var totalLines = 0
+                f.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                    seq.forEach { line ->
+                        totalLines++
+                        if (tail.size >= MAX_VIEW_LINES) tail.removeFirst()
+                        tail.addLast(line)
+                    }
+                }
+                if (totalLines > MAX_VIEW_LINES) {
+                    "（文件较大，只显示最后 $MAX_VIEW_LINES 行，共 $totalLines 行）\n" +
+                            tail.joinToString("\n")
                 } else {
-                    lines.joinToString("\n")
+                    tail.joinToString("\n")
                 }
             } catch (e: Exception) {
                 "读取失败：${e.message}"
             }
             runOnUiThread {
                 // 期间可能已退出内容模式，避免误刷新
-                if (openedFile === f) tvLogContent.text = text
+                if (!isFinishing && !isDestroyed && openedFile === f) tvLogContent.text = text
             }
         }.start()
     }

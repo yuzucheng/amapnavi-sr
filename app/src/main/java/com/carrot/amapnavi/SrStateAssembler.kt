@@ -38,10 +38,10 @@ object SrStateAssembler {
 
     private var laneChangeStartMs = 0L
     private var lastLcState = "off"
-    private var modelOuterL = false
-    private var modelOuterR = false
 
-    private val etaFmt = SimpleDateFormat("HH:mm", Locale.US)
+    private val etaFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.US)
+    }
 
     fun buildSrJson(act: MainActivity): JSONObject {
         val now = System.currentTimeMillis()
@@ -375,8 +375,12 @@ object SrStateAssembler {
         }
     }
 
-    /** 组装高德底图导航位置/折线/轨迹载荷（供 window.updateNav，约 2Hz）。 */
-    fun buildMapNavPayload(northUp: Boolean, fit: Boolean): Pair<String, JSONObject>? {
+    /** 组装高德底图导航位置/折线/轨迹载荷（供 window.updateNav，约 2Hz）。签名未变时提前返回 null。 */
+    fun buildMapNavPayload(
+        northUp: Boolean,
+        fit: Boolean,
+        lastSig: String? = null,
+    ): Pair<String, JSONObject>? {
         val route = AmapWebRouteClient.displaySnapshot()
         val track = PhoneLocationClient.trackSnapshot()
         val fix = PhoneLocationClient.latest()
@@ -397,7 +401,8 @@ object SrStateAssembler {
         val routeGcj = (if (simOn && SrNavSimulator.simRouteGcj.size >= 2) SrNavSimulator.simRouteGcj else null)
             ?: route?.polylineGcj
             ?: emptyList()
-        val trackGcj = if (simOn) SrNavSimulator.simTrackGcj else track.map { CoordinateConverter.wgs84ToGcj02(it.lat, it.lon) }
+        val simTrack = if (simOn) SrNavSimulator.simTrackGcj else null
+        val trackSize = simTrack?.size ?: track.size
         val destGcj = (if (simOn) SrNavSimulator.simDestGcj else null)
             ?: route?.destGcj ?: guide?.let { g ->
             if (g.destLatGcj != null && g.destLonGcj != null) g.destLatGcj to g.destLonGcj else null
@@ -410,8 +415,10 @@ object SrStateAssembler {
 
         val carText = carGcj?.let { String.format(Locale.US, "%.5f,%.5f", it.first, it.second) } ?: "-"
         val destText = destGcj?.let { String.format(Locale.US, "%.5f,%.5f", it.first, it.second) } ?: "-"
-        val sig = "${if (simOn) "sim" else (route?.generation ?: -1L)}|${routeGcj.size}|${trackGcj.size}|$carText|$destText|${heading.toInt()}|$northUp|$fit"
+        val sig = "${if (simOn) "sim" else (route?.generation ?: -1L)}|${routeGcj.size}|$trackSize|$carText|$destText|${heading.toInt()}|$northUp|$fit"
+        if (lastSig != null && sig == lastSig) return null
 
+        val trackGcj = simTrack ?: track.map { CoordinateConverter.wgs84ToGcj02(it.lat, it.lon) }
         val obj = JSONObject().apply {
             put("route", toLngLatArray(routeGcj))
             put("track", toLngLatArray(trackGcj))
@@ -540,66 +547,6 @@ object SrStateAssembler {
             }
         }
         return (ys[n - 1] as? Number)?.toFloat()
-    }
-
-    /**
-     * 当 UDP 7706 vLaneResult 暂未到达时，利用 modelV2.roadEdges（路沿物理距离）+
-     * laneLines[1..2] 实测车道宽度 + 外侧车道线迟滞，反推出稳定的视觉左右车道数并喂给 LaneFusion。
-     */
-    private fun estimateVisualLanesFromModelV2(modelV2: CompactFrame?): LaneCalcResult {
-        if (modelV2 == null) return LaneCalcResult()
-        val lines = modelV2.listOfMaps("laneLines") ?: return LaneCalcResult()
-        val probs = modelV2.floatList("laneLineProbs") ?: emptyList()
-        val edges = modelV2.listOfMaps("roadEdges") ?: emptyList()
-        val edgeStds = modelV2.floatList("roadEdgeStds") ?: emptyList()
-
-        fun sampleYAt(xyz: Map<String, Any?>?, zTarget: Float): Float? {
-            if (xyz == null) return null
-            val xs = xyz["x"] as? List<*> ?: return null
-            val ys = xyz["y"] as? List<*> ?: return null
-            val n = minOf(xs.size, ys.size)
-            if (n < 2) return null
-            for (i in 0 until n - 1) {
-                val x0 = (xs[i] as? Number)?.toFloat() ?: continue
-                val x1 = (xs[i + 1] as? Number)?.toFloat() ?: continue
-                if (x1 >= zTarget) {
-                    val y0 = (ys[i] as? Number)?.toFloat() ?: return null
-                    val y1 = (ys[i + 1] as? Number)?.toFloat() ?: return null
-                    val u = if (x1 - x0 > 0.01f) ((zTarget - x0) / (x1 - x0)).coerceIn(0f, 1f) else 0f
-                    return y0 + (y1 - y0) * u
-                }
-            }
-            return (ys[n - 1] as? Number)?.toFloat()
-        }
-
-        val p0 = probs.getOrNull(0) ?: 0f
-        val p1 = probs.getOrNull(1) ?: 0f
-        val p2 = probs.getOrNull(2) ?: 0f
-        val p3 = probs.getOrNull(3) ?: 0f
-        if (p0 > 0.55f) modelOuterL = true else if (p0 < 0.22f) modelOuterL = false
-        if (p3 > 0.55f) modelOuterR = true else if (p3 < 0.22f) modelOuterR = false
-
-        val yL1 = if (p1 > 0.35f) sampleYAt(lines.getOrNull(1), 10f) else null
-        val yR1 = if (p2 > 0.35f) sampleYAt(lines.getOrNull(2), 10f) else null
-        val egoCenter = if (yL1 != null && yR1 != null) (yL1 + yR1) * 0.5f else 0f
-        val laneW = if (yL1 != null && yR1 != null) (yR1 - yL1).coerceIn(2.9f, 4.2f) else 3.55f
-
-        val yEdgeL = if ((edgeStds.getOrNull(0) ?: 9f) < 2.2f) sampleYAt(edges.getOrNull(0), 10f) else null
-        val yEdgeR = if ((edgeStds.getOrNull(1) ?: 9f) < 2.2f) sampleYAt(edges.getOrNull(1), 10f) else null
-
-        val edgeL = yEdgeL?.let { (((egoCenter - it) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 2) }
-        val edgeR = yEdgeR?.let { (((it - egoCenter) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 2) }
-
-        val leftCnt = maxOf(edgeL ?: 0, if (modelOuterL) 1 else 0)
-        val rightCnt = maxOf(edgeR ?: 0, if (modelOuterR) 1 else 0)
-        val total = (1 + leftCnt + rightCnt).coerceIn(1, 6)
-        return LaneCalcResult(
-            laneCnt = total,
-            leftLaneCnt = leftCnt,
-            rightLaneCnt = rightCnt,
-            leftLaneId = leftCnt + 1,
-            rightLaneId = rightCnt + 1,
-        )
     }
 
     private fun buildCarsArray(
@@ -908,7 +855,7 @@ object SrStateAssembler {
         }
 
         val etaText = if (active && remainTimeSec > 0) {
-            etaFmt.format(Date(System.currentTimeMillis() + remainTimeSec * 1000L)) + "到"
+            etaFmt.get()!!.format(Date(System.currentTimeMillis() + remainTimeSec * 1000L)) + "到"
         } else {
             "--"
         }

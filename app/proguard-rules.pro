@@ -6,6 +6,18 @@
 -keep class * extends android.content.BroadcastReceiver
 -keep class * extends android.content.ContentProvider
 
+# 保留 XML 自定义 View 构造函数
+-keepclasseswithmembers class * extends android.view.View {
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
+
+# 保留 WebView @JavascriptInterface 方法（NavBridge）
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
 # ===============================
 # 保留 UDP 通信相关类
 # ===============================

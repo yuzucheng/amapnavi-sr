@@ -254,22 +254,6 @@ fun MainActivity.isForkChain(): Boolean {
     return d in 1..fork_chain_dist_m
 }
 
-fun MainActivity.LaneChangeActionStr(action: LaneChangeAction): String {
-    if (action == LaneChangeAction.KEEP) {
-        return "KEEP"
-    } else if (action == LaneChangeAction.LEFT) {
-        return "LEFT"
-    } else if (action == LaneChangeAction.RIGHT) {
-        return "RIGHT"
-    } else if (action == LaneChangeAction.LEFT_TURN) {
-        return "LEFT_TURN"
-    } else if (action == LaneChangeAction.RIGHT_TURN) {
-        return "RIGHT_TURN"
-    } else {
-        return "UNKNOW"
-    }
-}
-
 /* =========================================================
  * CP 变道命令协议映射
  *
@@ -492,12 +476,6 @@ fun MainActivity.lidarCornerRisky(left: Boolean, front: Boolean): Boolean {
         lidarTargetRisky(-d, vrel, vEgoMs, rearDistTime(), rearVrelTime(),
             lidarHazardLatch[key] == true)
     }
-}
-
-fun solidLineBlocked(action: LaneChangeAction): Boolean = when (action) {
-    LaneChangeAction.LEFT -> laneLineJudgement(true) == LaneLineJudgement.SOLID
-    LaneChangeAction.RIGHT -> laneLineJudgement(false) == LaneLineJudgement.SOLID
-    else -> false
 }
 
 //检查盲区是否安全

@@ -3,9 +3,11 @@ package com.carrot.amapnavi
 import android.content.Context
 import android.media.MediaPlayer
 import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
 
 object SoundPlayer {
     private val playerMap = HashMap<String, MediaPlayer>()
+    private val resIdCache = ConcurrentHashMap<String, Int>()
 
     /**
      * 播放 raw 下的音频文件（文件名不含后缀）
@@ -13,30 +15,44 @@ object SoundPlayer {
      */
     fun play(context: Context, name: String) {
         try {
-            val resId = context.resources.getIdentifier(name, "raw", context.packageName)
+            val appCtx = context.applicationContext ?: context
+            val resId = resIdCache[name] ?: appCtx.resources
+                .getIdentifier(name, "raw", appCtx.packageName)
+                .also { if (it != 0) resIdCache[name] = it }
             if (resId == 0) {
                 Log.e("SoundPlayer", "Sound not found in raw: $name")
                 return
             }
 
-            // 如果已有播放器，先释放
-            if (playerMap.containsKey(name)) {
-                playerMap[name]?.release()
-                playerMap.remove(name)
-            }
-
             // 创建播放器
-            val mp = MediaPlayer.create(context, resId)
+            val mp = MediaPlayer.create(appCtx, resId)
             if (mp == null) {
                 Log.e("SoundPlayer", "MediaPlayer.create failed for: $name")
                 return
             }
 
-            playerMap[name] = mp
+            val prev = synchronized(playerMap) { playerMap.put(name, mp) }
+            if (prev != null) {
+                try {
+                    prev.release()
+                } catch (_: Exception) {}
+            }
 
-            mp.setOnCompletionListener {
-                it.release()
-                playerMap.remove(name)
+            val cleanup: (MediaPlayer) -> Unit = { finished ->
+                synchronized(playerMap) {
+                    if (playerMap[name] === finished) {
+                        playerMap.remove(name)
+                    }
+                }
+                try {
+                    finished.release()
+                } catch (_: Exception) {}
+            }
+
+            mp.setOnCompletionListener { cleanup(it) }
+            mp.setOnErrorListener { failed, _, _ ->
+                cleanup(failed)
+                true
             }
 
             mp.start()
@@ -48,11 +64,15 @@ object SoundPlayer {
 
     /** 在退出 App 时释放所有播放器 **/
     fun releaseAll() {
-        for (mp in playerMap.values) {
+        val snapshot = synchronized(playerMap) {
+            val list = ArrayList(playerMap.values)
+            playerMap.clear()
+            list
+        }
+        for (mp in snapshot) {
             try {
                 mp.release()
             } catch (_: Exception) {}
         }
-        playerMap.clear()
     }
 }

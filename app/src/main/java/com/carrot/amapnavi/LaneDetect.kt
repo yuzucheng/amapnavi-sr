@@ -41,7 +41,7 @@ class LaneDetect(context: Context) {
     private val session: OrtSession
 
     init {
-        val modelBytes = context.assets.open("lane.onnx").readBytes()
+        val modelBytes = context.assets.open("lane.onnx").use { it.readBytes() }
 
         // 线程数限制为 2 且关闭 ONNX 忙等自旋(allow_spinning=0)，防止吃满全部 CPU 核心拖死 UI/WebView 引发 ANR
         val threadNum = Runtime.getRuntime().availableProcessors().coerceIn(1, 2)

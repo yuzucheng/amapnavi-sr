@@ -550,11 +550,6 @@ fun MainActivity.decideOvertakeLane(
 const val OVERTAKE_RADAR_MAX_RANGE = 100f     // 毫米波雷达最大探测距离(m)
 const val OVERTAKE_LIDAR_MAX_RANGE = 50f      // 激光雷达最大探测距离(m)，40m稳定/50m左右有时可达
 
-// 反向变道冷却：刚往一侧超完车后，这段时间内不允许往反方向再超车变道。
-// 目的：侧向"没有数据"被当成"没有车"时，会出现"变过去发现前车慢 → 又变回来"的来回变道；
-//       有了这个冷却，回程方向在该窗口内直接判不安全，必须等冷却结束才可能再变。
-private const val OVERTAKE_REVERSE_COOLDOWN_MS = 20_000L
-
 // -----------------------------
 // 超车模式参数集：1=激进 2=常规 3=保守
 //   overtake_mode 由设置界面写入(SettingActivity: rbOvertakeFast/Normal/SlowMode)

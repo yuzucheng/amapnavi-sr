@@ -32,11 +32,6 @@ const val LANE_TYPE_VALID_MS = 3000L
 fun laneTypeFresh(now: Long = System.currentTimeMillis()): Boolean =
     laneTypeDetectValid() && now - laneTypeLastUpdateTime <= LANE_TYPE_VALID_MS
 
-fun laneSideSolid(isLeft: Boolean, now: Long = System.currentTimeMillis()): Boolean {
-    val t = if (isLeft) left_lane_type else right_lane_type
-    return t == 1 && laneTypeFresh(now)
-}
-
 @Volatile
 var sendLaneResultFlag = false
 
@@ -47,8 +42,6 @@ private var laneDetectJob: Job? = null
 // ===============================
 private val ENABLE_BENCHMARK = false
 private val BENCHMARK_FRAMES = 100
-private val BENCHMARK_INTERVAL_MS = 0L
-private val INFER_INTERVAL_MS = 200L
 
 data class LaneUiInfo(
         val leftTypeCn: String,
@@ -84,12 +77,14 @@ fun startLaneDetectInternal(
     // 防止重复启动（原样）
     if (laneDetectJob?.isActive == true) return
 
+    val appCtx = context.applicationContext ?: context
     val client = OkHttpClient()
 
     laneDetectJob = serviceScope.launch(Dispatchers.IO) {
         // 降为后台线程优先级，确保视觉实线推理绝不抢占 UI 触控、RenderThread 与 C3 实时遥测
         runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
-        val yolo = LaneDetect(context)
+        // 按需延迟加载 lane.onnx，未开启车道线检测时不占用 13MB 模型内存与启动耗时
+        var yolo: LaneDetect? = null
 
         var frameCount = 0
         var totalTimeMs = 0L
@@ -164,7 +159,8 @@ fun startLaneDetectInternal(
                     if ((lane_detect && lane_detect_enable > 0) && infer_gap >= minInterval) {
                         try {
                             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
-                            results = yolo.infer(bitmap)
+                            val detector = yolo ?: LaneDetect(appCtx).also { yolo = it }
+                            results = detector.infer(bitmap)
                             inferTimeMs = System.currentTimeMillis() - t0
                             inferPrevTimeMs = System.currentTimeMillis()
                             infer_flag = true
@@ -201,6 +197,8 @@ fun startLaneDetectInternal(
                     }
                 }
 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("LaneDetect", "fetch snapshot error", e)
                 lane_detect_valid = false

@@ -27,6 +27,15 @@ object AppLogger {
     const val SUB_DIR = "app"
 
     private val ioScope = CoroutineScope(Dispatchers.IO)
+    private val writeLock = Any()
+    private val timeFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
+    }
+    private val dateFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    }
 
     /** 已经搬过历史主日志的目标目录（目录变了要再搬一次；只记路径，避免每条日志都扫目录） */
     @Volatile
@@ -57,19 +66,22 @@ object AppLogger {
      * @param message 日志内容
      */
     fun log(context: Context, tag: String, message: String) {
+        val appCtx = context.applicationContext ?: context
         ioScope.launch {
             try {
-                migrateLegacyFiles(context)
-                val logFile = getTodayLogFile(context)
+                migrateLegacyFiles(appCtx)
+                val logFile = getTodayLogFile(appCtx)
 
                 // 每条日志加上时间戳
-                val timeStr = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date())
+                val timeStr = timeFmt.get()!!.format(Date())
                 val logLine = "[$timeStr][$tag] $message\n"
 
-                FileWriter(logFile, true).use { writer ->
-                    // 新文件先写 UTF-8 BOM：没有 BOM 时 Windows 记事本会按 GBK 解读，中文全变乱码
-                    if (logFile.length() == 0L) writer.append('\uFEFF')
-                    writer.append(logLine)
+                synchronized(writeLock) {
+                    FileWriter(logFile, true).use { writer ->
+                        // 新文件先写 UTF-8 BOM：没有 BOM 时 Windows 记事本会按 GBK 解读，中文全变乱码
+                        if (logFile.length() == 0L) writer.append('\uFEFF')
+                        writer.append(logLine)
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -129,8 +141,7 @@ object AppLogger {
     private fun fileName(date: String, seq: Int): String =
         "${date}_" + String.format(Locale.US, "%0${SEQ_WIDTH}d", seq) + ".log"
 
-    private fun today(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    private fun today(): String = dateFmt.get()!!.format(Date())
 
     /** 主日志目录展示路径（提示用户去文件管理器哪里找） */
     fun logDirPath(context: Context): String = LogStorage.displayDir(context, SUB_DIR)

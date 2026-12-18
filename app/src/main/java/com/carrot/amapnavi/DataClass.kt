@@ -2,6 +2,8 @@ package com.carrot.amapnavi
 
 import com.google.gson.Gson
 
+private val SHARED_GSON = Gson()
+
 data class LaneCalcResult(
         val laneCnt: Int = 0,
         val leftLaneCnt: Int = 0,
@@ -249,5 +251,5 @@ data class NaviState(
         var nPosAngle: Float? = null,
         var nPosSpeed: Float? = null
 ) {
-    fun toJson(): String = Gson().toJson(this)
+    fun toJson(): String = SHARED_GSON.toJson(this)
 }

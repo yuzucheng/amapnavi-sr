@@ -66,8 +66,6 @@ class KeepAliveService : Service() {
 
     // ===================== Job =====================
     private var broadcastJob: Job? = null
-    private var appSrvSendJob: Job? = null
-    private var sendJob: Job? = null
 
     private var lastJsonToSend: String? = null
     //var cmUdpServiceSendEnable = true

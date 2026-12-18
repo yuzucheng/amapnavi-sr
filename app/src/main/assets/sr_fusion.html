@@ -1166,10 +1166,6 @@
     }
     return arr[n - 1];
   }
-  function evalSlope(arr, z) {
-    var z0 = Math.max(-4, z - 7), z1 = z + 7;
-    return (evalCurve(arr, z1) - evalCurve(arr, z0)) / (z1 - z0);
-  }
 
   var demoLcState = null, demoStickyLane = null, c3LcSwitchedDir = 'none';
   window.updateSr = function (s) {
@@ -1234,21 +1230,6 @@
   var W = 1, H = 1, DPR = 1;
   var useGL = false, glRenderer = null, glScene = null, glCam = null, glProjVec = null;
   var glEgo = null, glPool = [], glShadowTex = null, glBrakeGlowTex = null, glBlinkGlowTex = null, glGlassTex = null, glBreathTex = null, glBeamTex = null, glPlateTex = null, glHemi = null, glKey = null;
-
-  function makeRoundedRectShape(w, l, r) {
-    // Centered in (x: -w/2..w/2, y: -l/2..l/2)
-    var s = new THREE.Shape(), hw = w * 0.5, hl = l * 0.5;
-    s.moveTo(-hw + r, -hl);
-    s.lineTo(hw - r, -hl);
-    s.quadraticCurveTo(hw, -hl, hw, -hl + r);
-    s.lineTo(hw, hl - r);
-    s.quadraticCurveTo(hw, hl, hw - r, hl);
-    s.lineTo(-hw + r, hl);
-    s.quadraticCurveTo(-hw, hl, -hw, hl - r);
-    s.lineTo(-hw, -hl + r);
-    s.quadraticCurveTo(-hw, -hl, -hw + r, -hl);
-    return s;
-  }
 
   function makeShadowTex() {
     var c = document.createElement('canvas'); c.width = 128; c.height = 128;
@@ -4673,95 +4654,112 @@
     keep_left: '靠左', keep_right: '靠右', fork_left: '左岔路', fork_right: '右岔路',
     roundabout_enter: '进环岛', roundabout_exit: '出环岛', tunnel: '进隧道', toll: '收费站', arrive: '到达'
   };
-  var lastHudAt = 0, lastTurn = '';
+  var lastHudAt = 0, lastTurn = '', hudDom = null;
+  function getHudDom() {
+    if (hudDom) return hudDom;
+    var g = function (id) { return document.getElementById(id); };
+    hudDom = {
+      egoSpeed: g('egoSpeed'), gearPill: g('gearPill'), cruiseCol: g('cruiseCol'), cruiseTag: g('cruiseTag'),
+      cruiseSpeed: g('cruiseSpeed'), limitRing: g('limitRing'), navCard: g('navCard'), trafficBar: g('trafficBar'),
+      srcTag: g('srcTag'), navDist: g('navDist'), navUnit: g('navUnit'), exitBadge: g('exitBadge'),
+      navRoad: g('navRoad'), navRemain: g('navRemain'), navEta: g('navEta'), navLights: g('navLights'),
+      navLocText: g('navLocText'), roadPill: g('roadPill'), navIcon: g('navIcon'), navLanes: g('navLanes'),
+      adasPill: g('adasPill'), adasText: g('adasText'), adasIco: g('adasIco'), signalPill: g('signalPill'),
+      nextTurnPill: g('nextTurnPill'), camPill: g('camPill'), btnOvtSq: g('btnOvtSq'), btnRainbow: g('btnRainbow')
+    };
+    return hudDom;
+  }
+  function hudText(el, val) { var s = String(val); if (el.textContent !== s) el.textContent = s; }
+  function hudClass(el, cls) { if (el.className !== cls) el.className = cls; }
+  function hudDisp(el, disp) { if (el.style.display !== disp) el.style.display = disp; }
+  function hudHtml(el, html) { if (el._hudHtml !== html) { el._hudHtml = html; el.innerHTML = html; } }
 
   function updateHudDom(force) {
     var now = performance.now(); if (!force && now - lastHudAt < 45) return; lastHudAt = now;
+    var h = getHudDom();
     var e = target.ego, n = target.nav, ov = target.overtake;
 
-    document.getElementById('egoSpeed').textContent = Math.round(e.vKph || 0);
-    var gearEl = document.getElementById('gearPill');
+    hudText(h.egoSpeed, Math.round(e.vKph || 0));
+    var gearEl = h.gearPill;
     if (gearEl) {
       var g = e.gear || '';
-      gearEl.textContent = g;
-      gearEl.className = 'gear-pill' + (!g ? ' empty' : (g === 'P' ? ' park' : ''));
+      hudText(gearEl, g);
+      hudClass(gearEl, 'gear-pill' + (!g ? ' empty' : (g === 'P' ? ' park' : '')));
     }
     var cm = e.cruiseMode || (e.engaged ? 'active' : 'standby');
-    var cCol = document.getElementById('cruiseCol');
-    var cTag = document.getElementById('cruiseTag');
+    var cCol = h.cruiseCol;
+    var cTag = h.cruiseTag;
     if (cCol && cTag) {
-      if (cm === 'active') { cCol.className = 'cruise-col active'; cTag.textContent = '巡航中'; }
-      else if (cm === 'lat_only') { cCol.className = 'cruise-col lat-only'; cTag.textContent = '仅居中'; }
-      else if (cm === 'acc_only') { cCol.className = 'cruise-col acc-only'; cTag.textContent = 'ACC'; }
-      else { cCol.className = 'cruise-col'; cTag.textContent = '待机'; }
+      if (cm === 'active') { hudClass(cCol, 'cruise-col active'); hudText(cTag, '巡航中'); }
+      else if (cm === 'lat_only') { hudClass(cCol, 'cruise-col lat-only'); hudText(cTag, '仅居中'); }
+      else if (cm === 'acc_only') { hudClass(cCol, 'cruise-col acc-only'); hudText(cTag, 'ACC'); }
+      else { hudClass(cCol, 'cruise-col'); hudText(cTag, '待机'); }
     }
-    document.getElementById('cruiseSpeed').textContent = e.cruiseKph > 0 ? Math.round(e.cruiseKph) : '--';
-    var lim = document.getElementById('limitRing');
-    if (e.limitKph > 0) { lim.textContent = Math.round(e.limitKph); lim.classList.remove('empty'); }
-    else { lim.textContent = '--'; lim.classList.add('empty'); }
+    hudText(h.cruiseSpeed, e.cruiseKph > 0 ? Math.round(e.cruiseKph) : '--');
+    var lim = h.limitRing;
+    if (e.limitKph > 0) { hudText(lim, Math.round(e.limitKph)); lim.classList.remove('empty'); }
+    else { hudText(lim, '--'); lim.classList.add('empty'); }
 
     var navActive = !!n.active;
-    var navCardEl = document.getElementById('navCard');
-    if (navCardEl) navCardEl.style.display = navActive ? '' : 'none';
-    var trafficBarEl = document.getElementById('trafficBar');
-    if (trafficBarEl) trafficBarEl.style.display = navActive ? '' : 'none';
-    var srcTagEl = document.getElementById('srcTag');
-    if (srcTagEl) srcTagEl.textContent = target.source === 'c3' ? ('C3 ' + Math.round(target.hz) + 'Hz') : '高德 · C3';
+    if (h.navCard) hudDisp(h.navCard, navActive ? '' : 'none');
+    if (h.trafficBar) hudDisp(h.trafficBar, navActive ? '' : 'none');
+    var srcLabel = target.source === 'c3' ? ('C3 ' + Math.round(target.hz) + 'Hz') : null;
+    if (h.srcTag) hudText(h.srcTag, srcLabel || '高德 · C3');
 
     if (navActive) {
       var hudDist = (typeof n.displayDistM === 'number') ? n.displayDistM : n.distM;
-      if (hudDist >= 1000) { document.getElementById('navDist').textContent = (hudDist / 1000).toFixed(1); document.getElementById('navUnit').textContent = '公里'; }
-      else { document.getElementById('navDist').textContent = Math.max(0, Math.round(hudDist)); document.getElementById('navUnit').textContent = '米'; }
-      document.getElementById('exitBadge').classList.toggle('show', (n.displayTurn !== 'straight') && !!(n.isExit || n.turnType === 'slight_right'));
-      document.getElementById('navRoad').textContent = n.road || '沿当前道路行驶';
-      document.getElementById('navRemain').textContent = n.remainText || '导航中';
-      document.getElementById('navEta').textContent = n.etaText || '--';
-      var nlLights = document.getElementById('navLights');
+      if (hudDist >= 1000) { hudText(h.navDist, (hudDist / 1000).toFixed(1)); hudText(h.navUnit, '公里'); }
+      else { hudText(h.navDist, Math.max(0, Math.round(hudDist))); hudText(h.navUnit, '米'); }
+      h.exitBadge.classList.toggle('show', (n.displayTurn !== 'straight') && !!(n.isExit || n.turnType === 'slight_right'));
+      hudText(h.navRoad, n.road || '沿当前道路行驶');
+      hudText(h.navRemain, n.remainText || '导航中');
+      hudText(h.navEta, n.etaText || '--');
+      var nlLights = h.navLights;
       if (nlLights) {
-        if (n.lights > 0) { nlLights.textContent = '🚦 ' + n.lights; nlLights.style.display = ''; }
-        else { nlLights.style.display = 'none'; }
+        if (n.lights > 0) { hudText(nlLights, '🚦 ' + n.lights); hudDisp(nlLights, ''); }
+        else { hudDisp(nlLights, 'none'); }
       }
-      document.getElementById('navLocText').textContent = target.source === 'c3' ? ('C3 ' + Math.round(target.hz) + 'Hz') : '车道定位';
+      hudText(h.navLocText, srcLabel || '车道定位');
     } else {
-      document.getElementById('exitBadge').classList.remove('show');
+      h.exitBadge.classList.remove('show');
     }
-    var rpEl = document.getElementById('roadPill');
+    var rpEl = h.roadPill;
     var curRoadText = (n.curRoad && n.curRoad !== '当前道路') ? n.curRoad : '';
     if (rpEl) {
-      rpEl.textContent = curRoadText;
-      rpEl.style.display = curRoadText ? '' : 'none';
+      hudText(rpEl, curRoadText);
+      hudDisp(rpEl, curRoadText ? '' : 'none');
     }
 
     var tt = n.displayTurn || n.turnType || 'straight';
-    if (tt !== lastTurn) { lastTurn = tt; document.getElementById('navIcon').innerHTML = '<svg viewBox="0 0 36 36" fill="none">' + (TURN_SVGS[tt] || TURN_SVGS.straight) + '</svg>'; }
+    if (tt !== lastTurn) { lastTurn = tt; h.navIcon.innerHTML = '<svg viewBox="0 0 36 36" fill="none">' + (TURN_SVGS[tt] || TURN_SVGS.straight) + '</svg>'; }
 
     // Lane arrows inside nav card
-    var nl = document.getElementById('navLanes');
+    var nl = h.navLanes;
     var arrows = target.laneArrows.length ? target.laneArrows : Array.from({ length: target.laneCount }, function () { return { icon: '↑', ok: true }; });
     var hasAdv = arrows.some(function (a) { return !!a.advised; });
-    nl.innerHTML = arrows.map(function (a, i) {
+    hudHtml(nl, arrows.map(function (a, i) {
       var hi = hasAdv ? !!a.advised : !!a.ok;
       return '<span class="nl-slot' + (hi ? ' ok' : '') + (i === target.egoLaneIdx ? ' ego' : '') + '">' + (a.icon || '↑') + '</span>';
-    }).join('');
+    }).join(''));
 
     // Top-center ADAS pill
-    var ap = document.getElementById('adasPill'), at = document.getElementById('adasText'), ai = document.getElementById('adasIco');
-    if (ov.state === 'danger') { ap.className = 'adas-pill danger'; ai.textContent = '!'; at.textContent = ov.text || '请注意刹车'; }
-    else if (ov.state === 'warn') { ap.className = 'adas-pill warn'; ai.textContent = '!'; at.textContent = ov.text || '侧方来车预警'; }
-    else if (ov.state === 'active' || ov.state === 'preparing') { ap.className = 'adas-pill active'; ai.textContent = '⚡'; at.textContent = ov.text || '自动超车中'; }
+    var ap = h.adasPill, at = h.adasText, ai = h.adasIco;
+    if (ov.state === 'danger') { hudClass(ap, 'adas-pill danger'); hudText(ai, '!'); hudText(at, ov.text || '请注意刹车'); }
+    else if (ov.state === 'warn') { hudClass(ap, 'adas-pill warn'); hudText(ai, '!'); hudText(at, ov.text || '侧方来车预警'); }
+    else if (ov.state === 'active' || ov.state === 'preparing') { hudClass(ap, 'adas-pill active'); hudText(ai, '⚡'); hudText(at, ov.text || '自动超车中'); }
     else if (cm === 'active') {
-      ap.className = 'adas-pill';
+      hudClass(ap, 'adas-pill');
       var tLenHud = (typeof n.tunnelLenM === 'number' && n.tunnelLenM > 20) ? n.tunnelLenM : 160;
       var tunInsideHud = !!(n.inTunnel || (n.active && n.turnType === 'tunnel' && n.distM <= 4 && (n.distM + tLenHud) >= 0));
-      ai.textContent = tunInsideHud ? '🚇' : '▲';
-      at.textContent = tunInsideHud ? '隧道行驶中 · 大灯已开' : (n.active ? '领航辅助中' : '智能巡航中');
+      hudText(ai, tunInsideHud ? '🚇' : '▲');
+      hudText(at, tunInsideHud ? '隧道行驶中 · 大灯已开' : (n.active ? '领航辅助中' : '智能巡航中'));
     }
-    else if (cm === 'lat_only') { ap.className = 'adas-pill warn'; ai.textContent = '▲'; at.textContent = '车道居中 · 巡航暂停'; }
-    else if (cm === 'acc_only') { ap.className = 'adas-pill'; ai.textContent = '▲'; at.textContent = '自适应巡航中'; }
-    else { ap.className = 'adas-pill standby'; ai.textContent = '▲'; at.textContent = e.holdText || '辅助驾驶待机'; }
+    else if (cm === 'lat_only') { hudClass(ap, 'adas-pill warn'); hudText(ai, '▲'); hudText(at, '车道居中 · 巡航暂停'); }
+    else if (cm === 'acc_only') { hudClass(ap, 'adas-pill'); hudText(ai, '▲'); hudText(at, '自适应巡航中'); }
+    else { hudClass(ap, 'adas-pill standby'); hudText(ai, '▲'); hudText(at, e.holdText || '辅助驾驶待机'); }
 
     // Traffic light pill (supports Left/Straight/Right/U-turn × Red/Yellow/Green)
-    var sp = document.getElementById('signalPill'), sig = target.signal;
+    var sp = h.signalPill, sig = target.signal;
     var hasSigData = !!(sig && (sig.red > 0 || sig.yellow > 0 || sig.green > 0 || sig.leftRed > 0 || sig.leftYellow > 0 || sig.leftGreen > 0 || sig.rightRed > 0 || sig.rightYellow > 0 || sig.rightGreen > 0 || sig.uturnRed > 0 || sig.uturnYellow > 0 || sig.uturnGreen > 0));
     if (hasSigData) {
       var parts = [];
@@ -4778,18 +4776,19 @@
       else if (sig.rightYellow > 0) parts.push('<span class="sig-item sig-yellow"><span class="sig-dot"></span>→ ' + sig.rightYellow + 's</span>');
       else if (sig.rightRed > 0) parts.push('<span class="sig-item sig-red"><span class="sig-dot"></span>→ ' + sig.rightRed + 's</span>');
       if (sig.distM > 0) parts.push('<span class="sig-dist">' + Math.round(sig.distM) + 'm</span>');
-      sp.innerHTML = parts.join(''); sp.classList.add('show');
+      hudHtml(sp, parts.join('')); sp.classList.add('show');
     } else sp.classList.remove('show');
 
     // Consecutive next-next turn pill ("随后右转 / 分叉再分叉")
-    var ntp = document.getElementById('nextTurnPill');
+    var ntp = h.nextTurnPill;
     if (ntp) {
       var nt = navActive ? n.nextTurn : null;
       if (nt && nt.turnType && nt.turnType !== 'straight' && (nt.distM || 0) > 0 && (nt.distM || 0) < 600) {
         var ntLbl = NEXT_TURN_LABELS[nt.turnType] || '转弯';
         var ntRoad = nt.road ? (' · ' + nt.road) : '';
-        ntp.innerHTML = '<span class="next-turn-tag">随后' + ntLbl + '</span><span>' + Math.round(nt.distM) + 'm' + ntRoad + '</span>';
-        ntp.style.top = hasSigData ? 'calc(146px + var(--safe-top))' : 'calc(110px + var(--safe-top))';
+        hudHtml(ntp, '<span class="next-turn-tag">随后' + ntLbl + '</span><span>' + Math.round(nt.distM) + 'm' + ntRoad + '</span>');
+        var ntpTop = hasSigData ? 'calc(146px + var(--safe-top))' : 'calc(110px + var(--safe-top))';
+        if (ntp.style.top !== ntpTop) ntp.style.top = ntpTop;
         ntp.classList.add('show');
       } else {
         ntp.classList.remove('show');
@@ -4797,7 +4796,7 @@
     }
 
     // Speed / Red-Light / Section Camera Pill
-    var cp = document.getElementById('camPill');
+    var cp = h.camPill;
     if (cp) {
       var co = target.camera;
       if (co && ((co.distM || 0) > 0 || (co.section && co.section.remainM > 0))) {
@@ -4811,15 +4810,15 @@
           var ct = co.type === 'red_light' ? '闯红灯拍照' : co.type === 'bus_lane' ? '公交车道' : co.type === 'emergency' ? '应急车道' : '前方测速';
           cHtml += '<span>📷 ' + ct + '</span><span class="cam-dist">' + Math.round(co.distM) + 'm</span>';
         }
-        cp.innerHTML = cHtml; cp.classList.add('show');
+        hudHtml(cp, cHtml); cp.classList.add('show');
       } else {
         cp.classList.remove('show');
       }
     }
 
-    document.getElementById('btnOvtSq').classList.toggle('on', overtakeEnabled);
-    document.getElementById('btnOvtSq').innerHTML = '<b>⚡</b>' + (overtakeEnabled ? '超车开' : '超车关');
-    var rb = document.getElementById('btnRainbow'); if (rb) rb.classList.toggle('on', rainbowPath);
+    h.btnOvtSq.classList.toggle('on', overtakeEnabled);
+    hudHtml(h.btnOvtSq, '<b>⚡</b>' + (overtakeEnabled ? '超车开' : '超车关'));
+    if (h.btnRainbow) h.btnRainbow.classList.toggle('on', rainbowPath);
   }
 
   /* ──────────────────────────────────────────────────────────
@@ -4832,6 +4831,7 @@
 
   var lastMs = performance.now(), lastDrawMs = 0, rafId = 0, rafTimer = 0, lastFrameGap = 45;
   var srPaused = false, modalPaused = false, badgeDirty = true;
+  var _rawCenterBuf = null, _seenCars = new Set();
   function cancelTick() {
     if (rafTimer) { clearTimeout(rafTimer); rafTimer = 0; }
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -4954,7 +4954,8 @@
 
     // Fit smooth parametric road centerline & apply a SINGLE crisp One-Euro anti-jitter stage (~120-200ms total response!)
     var hasL1 = !!rawL1, hasR1 = !!rawR1;
-    var rawCenter = new Array(Z_SAMPLES.length);
+    if (!_rawCenterBuf || _rawCenterBuf.length !== Z_SAMPLES.length) _rawCenterBuf = new Array(Z_SAMPLES.length);
+    var rawCenter = _rawCenterBuf;
     for (var ri = 0; ri < Z_SAMPLES.length; ri++) {
       var rz = Z_SAMPLES[ri];
       if (hasL1 && hasR1) rawCenter[ri] = (rawL1[ri] + rawR1[ri]) * 0.5;
@@ -5091,7 +5092,8 @@
     smooth.egoYaw = oeSmooth(smooth.egoYaw, clamp(pathSlope * 0.90 + lcYaw, -0.20, 0.20), dt, 6.0, 16.0, 0.06, 0.003);
     smooth.camX = lerp(smooth.camX, 0, kSlow);
 
-    var seen = new Set();
+    _seenCars.clear();
+    var seen = _seenCars;
     for (var ci = 0; ci < target.cars.length; ci++) {
       var tc = target.cars[ci], id = String(tc.id || ('c' + ci)); seen.add(id);
       var sc = smooth.cars.get(id);
@@ -5654,25 +5656,6 @@
       '</div><div class="set-btn-row">' +
       '<button class="set-btn sec" data-custom="reload_map">🔄 重新加载 3D 底图</button>' +
       '<button class="set-btn sec" data-custom="open_c3_web">🖥️ 打开 C3 :7000 控制台</button>' +
-      '</div>';
-  }
-
-  function renderSimNavPage() {
-    var running = !!cfgState.sim_running;
-    return '<div class="sim-status' + (running ? ' on' : '') + '">' +
-      '<div><div class="set-name">' + (running ? '🟢 模拟导航运行中' : '⚪ 模拟导航未启动') + '</div>' +
-      '<div class="set-desc">' + escHtml(cfgState.sim_stage || '点击下方按钮直接模拟高德标准广播与实时定位') + '</div></div>' +
-      (running ? '<button class="set-btn red" data-sim="stop">⏹ 停止</button>' : '<button class="set-btn green" data-sim="auto">▶ 全景循环</button>') +
-      '</div>' +
-      '<div class="set-sec">场景快捷切换（无需安装高德车机版即可全功能测试）</div><div class="set-group">' +
-      '<div class="set-row"><div class="set-txt"><div class="set-name">全景自动循环（推荐）</div><div class="set-desc">高速右侧匝道出口 (22s) → 城区红绿灯左转读秒 (22s) → 结束导航回归自由巡航 (10s)</div></div>' +
-      '<div class="set-row-r"><button class="set-btn" data-sim="auto">启动</button></div></div>' +
-      '<div class="set-row"><div class="set-txt"><div class="set-name">高速右侧匝道出口场景</div><div class="set-desc">中州大道 4 车道（↑ ↑ ↑ ↗*）、540m→30m 平滑倒数、3D 匝道口 + 蓝线地图跟随</div></div>' +
-      '<div class="set-row-r"><button class="set-btn sec" data-sim="highway">切换</button></div></div>' +
-      '<div class="set-row"><div class="set-txt"><div class="set-name">城区红绿灯路口场景</div><div class="set-desc">金水路 → 花园路 3 车道（←* ↑ ↗）、红灯 12s→1s→绿灯 25s 读秒 + 悬臂信号灯</div></div>' +
-      '<div class="set-row-r"><button class="set-btn sec" data-sim="city">切换</button></div></div>' +
-      '<div class="set-row"><div class="set-txt"><div class="set-name">结束导航 · 恢复自由巡航</div><div class="set-desc">下发 10042 结束广播，验证顶部导航卡/路况光柱/出口徽章自动隐藏</div></div>' +
-      '<div class="set-row-r"><button class="set-btn sec" data-sim="stop">结束</button></div></div>' +
       '</div>';
   }
 

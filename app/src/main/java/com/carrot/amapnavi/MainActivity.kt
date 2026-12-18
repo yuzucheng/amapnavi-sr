@@ -63,8 +63,6 @@ import android.widget.*
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import java.nio.ByteBuffer
-import java.text.SimpleDateFormat
-import java.util.Date
 
 /* =========================================================
  * 主页面类（仅保留：控件/状态字段、生命周期、Service 绑定）
@@ -1147,9 +1145,16 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopSrPushLoops()
-        srWebView?.let { runCatching { it.destroy() } }
+        pendingSrResume?.let { srWebView?.removeCallbacks(it) }
+        pendingSrResume = null
+        srWebView?.let {
+            runCatching {
+                (it.parent as? ViewGroup)?.removeView(it)
+                it.destroy()
+            }
+        }
         srWebView = null
-        receiver?.let { unregisterReceiver(it) }
+        receiver?.let { runCatching { unregisterReceiver(it) } }
         receiver = null // FIX
         NaviV2Bridge.stop(stopCompact = true)
         PhoneLocationClient.onFix = null
@@ -1159,6 +1164,7 @@ class MainActivity : AppCompatActivity() {
 
         pollRunnable?.let { sound_handler.removeCallbacks(it) }
         pollRunnable = null
+        SoundPlayer.releaseAll()
 
         //executor.shutdown()
         if (instance === this) instance = null

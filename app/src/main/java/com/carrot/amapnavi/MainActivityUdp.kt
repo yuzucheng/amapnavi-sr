@@ -395,17 +395,6 @@ fun MainActivity.onCmUdpReceive(json: JSONObject, packet: DatagramPacket) {
     updateUIAfterUdp(json, source = "CM")
 }
 
-/*
-private fun onLaneUdpReceive(json: JSONObject, packet: DatagramPacket) {
-    handleLaneUdpJson(json, packet.address.hostAddress, packet.port)
-    updateUIAfterUdp(json, source = "LANE")
-}
-private fun onNaviUdpReceive(json: JSONObject, packet: DatagramPacket) {
-    handleNaviUdpJson(json, packet.address.hostAddress, packet.port)
-    updateUIAfterUdp(json, source = "NAVI")
-}
- */
-
 // ========================== 统一 UI 更新函数 ==========================
 fun MainActivity.updateUIAfterUdp(json: JSONObject, source: String) {
     val now = System.currentTimeMillis()

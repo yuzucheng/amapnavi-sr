@@ -388,10 +388,17 @@ fun MainActivity.startSrPushLoops() {
         srNavJob = lifecycleScope.launch {
             while (isActive && srVisible) {
                 if (!srModalOpen && srWebReady) {
+                    val prevSig = srLastNavSig
                     val res = runCatching {
-                        SrStateAssembler.buildMapNavPayload(northUp = false, fit = false)
+                        withContext(Dispatchers.Default) {
+                            SrStateAssembler.buildMapNavPayload(
+                                northUp = false,
+                                fit = false,
+                                lastSig = prevSig,
+                            )?.let { (sig, obj) -> sig to obj.toString() }
+                        }
                     }.getOrNull()
-                    if (res != null && res.first != srLastNavSig) {
+                    if (res != null && isActive && srVisible) {
                         srLastNavSig = res.first
                         wv.evaluateJavascript("window.updateNav(${res.second})", null)
                     }
@@ -779,6 +786,25 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
     ed.apply()
 }
 
+private fun readTailLines(file: File, maxLines: Int, maxBytes: Long = 65_536L): List<String> {
+    val len = file.length()
+    if (len <= 0L) return emptyList()
+    val start = (len - maxBytes).coerceAtLeast(0L)
+    val buf = ByteArray((len - start).toInt())
+    java.io.RandomAccessFile(file, "r").use { raf ->
+        raf.seek(start)
+        raf.readFully(buf)
+    }
+    var text = String(buf, Charsets.UTF_8)
+    if (start > 0L) {
+        val nl = text.indexOf('\n')
+        if (nl >= 0) text = text.substring(nl + 1)
+    }
+    val lines = text.lines()
+    val trimmed = if (lines.isNotEmpty() && lines.last().isEmpty()) lines.dropLast(1) else lines
+    return trimmed.takeLast(maxLines)
+}
+
 private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
     val op = opStateManager.state
     val sr = SrStateAssembler.buildSrJson(this)
@@ -792,8 +818,7 @@ private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
         val logDir = File(getExternalFilesDir(null), "logs")
         val latest = logDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
         if (latest != null) {
-            val lines = latest.readLines(Charsets.UTF_8)
-            lines.takeLast(12).forEach { recentLogs.put(it) }
+            readTailLines(latest, 12).forEach { recentLogs.put(it) }
         }
     }
 

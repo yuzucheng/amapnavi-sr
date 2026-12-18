@@ -53,8 +53,3 @@ lateinit var naviUdpService: UdpService
 var cmUdpServiceSendEnable = false
 var laneUdpServiceSendEnable = false
 var naviUdpServiceSendEnable = false
-
-@Volatile
-private var lastUiUpdateTime = 0L
-
-private const val UI_UPDATE_INTERVAL_MS = 200L

@@ -28,6 +28,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private val LEADING_NUMBER_REGEX = Regex("^[0-9]+(\\.[0-9]+)?")
+
 /* =========================================================
  * UI 显示 / 控件交互模块
  *   - WebView 界面初始化与按钮交互
@@ -715,7 +717,7 @@ private fun applyRadarCard(tv: TextView, card: RadarCard) {
         val start = text.length
         text.append(line)
         if (index == card.distLine && card.distScale > 1f) {
-            val m = Regex("^[0-9]+(\\.[0-9]+)?").find(line)
+            val m = LEADING_NUMBER_REGEX.find(line)
             if (m != null) {
                 text.setSpan(android.text.style.RelativeSizeSpan(card.distScale),
                              start, start + m.value.length,

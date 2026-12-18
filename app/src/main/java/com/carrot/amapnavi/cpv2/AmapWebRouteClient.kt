@@ -67,6 +67,8 @@ object AmapWebRouteClient {
 
     /** 与高德地图 App 默认策略一致：躲避拥堵、路程较短、尽量缩短时间 */
     private const val STRATEGY = "10"
+    private val ROAD_BRACKET_RE = Regex("[（(][^）)]*[）)]")
+    private val ROAD_SEP_RE = Regex("[\\s·・\\-—_/\\\\]")
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -523,9 +525,9 @@ object AmapWebRouteClient {
     }
 
     private fun normalizeRoad(value: String): String {
-        val noBracket = Regex("[（(][^）)]*[）)]").replace(value, "")
+        val noBracket = ROAD_BRACKET_RE.replace(value, "")
         return noBracket
-            .replace(Regex("[\\s·・\\-—_/\\\\]"), "")
+            .replace(ROAD_SEP_RE, "")
             .replace("辅路", "")
             .replace("主路", "")
             .trim()

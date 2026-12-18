@@ -259,4 +259,3 @@ fun MainActivity.sensorDisagreeReason(side: LaneChangeAction): String? {
 // 工具：统一保留 1 位小数，避免日志里出现 12.3000001 这种长尾
 // ----------------------------------------------------------------------
 fun fmt1(v: Float): String = "%.1f".format(v)
-fun fmt0(v: Float): String = "%.0f".format(v)

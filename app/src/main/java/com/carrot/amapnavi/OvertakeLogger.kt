@@ -73,6 +73,14 @@ object OvertakeLogger {
     private val writeExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OvertakeLog").apply { isDaemon = true }
     }
+    private val timeFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
+    }
+    private val dateFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    }
 
     @Volatile
     private var appContext: Context? = null
@@ -234,7 +242,7 @@ object OvertakeLogger {
     private fun logDir(context: Context): File = LogStorage.dir(context, SUB_DIR)
 
     private fun line(level: String, msg: String) {
-        val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date())
+        val time = timeFmt.get()!!.format(Date())
         enqueue("[$time][$TAG][$level] $msg")
     }
 
@@ -312,7 +320,7 @@ object OvertakeLogger {
         curFile = file
         if (rolled) {
             // 单独导出这一份时也能看出上下文
-            val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date())
+            val time = timeFmt.get()!!.format(Date())
             file.parentFile?.takeIf { !it.exists() }?.mkdirs()
             FileWriter(file, true).use {
                 if (file.length() == 0L) it.append('\uFEFF')   // 新文件加 UTF-8 BOM
@@ -365,8 +373,7 @@ object OvertakeLogger {
     private fun fileName(date: String, seq: Int): String =
         "${date}_" + String.format(Locale.US, "%0${SEQ_WIDTH}d", seq) + ".log"
 
-    private fun today(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    private fun today(): String = dateFmt.get()!!.format(Date())
 
     // -----------------------------
     // 导出
