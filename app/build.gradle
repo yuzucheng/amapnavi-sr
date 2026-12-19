@@ -12,6 +12,17 @@ if (keystorePropsFile.exists()) {
     keystorePropsFile.withInputStream { keystoreProps.load(it) }
 }
 
+// 本地私有高德 Android Key（写在已被 .gitignore 忽略的 local.properties 中，绝不入库）
+// 开源版/无 local.properties 时默认为空字符串，用户可在 App「设置 → 设备与密钥」填写自己的 Key
+def localPropsFile = rootProject.file("local.properties")
+def localProps = new Properties()
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def builtInAmapAndroidKey = (project.hasProperty("AMAP_ANDROID_KEY")
+        ? project.property("AMAP_ANDROID_KEY")
+        : localProps.getProperty("amap.android.key", "")).toString().trim()
+
 
 android {
     compileSdkVersion 34
@@ -21,10 +32,11 @@ android {
         applicationId "com.carrot.amapnavi"
         minSdkVersion 21
         targetSdkVersion 28
-        versionCode 43
-        versionName "1.5.02"
+        versionCode 44
+        versionName "1.5.03"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField "String", "DEFAULT_AMAP_ANDROID_KEY", "\"${builtInAmapAndroidKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
         // 只打包真机 ABI：x86/x86_64 仅模拟器需要，传入 -PincludeX86=true 时包含 x86_64 供 Mac 模拟器测试
         ndk {
@@ -136,6 +148,8 @@ dependencies {
     //implementation "com.microsoft.onnxruntime:onnxruntime-android:1.17.0"
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.16.3'
     implementation "com.squareup.okhttp3:okhttp:4.9.3"
+    // 高德官方 Android 导航一体化 SDK（3D地图 + 导航 + 定位 + POI搜索）
+    implementation 'com.amap.api:navi-3dmap-location-search:latest.integration'
     //implementation project(':libuvccamera')
     //implementation project(':usbCameraCommon')
 

@@ -19,3 +19,10 @@ keystore.properties
 
 #编译产物APK，不要入库
 app/release/*.apk
+
+# iOS 编译产物与未签名 IPA，不要入库
+ios/build/
+ios/Frameworks/
+ios/*.ipa
+ios/AmapNaviSR.xcodeproj/xcuserdata/
+ios/AmapNaviSR.xcodeproj/project.xcworkspace/xcuserdata/

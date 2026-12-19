@@ -91,6 +91,10 @@ object NaviV2Bridge {
     @Volatile
     private var lastRemainDistanceM: Int? = null
 
+    /** 内置高德 Android 导航 SDK 提供的真实全段 WGS-84 折线（优先于 Web 补线，零延迟且与 TBT 完全同源）。 */
+    @Volatile
+    private var sdkRoutePolylineWgs: List<Pair<Double, Double>>? = null
+
     /** 高德 10003 的路线指纹（全程距离:全程时间）：变了就是换了一条路线。 */
     @Volatile
     private var routeFingerprint = ""
@@ -249,15 +253,22 @@ object NaviV2Bridge {
         hostFailures = 0
         currentHost = ""
         AmapWebRouteClient.reset()
+        sdkRoutePolylineWgs = null
         Log.i(TAG, "navi v2 stopped")
+    }
+
+    /** 由内置高德 Android SDK 写入实时算出的 WGS-84 路径折线（传 null 清空）。 */
+    fun setSdkRoutePolyline(pointsWgs: List<Pair<Double, Double>>?) {
+        sdkRoutePolylineWgs = pointsWgs?.takeIf { it.size >= 2 }
     }
 
     private fun publish() {
         if (!started || !ws.isReady()) return
+        val poly = sdkRoutePolylineWgs ?: AmapWebRouteClient.polylineFor(routeGeneration)
         manager.update(
             fields,
             amapSelected = true,
-            routePolyline = AmapWebRouteClient.polylineFor(routeGeneration),
+            routePolyline = poly,
         )
     }
 
@@ -352,16 +363,18 @@ object NaviV2Bridge {
         // 否则 origin 为空会导致路径规划连 HTTP 都不发（skip: no_origin_lat）。
         val phoneGcj = PhoneLocationClient.latestGcj(nowMs = now)
             ?: PhoneLocationClient.latestLooseGcj(nowMs = now)
-        AmapWebRouteClient.onGuide(
-            generation = gen,
-            navigating = true,
-            latGcj = phoneGcj?.first ?: input.lat,
-            lonGcj = phoneGcj?.second ?: input.lon,
-            destLatGcj = input.destLat,
-            destLonGcj = input.destLon,
-            curRoadName = input.roadName,
-            nextRoadName = input.nearDirName,
-        )
+        if (sdkRoutePolylineWgs == null) {
+            AmapWebRouteClient.onGuide(
+                generation = gen,
+                navigating = true,
+                latGcj = phoneGcj?.first ?: input.lat,
+                lonGcj = phoneGcj?.second ?: input.lon,
+                destLatGcj = input.destLat,
+                destLonGcj = input.destLon,
+                curRoadName = input.roadName,
+                nextRoadName = input.nearDirName,
+            )
+        }
     }
 
     /** 手机自身 GPS：写入 v2 的 vehicle 位置源（CP 侧落到 external_navi）。 */
@@ -572,6 +585,7 @@ object NaviV2Bridge {
     /** 导航结束 / 超时：把所有导航类源一起作废。 */
     fun onNavigationStopped() {
         if (!isNaviV2) return
+        sdkRoutePolylineWgs = null
         if (!fields.isNavigating) return
         fields = NaviFields(noaRouteGeneration = routeGeneration)
         laneCount = 0

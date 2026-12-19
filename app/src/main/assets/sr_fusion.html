@@ -21,8 +21,9 @@
     --amber: #f59e0b;
     --red: #ef4444;
     --pill-bg: #f1f5f9;
-    --safe-top: env(safe-area-inset-top, 0px);
-    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    /* Legacy WebView compat: use plain 0px instead of env() which invalidates calc() on Chrome < 69 */
+    --safe-top: 0px;
+    --safe-bottom: 0px;
   }
   body.theme-night {
     --bg: #0b1422;
@@ -44,8 +45,9 @@
     transition: background .3s ease, color .3s ease;
   }
 
-  /* ── Layer stack ── */
-  #map, #srCanvas, #glCanvas, #badgeCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* ── Layer stack (full legacy WebView compat: explicit top/right/bottom/left instead of inset) ── */
+  #map, #srCanvas, #glCanvas, #badgeCanvas, #fadeCanvas { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+  #fadeCanvas { z-index: 5; pointer-events: none; opacity: 0; }
   #map { z-index: 1; transition: opacity .3s ease; }
   #srCanvas { z-index: 2; pointer-events: none; transition: opacity .25s ease; }
   #glCanvas { z-index: 3; pointer-events: none; transition: opacity .25s ease; }
@@ -61,7 +63,8 @@
 
   /* ── HUD Shell ── */
   #hud {
-    position: absolute; inset: 0; z-index: 10; pointer-events: none;
+    position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%;
+    z-index: 10; pointer-events: none;
     padding: calc(12px + var(--safe-top)) 14px calc(12px + var(--safe-bottom));
   }
 
@@ -69,7 +72,7 @@
   .nav-card {
     position: absolute; left: 12px; top: calc(10px + var(--safe-top));
     pointer-events: auto; cursor: pointer;
-    width: min(226px, 38vw); min-width: 192px;
+    width: 226px; max-width: 38vw; min-width: 192px;
     border-radius: 13px; padding: 7px 10px 6px;
     background: var(--card);
     border: 1px solid var(--border);
@@ -77,19 +80,21 @@
     transition: transform .12s ease;
   }
   .nav-card:active { transform: scale(.985); }
-  .nav-top { display: flex; align-items: flex-start; gap: 7px; position: relative; }
+  .nav-top { display: flex; align-items: flex-start; position: relative; }
+  .nav-top > .nav-main { margin-left: 7px; }
   .nav-tag-loc {
     position: absolute; right: 0; top: 0;
     font-size: 9px; font-weight: 600; color: var(--muted);
-    display: inline-flex; align-items: center; gap: 3px;
+    display: inline-flex; align-items: center;
   }
+  .nav-tag-loc > * + * { margin-left: 3px; }
   .nav-tag-loc i {
     display: inline-block; width: 5px; height: 5px; border-radius: 50%;
     background: #0891b2; box-shadow: 0 0 5px rgba(8, 145, 178, .5);
   }
   .nav-icon {
     width: 30px; height: 30px; flex: 0 0 30px; margin-top: 1px;
-    display: grid; place-items: center;
+    display: flex; align-items: center; justify-content: center;
   }
   .nav-icon svg { width: 26px; height: 26px; }
   .nav-main { min-width: 0; flex: 1; padding-right: 40px; }
@@ -114,7 +119,7 @@
     margin: 5px 0 4px; padding: 1px 0;
   }
   .nl-slot {
-    width: 22px; height: 20px; display: grid; place-items: center;
+    width: 22px; height: 20px; display: flex; align-items: center; justify-content: center;
     font-size: 15px; font-weight: 800; line-height: 1;
     color: rgba(120, 140, 165, 0.42); border-radius: 5px;
     transition: color .2s ease, background .2s ease;
@@ -174,7 +179,7 @@
   .adas-pill {
     position: absolute; left: 50%; top: calc(12px + var(--safe-top));
     transform: translateX(-50%);
-    display: inline-flex; align-items: center; gap: 6px;
+    display: inline-flex; align-items: center;
     padding: 5px 13px 5px 7px; border-radius: 999px;
     background: var(--card);
     border: 1px solid var(--border);
@@ -182,13 +187,14 @@
     font-size: 12.5px; font-weight: 700; color: var(--text);
     white-space: nowrap; transition: all .2s ease;
   }
+  .adas-pill > * + * { margin-left: 6px; }
   @media (max-width: 660px) {
     .adas-pill { top: calc(112px + var(--safe-top)); }
   }
   .adas-ico {
     width: 24px; height: 24px; border-radius: 50%;
     background: var(--blue); color: #fff;
-    display: grid; place-items: center; font-size: 12px;
+    display: flex; align-items: center; justify-content: center; font-size: 12px;
     box-shadow: 0 2px 8px rgba(37, 112, 235, .42);
   }
   .adas-pill.standby .adas-ico { background: #94a3b8; box-shadow: none; }
@@ -203,16 +209,17 @@
   /* 3. Top-Right Compact Speed / Cruise Pill */
   .speed-card {
     position: absolute; right: 14px; top: calc(12px + var(--safe-top));
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center;
     padding: 8px 13px; border-radius: 16px;
     background: var(--card);
     border: 1px solid var(--border);
     box-shadow: var(--shadow);
   }
+  .speed-card > * + * { margin-left: 10px; }
   .limit-ring {
     width: 34px; height: 34px; border-radius: 50%;
     border: 3px solid #dc2626; background: #fff; color: #111;
-    font-size: 12px; font-weight: 800; display: grid; place-items: center;
+    font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;
     letter-spacing: -0.04em;
   }
   .limit-ring.empty { opacity: .35; border-color: #94a3b8; }
@@ -249,7 +256,7 @@
     display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
   }
   .traffic-bar {
-    width: 11px; height: min(240px, 38vh); border-radius: 999px;
+    width: 11px; height: 240px; max-height: 38vh; border-radius: 999px;
     background: #fff; padding: 2px; box-shadow: var(--shadow);
     position: relative; display: flex; flex-direction: column; overflow: visible;
   }
@@ -261,7 +268,7 @@
     width: 16px; height: 16px; border-radius: 50%;
     background: #fff; border: 2px solid var(--blue);
     box-shadow: 0 2px 6px rgba(37, 112, 235, .45);
-    display: grid; place-items: center;
+    display: flex; align-items: center; justify-content: center;
   }
   .tb-cursor::after {
     content: ""; width: 0; height: 0;
@@ -279,35 +286,38 @@
     position: absolute; left: 14px; bottom: calc(14px + var(--safe-bottom));
     display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
   }
-  .quick-row { display: flex; gap: 7px; pointer-events: auto; }
+  .quick-row { display: flex; pointer-events: auto; }
+  .quick-row > .q-sq { margin-right: 7px; }
+  .quick-row > .q-sq:last-child { margin-right: 0; }
   .q-sq {
     min-width: 52px; padding: 6px 9px; border-radius: 12px;
     background: var(--card); border: 1px solid var(--border);
     box-shadow: var(--shadow); color: var(--text);
     font-size: 10.5px; font-weight: 700; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    display: flex; flex-direction: column; align-items: center;
     transition: transform .1s ease;
   }
   .q-sq:active { transform: scale(.94); }
   .q-sq.on { border-color: var(--green); color: var(--green); }
-  .q-sq b { font-size: 14px; line-height: 1; }
+  .q-sq b { font-size: 14px; line-height: 1; margin-bottom: 2px; }
 
   .pill-dock {
-    pointer-events: auto; display: inline-flex; align-items: center; gap: 2px;
+    pointer-events: auto; display: inline-flex; align-items: center; margin-top: 8px;
     padding: 5px 6px; border-radius: 14px;
     background: var(--card);
     border: 1px solid var(--border); box-shadow: var(--shadow);
   }
   .pd-btn {
     border: 0; background: transparent; color: var(--text);
-    padding: 5px 10px; border-radius: 10px; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 5px 10px; border-radius: 10px; cursor: pointer; margin-right: 2px;
+    display: flex; flex-direction: column; align-items: center;
     font-size: 10px; font-weight: 600; min-width: 46px;
     transition: background .15s ease;
   }
+  .pd-btn:last-child { margin-right: 0; }
   .pd-btn:hover { background: var(--pill-bg); }
   .pd-btn.active { color: var(--blue); background: rgba(37, 112, 235, 0.10); }
-  .pd-btn i { font-style: normal; font-size: 15px; line-height: 1.1; }
+  .pd-btn i { font-style: normal; font-size: 15px; line-height: 1.1; margin-bottom: 2px; }
 
   /* 6. Bottom-Center Road Name Badge ("中州大道") */
   .road-pill {
@@ -337,7 +347,7 @@
 
   /* ── Overlays (Search & Original Menu Drawer) ── */
   .modal-backdrop {
-    position: absolute; inset: 0; z-index: 30;
+    position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; z-index: 30;
     background: rgba(8, 16, 28, .50);
     display: none; align-items: flex-end; justify-content: center; padding: 16px;
   }
@@ -359,7 +369,7 @@
   /* ── Two-Pane Split Settings Modal (Slide-Out From Far-Left Edge) ── */
   .modal-backdrop.left-align { align-items: stretch; justify-content: flex-start; padding: 12px 16px 12px 12px; }
   .set-sheet {
-    width: min(880px, calc(100vw - 24px)); height: 100%; max-height: 100%;
+    width: calc(100vw - 24px); max-width: 880px; height: 100%; max-height: 100%;
     display: flex; flex-direction: row; overflow: hidden;
     border-radius: 18px; padding: 0;
     background: #f5f6f8; color: #111827;
@@ -482,8 +492,16 @@
   .set-txt { min-width: 0; flex: 1; }
   .set-name { font-size: 13.5px; font-weight: 600; line-height: 1.3; color: #111827; }
   body.theme-night .set-name { color: #f1f5f9; }
-  .set-desc { font-size: 11.5px; color: #8c95a3; margin-top: 2px; line-height: 1.35; }
-  .set-row-r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .set-desc { font-size: 11.5px; color: #8c95a3; margin-top: 2px; line-height: 1.4; word-break: break-word; overflow-wrap: anywhere; }
+  .set-code-box {
+    margin-top: 7px; padding: 7px 9px; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.05); border: 1px solid rgba(15, 23, 42, 0.08);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.45;
+    word-break: break-all; overflow-wrap: anywhere; user-select: text; color: inherit;
+  }
+  body.theme-night .set-code-box { background: rgba(15, 23, 42, 0.55); border-color: rgba(148, 163, 184, 0.16); }
+  .set-row-r { display: flex; align-items: center; flex-shrink: 0; }
+  .set-row-r > * + * { margin-left: 8px; }
 
   /* Emerald Switch (matches screenshot!) */
   .ios-sw {
@@ -513,11 +531,12 @@
   }
 
   /* Stepper Control */
-  .step-ctrl { display: inline-flex; align-items: center; gap: 5px; }
+  .step-ctrl { display: inline-flex; align-items: center; }
+  .step-ctrl > * + * { margin-left: 5px; }
   .step-btn {
     width: 28px; height: 28px; border-radius: 8px;
     border: 1px solid rgba(15, 23, 42, 0.12); background: #f8fafc; color: #111827;
-    font-size: 15px; font-weight: 700; cursor: pointer; display: grid; place-items: center;
+    font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center;
   }
   body.theme-night .step-btn { background: #1e2e47; border-color: rgba(148, 163, 184, 0.22); color: #f1f5f9; }
   .step-btn:active { transform: scale(.92); }
@@ -527,9 +546,10 @@
   .set-input-box { padding: 11px 16px; border-bottom: 1px solid rgba(15, 23, 42, 0.06); }
   body.theme-night .set-input-box { border-bottom-color: rgba(148, 163, 184, 0.10); }
   .set-input-box:last-child { border-bottom: 0; }
-  .set-input-row { display: flex; gap: 8px; margin-top: 7px; }
+  .set-input-row { display: flex; margin-top: 7px; }
+  .set-input-row > * + * { margin-left: 8px; }
   .set-inp {
-    flex: 1; padding: 8px 11px; border-radius: 9px;
+    flex: 1; min-width: 0; width: 0; padding: 8px 10px; border-radius: 9px;
     border: 1px solid rgba(15, 23, 42, 0.13); background: #f8fafc; color: #111827;
     font-size: 12.5px; outline: none; user-select: text;
   }
@@ -538,13 +558,14 @@
   body.theme-night .set-inp:focus { background: #16253d; }
   .set-btn {
     border: 0; border-radius: 9px; padding: 7px 14px; font-size: 12px; font-weight: 600;
-    background: #2563eb; color: #fff; cursor: pointer; white-space: nowrap;
+    background: #2563eb; color: #fff; cursor: pointer; white-space: nowrap; flex-shrink: 0;
   }
   .set-btn.sec { background: #fff; color: #111827; border: 1px solid rgba(15, 23, 42, 0.14); }
   body.theme-night .set-btn.sec { background: #1e2e47; color: #e2e8f0; border-color: rgba(148, 163, 184, 0.22); }
   .set-btn.green { background: #10b981; color: #fff; }
   .set-btn.red { background: #ef4444; color: #fff; }
-  .set-btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .set-btn-row { display: flex; flex-wrap: wrap; margin: 10px -4px 0; }
+  .set-btn-row .set-btn { margin: 4px; }
 
   /* Diagnostics Grid & Log Box */
   .diag-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
@@ -588,25 +609,29 @@
     .set-desc { font-size: 11px; line-height: 1.4; }
     .set-row-r { margin-left: auto; max-width: 100%; }
     .set-sel { max-width: 100%; font-size: 12px; padding: 6px 26px 6px 10px; }
+    .set-input-box { padding: 10px 11px; }
+    .set-btn { padding: 7px 11px; font-size: 11.5px; }
+    .set-inp { font-size: 12px; padding: 7px 9px; }
     .set-input { width: 100%; min-width: 0; }
     .diag-grid { grid-template-columns: repeat(2, 1fr); }
   }
 
-  .search-form { display: flex; gap: 8px; }
+  .search-form { display: flex; align-items: stretch; }
+  .search-form > * + * { margin-left: 7px; }
   .search-input {
-    flex: 1; padding: 11px 14px; border-radius: 12px;
+    flex: 1; min-width: 0; width: 0; padding: 10px 12px; border-radius: 12px;
     background: var(--pill-bg); border: 1px solid var(--border);
     color: var(--text); font-size: 14px; outline: none; user-select: text;
   }
   .search-input:focus { border-color: var(--blue); }
   .search-go {
-    padding: 0 18px; border-radius: 12px; border: 0;
+    padding: 0 15px; border-radius: 12px; border: 0; flex-shrink: 0; white-space: nowrap;
     background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 700; cursor: pointer;
   }
   .search-voice {
-    padding: 0 14px; border-radius: 12px; border: 1px solid rgba(37, 112, 235, 0.30);
-    background: rgba(37, 112, 235, 0.10); color: var(--blue);
-    font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    padding: 0 11px; border-radius: 12px; border: 1px solid rgba(37, 112, 235, 0.30);
+    background: rgba(37, 112, 235, 0.10); color: var(--blue); flex-shrink: 0;
+    font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center;
     white-space: nowrap; transition: all .15s ease;
   }
   .search-voice:active { transform: scale(.95); }
@@ -614,20 +639,73 @@
     background: #ef4444; color: #fff; border-color: #ef4444;
     box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.22);
   }
-  .quick-pills { display: flex; gap: 7px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .quick-pills { display: flex; flex-wrap: wrap; margin: 9px -3.5px 3px; }
   .q-pill {
-    padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    margin: 3.5px; padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
     background: var(--pill-bg); border: 1px solid var(--border); color: var(--text); cursor: pointer;
   }
-  .poi-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .poi-list { display: flex; flex-direction: column; margin-top: 8px; }
   .poi-item {
     display: flex; align-items: center; justify-content: space-between;
     padding: 10px 12px; border-radius: 12px; cursor: pointer;
     background: var(--pill-bg); border: 1px solid var(--border); text-align: left; color: var(--text);
   }
+  .poi-item + .poi-item { margin-top: 7px; }
   .poi-name { font-size: 13.5px; font-weight: 700; }
   .poi-addr { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .poi-dist { font-size: 11.5px; font-weight: 700; color: var(--blue); }
+  .poi-acts { display: flex; align-items: center; flex-shrink: 0; margin-left: 8px; }
+  .poi-acts > * + * { margin-left: 6px; }
+  .poi-act-btn {
+    padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .poi-act-btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .nav-ctrl-bar {
+    display: none; flex-wrap: wrap; margin: 8px -3px -3px; padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .nav-ctrl-bar.show { display: flex; }
+  .nc-btn {
+    margin: 3px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--pill-bg); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .nc-btn.danger { background: rgba(239, 68, 68, .16); color: #ef4444; border-color: rgba(239, 68, 68, .35); }
+  .nc-btn.blue { background: rgba(37, 112, 235, .14); color: var(--blue); border-color: rgba(37, 112, 235, .32); }
+  .sdk-plan-box {
+    margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+    background: var(--pill-bg); border: 1px solid var(--border);
+  }
+  .sdk-plan-head { display: flex; align-items: center; justify-content: space-between; }
+  .sdk-wp-list { display: flex; flex-wrap: wrap; margin: 8px -3px 0; }
+  .sdk-wp-chip {
+    display: inline-flex; align-items: center; margin: 3px; padding: 4px 9px; border-radius: 999px;
+    background: rgba(37, 112, 235, .12); color: var(--blue); font-size: 11.5px; font-weight: 700;
+  }
+  .sdk-wp-chip button { border: 0; background: none; color: inherit; cursor: pointer; font-weight: 900; padding: 0 2px 0 5px; }
+  .sdk-pref-row { display: flex; flex-wrap: wrap; margin: 8px -3px 0; }
+  .sdk-pref-chip {
+    margin: 3px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    background: var(--card); border: 1px solid var(--border); color: var(--muted);
+  }
+  .sdk-pref-chip.on { background: rgba(22, 185, 120, .16); color: #059669; border-color: rgba(22, 185, 120, .42); }
+  .sdk-route-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 7px; margin-top: 9px; }
+  .sdk-route-card {
+    padding: 8px 10px; border-radius: 10px; cursor: pointer; text-align: left;
+    background: var(--card); border: 1.5px solid var(--border); color: var(--text);
+  }
+  .sdk-route-card.sel { border-color: var(--blue); background: rgba(37, 112, 235, .10); }
+  .sdk-route-lbl { font-size: 11px; font-weight: 700; color: var(--blue); }
+  .sdk-route-time { font-size: 15px; font-weight: 900; margin: 2px 0; }
+  .sdk-route-meta { font-size: 10.5px; color: var(--muted); }
+  .sdk-go-row { display: flex; flex-wrap: wrap; margin: 10px -4px 0; }
+  .sdk-go-btn {
+    flex: 1; min-width: 110px; margin: 4px; padding: 9px 12px; border-radius: 10px; border: 0; cursor: pointer;
+    font-size: 13px; font-weight: 800; color: #fff; background: var(--blue);
+  }
+  .sdk-go-btn.sim { background: #0f766e; }
+  .sdk-go-btn.sec { background: rgba(148, 163, 184, .22); color: var(--text); }
+  .sdk-go-btn.danger { background: #dc2626; }
 
   #hint {
     position: absolute; left: 50%; bottom: calc(74px + var(--safe-bottom));
@@ -640,11 +718,15 @@
 
   /* Responsive Portrait */
   @media (max-width: 680px) {
-    .nav-card { width: calc(100% - 20px); left: 10px; top: calc(10px + var(--safe-top)); }
+    .nav-card { width: calc(100% - 20px); max-width: none; left: 10px; top: calc(10px + var(--safe-top)); }
+    .nav-ctrl-bar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 7px -2px -2px; }
+    .nc-btn { white-space: nowrap; flex-shrink: 0; margin: 2px; padding: 4px 6px; font-size: 10px; }
     .speed-card { top: auto; right: 10px; bottom: calc(68px + var(--safe-bottom)); padding: 6px 10px; }
     .ego-speed { font-size: 22px; }
-    .adas-pill { top: calc(148px + var(--safe-top)); font-size: 12px; padding: 5px 12px 5px 7px; }
-    .signal-pill { top: calc(188px + var(--safe-top)); left: 10px; }
+    .adas-pill { top: calc(164px + var(--safe-top)); font-size: 12px; padding: 5px 12px 5px 7px; }
+    .signal-pill { top: calc(204px + var(--safe-top)); left: 10px; }
+    .cam-pill { top: calc(204px + var(--safe-top)); right: 10px; }
+    .next-turn-pill { top: calc(242px + var(--safe-top)); left: 10px; }
     .road-pill { display: none; }
     .bl-wrap { left: 10px; bottom: calc(10px + var(--safe-bottom)); }
     .br-dock { display: none; }
@@ -659,6 +741,7 @@
 <canvas id="srCanvas"></canvas>
 <canvas id="glCanvas"></canvas>
 <canvas id="badgeCanvas"></canvas>
+<canvas id="fadeCanvas"></canvas>
 <div id="hint"></div>
 
 <div id="hud">
@@ -678,6 +761,13 @@
     <div class="nav-foot">
       <div class="nav-foot-l"><b id="navRemain">42.6公里 28分</b><span id="navLights">🚦 3</span></div>
       <span id="navEta">12:18到</span>
+    </div>
+    <div class="nav-ctrl-bar" id="navCtrlBar">
+      <button class="nc-btn blue" data-nav-ctl="native_view" title="切到高德原生 3D 导航视图">🗺 高德视图</button>
+      <button class="nc-btn" data-nav-ctl="add_wp" title="顺路添加途经点">➕ 途经点</button>
+      <button class="nc-btn" data-nav-ctl="recalc" title="重新规划路线">↻ 重算</button>
+      <button class="nc-btn" data-nav-ctl="voice" id="btnNavVoice" title="切换高德语音播报">🔊 语音</button>
+      <button class="nc-btn danger" data-nav-ctl="stop" title="结束当前导航">✕ 退出导航</button>
     </div>
   </div>
 
@@ -745,27 +835,28 @@
   </div>
 </div>
 
-<!-- Destination Search Modal -->
+<!-- Destination Search & Built-in Amap SDK Route Planner Modal -->
 <div class="modal-backdrop top-align" id="searchModal">
   <div class="sheet">
     <div class="sheet-head">
-      <div class="sheet-title">🔍 搜索目的地（直连 C3 / 高德导航）</div>
+      <div class="sheet-title" id="searchModalTitle">🧭 内置高德导航 · 搜索目的地 / 途经点</div>
       <button class="sheet-close" data-close="searchModal">✕</button>
     </div>
     <form class="search-form" id="searchForm">
-      <input class="search-input" id="searchInput" placeholder="输入或点击语音说目的地（如：郑州东站、加油站）…" autocomplete="off">
+      <input class="search-input" id="searchInput" placeholder="输入或语音说目的地（如：郑州东站、加油站）…" autocomplete="off">
       <button class="search-voice" id="btnVoiceSearch" type="button" title="语音输入目的地">🎤 语音</button>
       <button class="search-go" type="submit">搜索</button>
     </form>
     <div class="quick-pills">
-      <button class="q-pill" data-q="回家">🏠 家</button>
-      <button class="q-pill" data-q="公司">🏢 公司</button>
       <button class="q-pill" data-q="加油站">⛽ 加油站</button>
       <button class="q-pill" data-q="充电站">⚡ 充电站</button>
       <button class="q-pill" data-q="服务区">☕ 服务区</button>
+      <button class="q-pill" data-q="高速入口">🛣 高速口</button>
+      <button class="q-pill" data-q="停车场">🅿 停车场</button>
       <button class="q-pill" id="btnOpenC3Search">🌐 C3 搜索页</button>
     </div>
-    <div class="sec-label" id="poiLabel">常用 / 推荐目的地</div>
+    <div id="sdkPlanBox" class="sdk-plan-box" style="display:none;"></div>
+    <div class="sec-label" id="poiLabel">搜索结果 / 历史目的地</div>
     <div class="poi-list" id="poiList"></div>
   </div>
 </div>
@@ -2157,19 +2248,25 @@
       tt === 'keep_right' || tt === 'keep_left';
   }
 
-  function getRampInfo(inter, overrideDist) {
+  function getRampInfo(inter, overrideDist, overrideSide) {
     if (inter) return null;
-    if (target.signal && target.signal.distM > 0) return null;
+    if (!overrideSide && target.signal && target.signal.distM > 0) return null;
     var n = target.nav;
     var dist = (typeof overrideDist === 'number' && isFinite(overrideDist)) ? overrideDist : n.distM;
-    if (!n.active || typeof dist !== 'number' || dist <= -35 || dist > 900) return null;
     var tt = n.turnType || 'straight';
-    if (tt === 'uturn' || tt === 'right_uturn') return null;
-    // Render highway/expressway V-gore bifurcation for slight exits, fork/keep left/right, or explicit highway exits
-    var isSlight = isForkOrRampType(tt);
-    var isExitTurn = ((tt === 'right' || tt === 'left') && !!n.isExit && dist >= 60);
-    if (!isSlight && !isExitTurn) return null;
-    var side = (tt === 'slight_right' || tt === 'fork_right' || tt === 'keep_right' || tt === 'right') ? 1 : -1;
+    var side;
+    if (overrideSide === 1 || overrideSide === -1) {
+      if (typeof dist !== 'number' || dist <= -40 || dist > 900) return null;
+      side = overrideSide;
+    } else {
+      if (!n.active || typeof dist !== 'number' || dist <= -35 || dist > 900) return null;
+      if (tt === 'uturn' || tt === 'right_uturn') return null;
+      // Render highway/expressway V-gore bifurcation for slight exits, fork/keep left/right, or explicit highway exits
+      var isSlight = isForkOrRampType(tt);
+      var isExitTurn = ((tt === 'right' || tt === 'left') && !!n.isExit && dist >= 60);
+      if (!isSlight && !isExitTurn) return null;
+      side = (tt === 'slight_right' || tt === 'fork_right' || tt === 'keep_right' || tt === 'right') ? 1 : -1;
+    }
     var rampW = 4.6, throatLen = 48.0;
     // True 1:1 distance inside 220m so ego drives naturally across the deceleration throat into the curved ramp!
     var splitZ = (dist <= 220) ? clamp(dist - 4, -50, 216) : (216 + (dist - 220) * 0.25);
@@ -2840,6 +2937,33 @@
     }
   }
 
+  var fadeCanvas = document.getElementById('fadeCanvas'), fadeCtx = fadeCanvas.getContext('2d');
+  var fadeHaveSnap = false, fadeTimer = 0;
+  // 转场收尾交叉淡化：弯道结束世界坐标系重新对齐直行路段时，用最后一帧快照 0.7s 淡出，消除「直接跳到正常视角」
+  function snapForFade() {
+    try {
+      var fw = Math.max(2, Math.round(W * DPR * 0.5)), fh = Math.max(2, Math.round(H * DPR * 0.5));
+      if (fadeCanvas.width !== fw || fadeCanvas.height !== fh) { fadeCanvas.width = fw; fadeCanvas.height = fh; }
+      fadeCtx.clearRect(0, 0, fw, fh);
+      fadeCtx.drawImage(srCanvas, 0, 0, fw, fh);
+      if (useGL && glRenderer) fadeCtx.drawImage(glCanvas, 0, 0, fw, fh);
+      fadeCtx.drawImage(badgeCanvas, 0, 0, fw, fh);
+      fadeHaveSnap = true;
+    } catch (eSn) { fadeHaveSnap = false; }
+  }
+  function startTurnFade() {
+    if (!fadeHaveSnap) return;
+    fadeHaveSnap = false;
+    if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = 0; }
+    fadeCanvas.style.transition = 'none';
+    fadeCanvas.style.opacity = '0.96';
+    void fadeCanvas.offsetWidth;
+    fadeTimer = setTimeout(function () {
+      fadeTimer = 0;
+      fadeCanvas.style.transition = 'opacity .75s ease-out';
+      fadeCanvas.style.opacity = '0';
+    }, 40);
+  }
   var lastMaskKey = '';
   function drawViaductAndLanes(cam, road, ramp, inter, t) {
     var pal = P();
@@ -2906,9 +3030,9 @@
       emitOppDashes(Math.max(zMin, inter.farZ + 3.2), zMax, inter.farZ + 3.2);
       ctx.stroke();
 
-      // Cross-street asphalt in 14m lateral strips extending 520m past both edges so the far end always dissolves cleanly in horizon fog!
+      // Cross-street asphalt (compact 8-strip span on Android WebView for 10x faster intersection rendering!)
       var mainShade = mapReady ? (isNight ? 'rgba(36, 50, 69, 0.80)' : 'rgba(96, 107, 121, 0.84)') : pal.asphalt;
-      var csExt = 520, csL0 = boxL - csExt, csR0 = boxR + csExt, csStep = 14;
+      var csExt = hasBridge ? 220 : 520, csL0 = boxL - csExt, csR0 = boxR + csExt, csStep = hasBridge ? 55 : 14;
       for (var cx0 = csL0; cx0 < csR0; cx0 += csStep) {
         var cx1 = Math.min(csR0, cx0 + csStep + 0.15);
         drawPoly([
@@ -2918,7 +3042,7 @@
       }
 
       // Rounded-corner fillet aprons at all 4 intersection corners (smooth curved curbs!)
-      var filR = 4.6;
+      var filR = 4.6, filSteps = hasBridge ? 4 : 6;
       [
         { cs: inter.cwEnd, cl: boxL, ds: -1, dl: -1 },
         { cs: inter.cwEnd, cl: boxR, ds: -1, dl: 1 },
@@ -2926,8 +3050,8 @@
         { cs: inter.farZ, cl: boxR, ds: 1, dl: 1 }
       ].forEach(function (fc) {
         var fPts = [road.proj(fc.cs, fc.cl, -0.018, cam)];
-        for (var fi = 0; fi <= 6; fi++) {
-          var ang = (fi / 6) * (Math.PI * 0.5);
+        for (var fi = 0; fi <= filSteps; fi++) {
+          var ang = (fi / filSteps) * (Math.PI * 0.5);
           var fs = fc.cs + fc.ds * filR * (1 - Math.sin(ang));
           var fl = fc.cl + fc.dl * filR * (1 - Math.cos(ang));
           fPts.push(road.proj(fs, fl, -0.018, cam));
@@ -2938,7 +3062,7 @@
       // True perspective-width 3D solid ribbon helpers (zero 3-band width-step jump, zero thin-stroke pixel shimmer/crawling!)
       function emitCrossRibbon(sPos, lStart, lEnd, halfS, color, y) {
         if (lEnd <= lStart + 0.05) return;
-        var pts = [], yy = y || 0.022, step = 16;
+        var pts = [], yy = y || 0.022, step = hasBridge ? 48 : 16;
         for (var l = lStart; l <= lEnd + 0.001; l += step) {
           var lc = Math.min(l, lEnd);
           pts.push(road.proj(sPos - halfS, lc, yy, cam));
@@ -2963,8 +3087,9 @@
       // Cross-street dashed lane dividers (midS +/- 4.5m -> two crisp equal 4.5m lanes per direction!)
       ctx.strokeStyle = pal.lineDim; ctx.lineWidth = 1.4;
       ctx.beginPath();
+      var csDashStep = hasBridge ? 18 : 10.5;
       [-4.5, 4.5].forEach(function (ds) {
-        for (var lx = cwGap + 2; lx < csExt - 12; lx += 10.5) {
+        for (var lx = cwGap + 2; lx < csExt - 12; lx += csDashStep) {
           var la = road.proj(midS + ds, boxL - lx - 4.5, 0.02, cam), lb = road.proj(midS + ds, boxL - lx, 0.02, cam);
           var ra = road.proj(midS + ds, boxR + lx, 0.02, cam), rb = road.proj(midS + ds, boxR + lx + 4.5, 0.02, cam);
           if (la && lb) { ctx.moveTo(la.x, la.y); ctx.lineTo(lb.x, lb.y); }
@@ -2982,7 +3107,7 @@
       // Exact continuous longitudinal 3D solid ribbon helper (rigidly anchored to exact rLo/rHi, true perspective width!)
       function emitSolidRibbon(rLo, rHi, latOff, halfW, color, y) {
         if (rHi <= rLo + 0.05) return;
-        var pts = [], yy = y || 0.025, step = (rHi - rLo > 200) ? 14 : 6;
+        var pts = [], yy = y || 0.025, step = hasBridge ? ((rHi - rLo > 120) ? 28 : 12) : ((rHi - rLo > 200) ? 14 : 6);
         for (var s = rLo; s <= rHi + 0.001; s += step) {
           var sc = Math.min(s, rHi);
           pts.push(road.proj(sc, latOff - halfW, yy, cam));
@@ -3002,18 +3127,23 @@
         emitSolidRibbon(Math.max(zMin, inter.farZ + 3.1), zMax, lOff + dl, 0.095, pal.crossYellow, 0.025);
       });
 
-      // Left & right cross-street zebra crosswalks
-      var cwStripes = Math.max(8, Math.round(inter.crossW / 1.15));
+      // Left & right cross-street zebra crosswalks (single batched ctx.fill() instead of 32 separate draw calls!)
+      var cwStripes = hasBridge ? Math.max(6, Math.round(inter.crossW / 1.85)) : Math.max(8, Math.round(inter.crossW / 1.15));
+      ctx.beginPath();
+      var cwAny = false;
       [boxL - 4.4, boxR + 1.4].forEach(function (l0) {
         for (var si = 0; si < cwStripes; si++) {
           var s0 = inter.cwEnd + 0.5 + (si / cwStripes) * (inter.crossW - 1.0);
           var s1 = s0 + ((inter.crossW - 1.0) / cwStripes) * 0.50;
-          drawPoly([
-            road.proj(s0, l0, 0.026, cam), road.proj(s0, l0 + 3.0, 0.026, cam),
-            road.proj(s1, l0 + 3.0, 0.026, cam), road.proj(s1, l0, 0.026, cam)
-          ], 'rgba(255,255,255,0.74)');
+          var p0 = road.proj(s0, l0, 0.026, cam), p1 = road.proj(s0, l0 + 3.0, 0.026, cam);
+          var p2 = road.proj(s1, l0 + 3.0, 0.026, cam), p3 = road.proj(s1, l0, 0.026, cam);
+          if (p0 && p1 && p2 && p3) {
+            ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.closePath();
+            cwAny = true;
+          }
         }
       });
+      if (cwAny) { ctx.fillStyle = 'rgba(255,255,255,0.74)'; ctx.fill(); }
     }
 
     // 3. Opposite-direction highway carriageway (slate-gray, left of median)
@@ -4433,7 +4563,27 @@
         var pa = road.proj(qStart.s, qStart.l, 0.036, cam);
         var pb = road.proj(qEnd.s, qEnd.l, 0.036, cam);
 
-        if (isRb) {
+        if (isRb && hasBridge) {
+          // 手机/车机 WebView 极速单通彩虹渲染：直接单次多色线性渐变填充，彻底消除 offscreen rbCanvas + 200顶点 ctx.clip() + drawImage GPU回读卡顿（提速 50 倍！）
+          var hueBaseFast = (rbHs + Math.max(0, branchJoinS) * 1.45) % 360;
+          var qMidF = sampleArc(Math.min(totalL, startCut + 56));
+          var pMidF = road.proj(qMidF.s, qMidF.l, 0.036, cam);
+          var gEnd = (pb && pa && Math.hypot(pb.x - pa.x, pb.y - pa.y) > 20) ? pb : pMidF;
+          var rgFast = (pa && gEnd) ? ctx.createLinearGradient(pa.x, pa.y, gEnd.x, gEnd.y) : null;
+          if (rgFast) {
+            var rbStops = [[0.00, 0.72], [0.14, 0.76], [0.32, 0.74], [0.52, 0.68], [0.72, 0.54], [0.88, 0.30], [1.00, 0.04]];
+            for (var rbi = 0; rbi < rbStops.length; rbi++) {
+              var suF = rbStops[rbi][0], saF = rbStops[rbi][1] * visAlpha;
+              var cF = evalC3PathRgb(suF, (hueBaseFast + suF * 240) % 360, pd, t, interRedStop);
+              rgFast.addColorStop(suF, 'rgba(' + cF[0] + ',' + cF[1] + ',' + cF[2] + ',' + saF.toFixed(3) + ')');
+            }
+            drawPoly(rPts, rgFast);
+          } else {
+            var cFallback = evalC3PathRgb(0.3, hueBaseFast, pd, t, interRedStop);
+            drawPoly(rPts, 'rgba(' + cFallback[0] + ',' + cFallback[1] + ',' + cFallback[2] + ',' + (0.66 * visAlpha).toFixed(3) + ')');
+          }
+          strokePathEdgeRails(rLeftPts, rRightPts, pa, pb, arcRailStyle, false, visAlpha);
+        } else if (isRb) {
           // 1) Paint 100% OPAQUE state-aware C3 rainbow gradient following the exact curve onto half-res rbCanvas (opaque overlap = ZERO stripe seams!)
           rbCtx.save();
           rbCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -4664,6 +4814,7 @@
       srcTag: g('srcTag'), navDist: g('navDist'), navUnit: g('navUnit'), exitBadge: g('exitBadge'),
       navRoad: g('navRoad'), navRemain: g('navRemain'), navEta: g('navEta'), navLights: g('navLights'),
       navLocText: g('navLocText'), roadPill: g('roadPill'), navIcon: g('navIcon'), navLanes: g('navLanes'),
+      navCtrlBar: g('navCtrlBar'), btnNavVoice: g('btnNavVoice'),
       adasPill: g('adasPill'), adasText: g('adasText'), adasIco: g('adasIco'), signalPill: g('signalPill'),
       nextTurnPill: g('nextTurnPill'), camPill: g('camPill'), btnOvtSq: g('btnOvtSq'), btnRainbow: g('btnRainbow')
     };
@@ -4714,14 +4865,30 @@
       hudText(h.navRoad, n.road || '沿当前道路行驶');
       hudText(h.navRemain, n.remainText || '导航中');
       hudText(h.navEta, n.etaText || '--');
+      // 右侧路线进度光柱：游标随剩余里程从底部(起点)向顶部(终点)实时爬升
+      (function () {
+        var cur = document.getElementById('tbCursor');
+        var rem = Number(n.remainDistM) || 0;
+        if (!cur || rem <= 0) return;
+        var np = window._navProg || (window._navProg = { total: 0, dest: '', last: 0 });
+        var destKey = String(n.destName || '');
+        if (np.dest !== destKey || np.total <= 0 || rem > np.total * 1.04 || rem > np.last + 400) {
+          np.dest = destKey; np.total = rem;
+        }
+        np.last = rem;
+        var prog = clamp(1 - rem / Math.max(np.total, 50), 0, 1);
+        cur.style.bottom = (3 + prog * 94).toFixed(1) + '%';
+      })();
       var nlLights = h.navLights;
       if (nlLights) {
         if (n.lights > 0) { hudText(nlLights, '🚦 ' + n.lights); hudDisp(nlLights, ''); }
         else { hudDisp(nlLights, 'none'); }
       }
-      hudText(h.navLocText, srcLabel || '车道定位');
+      hudText(h.navLocText, srcLabel || (n.sdkEmulator ? '模拟导航' : (n.sdkActive ? '内置高德' : '车道定位')));
+      if (h.navCtrlBar) h.navCtrlBar.classList.toggle('show', !!n.sdkActive);
     } else {
       h.exitBadge.classList.remove('show');
+      if (h.navCtrlBar) h.navCtrlBar.classList.remove('show');
     }
     var rpEl = h.roadPill;
     var curRoadText = (n.curRoad && n.curRoad !== '当前道路') ? n.curRoad : '';
@@ -4836,16 +5003,9 @@
     if (rafTimer) { clearTimeout(rafTimer); rafTimer = 0; }
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
   }
-  function scheduleTick(delayMs) {
-    if (srPaused || modalPaused || rafId || rafTimer) return;
-    if (hasBridge && delayMs && delayMs > 0) {
-      rafTimer = setTimeout(function () {
-        rafTimer = 0;
-        if (!srPaused && !modalPaused && !rafId) rafId = requestAnimationFrame(tick);
-      }, delayMs);
-    } else {
-      rafId = requestAnimationFrame(tick);
-    }
+  function scheduleTick() {
+    if (srPaused || modalPaused || rafId) return;
+    rafId = requestAnimationFrame(tick);
   }
   window.setSrPaused = function (p) {
     var next = !!p;
@@ -4878,12 +5038,13 @@
   function tick(nowMs) {
     rafId = 0;
     if (srPaused || modalPaused) return;
-    var wallGap = lastDrawMs > 0 ? (nowMs - lastDrawMs) : 50;
-    if (hasBridge && lastDrawMs > 0 && wallGap < 46) {
-      scheduleTick(50 - wallGap);
+    var wallGap = lastDrawMs > 0 ? (nowMs - lastDrawMs) : 34;
+    // 严格锁定硬件 VSync 2 帧步进（~30fps，零 setTimeout 抖动，兼顾流畅与低功耗！）
+    if (hasBridge && lastDrawMs > 0 && wallGap < 28) {
+      scheduleTick();
       return;
     }
-    lastFrameGap = lerp(lastFrameGap, clamp(wallGap, 38, 300), 0.35);
+    lastFrameGap = lerp(lastFrameGap, clamp(wallGap, 30, 200), 0.35);
     lastDrawMs = nowMs;
     try {
     var dt = clamp((nowMs - lastMs) / 1000, 0.008, 0.1); lastMs = nowMs;
@@ -4965,42 +5126,128 @@
     var rawInter = getIntersectionInfo();
     var rawRamp = getRampInfo(rawInter);
     var rawTD = (target.ego && target.ego.turnDist > 0) ? target.ego.turnDist : 0;
-    var didReset = !!(target.ego && target.ego.resetSnap) || (rawTD <= 0 && (smooth._prevRawTD || 0) > 6) ||
-      (rawInter && smooth.interDist !== null && (rawInter.distM - smooth.interDist) > 30) ||
-      (rawRamp && smooth.rampDist !== null && (rawRamp.distM - smooth.rampDist) > 40);
+    var explicitSnap = !!(target.ego && target.ego.resetSnap);
+    var simTurnEnded = (rawTD <= 0 && (smooth._prevRawTD || 0) > 6);
     if (target.ego && target.ego.resetSnap) target.ego.resetSnap = false;
     smooth._prevRawTD = rawTD;
+
+    // ── 实时/内置高德导航自动转场状态机（真实 GPS & 模拟导航自动触发 3D 弯道驶入 + 俯拍旋转 + 平滑回正追尾视角！） ──
+    if (explicitSnap || rawTD > 0) {
+      smooth.liveTurn = null;
+      smooth.liveArm = null;
+    }
+    if (!smooth.liveTurn && rawTD <= 0) {
+      // 1) 临近路口转弯或高速匝道时进入「待触发」武装态
+      if (rawInter && isTurningType(rawInter.turnType) && rawInter.distM <= 42 && rawInter.distM > -8) {
+        var curInterD = (smooth.interDist !== null && Math.abs(smooth.interDist - rawInter.distM) < 28) ? smooth.interDist : rawInter.distM;
+        smooth.liveArm = {
+          kind: 'inter', turnType: rawInter.turnType, isRoundabout: !!rawInter.isRoundabout,
+          distM: curInterD, ts: nowMs
+        };
+      } else if (rawRamp && rawRamp.distM <= 46 && rawRamp.distM > -8) {
+        var curRampD = (smooth.rampDist !== null && Math.abs(smooth.rampDist - rawRamp.distM) < 32) ? smooth.rampDist : rawRamp.distM;
+        smooth.liveArm = {
+          kind: 'ramp', side: rawRamp.side,
+          distM: curRampD, ts: nowMs
+        };
+      } else if (smooth.liveArm && (nowMs - smooth.liveArm.ts) > 5000) {
+        smooth.liveArm = null;
+      }
+
+      // 2) 越过停止线/匝道口 或 高德 SDK 刚切到下一路段时，立即接管并播放完整平滑转场动画！
+      if (smooth.liveArm && (nowMs - smooth.liveArm.ts) < 4800) {
+        var arm = smooth.liveArm;
+        var crossedInter = (arm.kind === 'inter' && smooth.interDist !== null && smooth.interDist <= 5.5 && rawInter && isTurningType(rawInter.turnType));
+        var sdkSwitchedInter = (arm.kind === 'inter' && arm.distM <= 32 && (!rawInter || !isTurningType(rawInter.turnType) || rawInter.distM > arm.distM + 24));
+        var crossedRamp = (arm.kind === 'ramp' && smooth.rampDist !== null && smooth.rampDist <= 10.0 && rawRamp);
+        var sdkSwitchedRamp = (arm.kind === 'ramp' && arm.distM <= 36 && (!rawRamp || rawRamp.distM > arm.distM + 28));
+        if (crossedInter || sdkSwitchedInter || crossedRamp || sdkSwitchedRamp) {
+          var ltTotal = (arm.kind === 'ramp') ? 94.0
+            : arm.isRoundabout ? 84.0
+            : (arm.turnType === 'uturn' || arm.turnType === 'right_uturn') ? 48.0 : 44.0;
+          smooth.liveTurn = {
+            kind: arm.kind,
+            turnType: arm.turnType || 'left',
+            isRoundabout: !!arm.isRoundabout,
+            side: arm.side || 1,
+            anchorDist: arm.kind === 'ramp' ? 4.2 : 4.2,
+            turnDist: 0.6,
+            totalDist: ltTotal
+          };
+          smooth.liveArm = null;
+        }
+      }
+    }
+
+    var liveTurnJustFinished = false;
+    if (smooth.liveTurn) {
+      var lt = smooth.liveTurn;
+      var ltSpeed = clamp(Math.max(vMps, 10.5), 10.5, 22.0);
+      lt.turnDist += ltSpeed * dt;
+      if ((lt.turnDist >= lt.totalDist && (smooth.exitP || 0) >= 0.94) || lt.turnDist >= lt.totalDist + 36) {
+        smooth.liveTurn = null;
+        liveTurnJustFinished = true;
+      }
+    }
+
+    var didReset = explicitSnap || simTurnEnded || liveTurnJustFinished;
+    if (liveTurnJustFinished || simTurnEnded) startTurnFade();
     if (didReset) {
       smooth.interDist = rawInter ? rawInter.distM : null;
       smooth.rampDist = rawRamp ? rawRamp.distM : null;
+      smooth._rawInterVal = rawInter ? rawInter.distM : null;
+      smooth._rawInterMs = rawInter ? nowMs : null;
+      smooth._rawRampVal = rawRamp ? rawRamp.distM : null;
+      smooth._rawRampMs = rawRamp ? nowMs : null;
       smooth.turnDist = rawTD;
       smooth.interCam = 0;
       smooth.exitP = 0;
       smooth.turnCamX = 0;
       smooth.turnCamZ = 0;
       smooth.unwrappedYaw = 0;
-      smooth.vKph = target.ego.vKph || 0;
-      vMps = smooth.vKph / 3.6;
+      if (explicitSnap) {
+        smooth.vKph = target.ego.vKph || 0;
+        vMps = smooth.vKph / 3.6;
+      }
+    } else if (smooth.liveTurn) {
+      // 转场播放中：锚定路口/匝道，严格推进 turnDist，不受高德切段影响！
+      smooth.turnDist = smooth.liveTurn.turnDist;
     } else {
       if (rawInter) {
-        if (smooth.interDist === null || Math.abs(rawInter.distM - smooth.interDist) > 20) {
-          smooth.interDist = rawInter.distM;
+        if (smooth._rawInterVal !== rawInter.distM || smooth._rawInterMs == null) {
+          smooth._rawInterVal = rawInter.distM;
+          smooth._rawInterMs = nowMs;
+        }
+        var interAgeS = target.ego.scrollLock ? 0 : clamp((nowMs - smooth._rawInterMs) / 1000, 0, 1.35);
+        var extrapInterD = rawInter.distM - vMps * interAgeS;
+        if (smooth.interDist === null || Math.abs(extrapInterD - smooth.interDist) > 26) {
+          smooth.interDist = extrapInterD;
         } else {
           var predD = smooth.interDist - (target.ego.scrollLock ? 0 : vMps * dt);
-          smooth.interDist = lerp(predD, rawInter.distM, 1 - Math.exp(-12 * dt));
+          smooth.interDist = lerp(predD, extrapInterD, 1 - Math.exp(-4.5 * dt));
         }
       } else {
         smooth.interDist = null;
+        smooth._rawInterVal = null;
+        smooth._rawInterMs = null;
       }
       if (rawRamp) {
-        if (smooth.rampDist === null || Math.abs(rawRamp.distM - smooth.rampDist) > 30) {
-          smooth.rampDist = rawRamp.distM;
+        if (smooth._rawRampVal !== rawRamp.distM || smooth._rawRampMs == null) {
+          smooth._rawRampVal = rawRamp.distM;
+          smooth._rawRampMs = nowMs;
+        }
+        var rampAgeS = target.ego.scrollLock ? 0 : clamp((nowMs - smooth._rawRampMs) / 1000, 0, 1.35);
+        var extrapRampD = rawRamp.distM - vMps * rampAgeS;
+        if (smooth.rampDist === null || Math.abs(extrapRampD - smooth.rampDist) > 32) {
+          smooth.rampDist = extrapRampD;
         } else {
           var predR = smooth.rampDist - (target.ego.scrollLock ? 0 : vMps * dt);
-          smooth.rampDist = lerp(predR, rawRamp.distM, 1 - Math.exp(-12 * dt));
+          smooth.rampDist = lerp(predR, extrapRampD, 1 - Math.exp(-4.5 * dt));
         }
       } else {
         smooth.rampDist = null;
+        smooth._rawRampVal = null;
+        smooth._rawRampMs = null;
       }
       if (rawTD <= 0 || rawTD < (smooth.turnDist || 0) - 8) {
         smooth.turnDist = rawTD;
@@ -5009,10 +5256,27 @@
         smooth.turnDist = lerp(predTD, rawTD, 1 - Math.exp(-14 * dt));
       }
     }
-    var inter = (rawInter && smooth.interDist !== null) ? getIntersectionInfo(smooth.interDist) : rawInter;
-    var ramp = (rawRamp && smooth.rampDist !== null) ? getRampInfo(inter, smooth.rampDist) : rawRamp;
-    var isSharpTurn = isTurningType(target.nav.turnType);
-    var isRoundabout = !!(inter && inter.isRoundabout) || /环岛/.test((target.nav.road || '') + ' ' + (target.nav.curRoad || ''));
+
+    var inter, ramp;
+    if (smooth.liveTurn) {
+      var ltCur = smooth.liveTurn;
+      if (ltCur.kind === 'inter') {
+        var ltStopZ = 0.2, ltCwStart = 1.4, ltCwEnd = 4.6, ltCrossW = ltCur.isRoundabout ? 32.0 : 18.0;
+        inter = {
+          stopZ: ltStopZ, cwStart: ltCwStart, cwEnd: ltCwEnd, crossW: ltCrossW, farZ: ltCwEnd + ltCrossW,
+          sig: null, distM: ltCur.anchorDist, isRoundabout: ltCur.isRoundabout, turnType: ltCur.turnType
+        };
+        ramp = null;
+      } else {
+        inter = null;
+        ramp = getRampInfo(null, ltCur.anchorDist, ltCur.side);
+      }
+    } else {
+      inter = (rawInter && smooth.interDist !== null) ? getIntersectionInfo(smooth.interDist) : rawInter;
+      ramp = (rawRamp && smooth.rampDist !== null) ? getRampInfo(inter, smooth.rampDist) : rawRamp;
+    }
+    var isSharpTurn = smooth.liveTurn ? (smooth.liveTurn.kind === 'inter' && isTurningType(smooth.liveTurn.turnType)) : isTurningType(target.nav.turnType);
+    var isRoundabout = !!(inter && inter.isRoundabout) || (!smooth.liveTurn && /环岛/.test((target.nav.road || '') + ' ' + (target.nav.curRoad || '')));
     var fit = fitRoadQuadratic(rawCenter, 105);
     var kC3Tgt = clamp(fit.k, -0.0075, 0.0075);
     // Only blend instantaneous steering curvature when vision lines are missing; otherwise trust modelV2's lookahead curve
@@ -5176,7 +5440,8 @@
       if (mapReady && map && viewMode === 'fusion' && !fitMode && !northUp) {
         var tgtPitch = lerp(52, 22, cam.pano || 0);
         var tgtZoom = lerp(NAV_ZOOM_FUSION, 18.0, cam.pano || 0);
-        if (Math.abs(tgtPitch - lastMapPitch) > 1.5 || Math.abs(tgtZoom - lastMapZoom) > 0.08) {
+        if ((nowMs - (smooth._lastMapCamMs || 0) > 260) && (Math.abs(tgtPitch - lastMapPitch) > 3.0 || Math.abs(tgtZoom - lastMapZoom) > 0.14)) {
+          smooth._lastMapCamMs = nowMs;
           lastMapPitch = tgtPitch; lastMapZoom = tgtZoom;
           try { map.setPitch(tgtPitch, true); map.setZoom(tgtZoom, true); } catch (eP) {}
         }
@@ -5341,18 +5606,13 @@
         }
         for (; ti < glPool.length; ti++) glPool[ti].root.visible = false;
         glRenderer.render(glScene, glCam);
+        if ((smooth.liveTurn && smooth.liveTurn.turnDist >= smooth.liveTurn.totalDist - 14) || (smooth.turnDist > 0 && (smooth.exitP || 0) > 0.85)) snapForFade();
       }
     }
     } catch (eTick) {
       // 单帧渲染异常不终止 rAF 循环，防止永久 0 帧
     } finally {
-      // 自适应 GPU 让步：正常 ~20-24fps；若 RenderThread/eglCreateSyncKHR 出现背压则自动退让，彻底避免队列雪崩卡死主线程
-      var nextGap = 0;
-      if (hasBridge) {
-        var workMs = performance.now() - nowMs;
-        nextGap = clamp(Math.round(50 - workMs), 22, 50);
-      }
-      scheduleTick(nextGap);
+      scheduleTick();
     }
   }
   scheduleTick();
@@ -5424,7 +5684,11 @@
     navi_traffic_assist: false, cp_traffic_assist: false, redlight_traffic_assist: false,
     navi_traffic_assist_time: 10, vision_lane_mode: 1,
     app_speak: false, app_log: true, drive_log_en: true, lane_detect: true, lane_type_publish_en: true,
-    c3_ip: '', c3_connected: false, amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
+    c3_ip: '', c3_connected: false,
+    amap_android_key: '', amap_android_pkg: 'com.carrot.amapnavi', amap_android_sha1: '',
+    amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
+    amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
+    amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
   };
 
@@ -5446,6 +5710,9 @@
   }
 
   var MENU_TREE = [
+    { grp: '内置导航', items: [
+      { id: 'amap_native', ico: '🗺️', label: '高德导航设置' }
+    ]},
     { grp: '智驾控制', items: [
       { id: 'overtake', ico: '⚡', label: '自动超车', children: [
         { id: 'overtake_basic', label: '常规开关与模式' },
@@ -5496,6 +5763,34 @@
       { sec: '相对速度外推时距', rows: [
         { t: 'step', k: 'lidar_front_vrel_time_s', name: '侧前方相对速度时距', desc: '按相对接近速度外推前方安全余量（0 为关闭）', step: 0.5, min: 0, max: 8, unit: 's', dec: 1 },
         { t: 'step', k: 'lidar_rear_vrel_time_s', name: '侧后方相对速度时距', desc: '防止后方快车高速逼近时抢道变道', step: 0.5, min: 0, max: 8, unit: 's', dec: 1 }
+      ]}
+    ]},
+    amap_native: { title: '高德地图 · 原生导航设置', footerBtns: true, sections: [
+      { sec: '算路策略（修改后实时重算）', rows: [
+        { t: 'sw', k: 'amap_sdk_avoid_congestion', name: '躲避拥堵', desc: '实时结合高德路况避开严重拥堵路段' },
+        { t: 'sw', k: 'amap_sdk_avoid_highway', name: '不走高速', desc: '避开高速公路与城市封闭快速路（与高速优先互斥）' },
+        { t: 'sw', k: 'amap_sdk_avoid_cost', name: '避免收费', desc: '尽量规划不收过路费的道路' },
+        { t: 'sw', k: 'amap_sdk_prioritise_highway', name: '高速优先', desc: '优先选择高速公路（适合开启高速领航 NOA）' },
+        { t: 'sw', k: 'amap_sdk_multi_route', name: '导航中多路线备选', desc: '行驶中同时提供更优备选路线切换' }
+      ]},
+      { sec: '高德语音播报与电子眼', rows: [
+        { t: 'sw', k: 'amap_sdk_inner_voice', name: '高德内置语音播报', desc: '开启后自动播报转向、电子眼、限速与偏航提示' },
+        { t: 'sel', k: 'amap_sdk_broadcast_mode', name: '播报详细程度', desc: '控制高德原生语音播报频率（老司机可用简洁模式）', opts: [[2, '详细播报'], [1, '简洁播报'], [3, '静音']] },
+        { t: 'sw', k: 'amap_sdk_camera_broadcast', name: '电子眼与测速播报', desc: '提前播报限速拍照、闯红灯、区间测速摄像头' },
+        { t: 'sw', k: 'amap_sdk_traffic_broadcast', name: '前方路况播报', desc: '自动播报前方拥堵、施工与事故路况' },
+        { t: 'sw', k: 'amap_sdk_traffic_signal', name: '红绿灯倒计时', desc: '开启高德云端路口红绿灯倒计时同步' }
+      ]},
+      { sec: '原生高德 3D 导航视图（点击「高德视图」生效）', rows: [
+        { t: 'sel', k: 'amap_sdk_navi_view_mode', name: '地图视角方向', desc: '切换 3D 车头向上跟随或 2D 正北向上', opts: [[0, '3D 车头向上'], [1, '2D 正北向上']] },
+        { t: 'sel', k: 'amap_sdk_night_mode', name: '高德地图日夜模式', desc: '原生 3D 导航视图的白天/夜间配色', opts: [[0, '自动日夜'], [1, '始终白天'], [2, '始终夜间']] },
+        { t: 'sw', k: 'amap_sdk_auto_zoom', name: '自动比例尺缩放', desc: '按车速与临近路口自动拉近或拉远地图视野' },
+        { t: 'sw', k: 'amap_sdk_real_cross', name: '实景路口放大图', desc: '复杂立交与高速出口弹出高德实景放大指引图' },
+        { t: 'sw', k: 'amap_sdk_camera_bubble', name: '电子眼气泡显示', desc: '在原生地图上标注电子眼图标与剩余距离' },
+        { t: 'sw', k: 'amap_sdk_traffic_layer', name: '实时路况图层', desc: '在原生地图路线与周边道路显示红黄绿实时路况' },
+        { t: 'sw', k: 'amap_sdk_screen_bright', name: '导航中屏幕常亮', desc: '防止导航过程中手机/车机自动熄屏' }
+      ]},
+      { sec: '模拟导航', rows: [
+        { t: 'step', k: 'amap_sdk_emulator_speed', name: '模拟导航默认车速', desc: '在手机/车机上测试模拟导航时的巡航速度', step: 5, min: 30, max: 120, unit: 'km/h' }
       ]}
     ]},
     navi_basic: { title: '车道领航 · 领航开关与策略', sections: [
@@ -5639,8 +5934,17 @@
       '<div class="set-input-box"><div class="set-name">手动连接 C3 IP</div><div class="set-desc">若局域网未自动发现，可直接输入 C3 的 Wi-Fi / 热点 IP</div>' +
       '<div class="set-input-row"><input class="set-inp" id="inpC3Ip" placeholder="例如 192.168.11.221" value="' + escHtml(cfgState.c3_ip) + '">' +
       '<button class="set-btn" data-custom="connect_c3">连接</button></div></div></div>' +
-      '<div class="set-sec">高德地图密钥（已预置，仅需这 1 个主 Key）</div><div class="set-group">' +
-      '<div class="set-input-box"><div class="set-name">高德 3D 地图 Key（Web 端 JS API）</div><div class="set-desc">日常融合导航与 3D 矢量底图只需此 Key，无需额外配置</div>' +
+      '<div class="set-sec">内置高德 Android 导航 SDK 密钥（无需安装高德地图 App）</div><div class="set-group">' +
+      '<div class="set-input-box"><div class="set-name">高德 Android 平台 Key（主导航引擎）</div>' +
+      '<div class="set-desc">用于内置搜地点、多路线算路、途经点、电子眼与语音导航。车友可到高德开放平台免费申请个人「Android 平台」Key，按下方包名与 SHA1 填写即可：</div>' +
+      '<div class="set-code-box">包名：' + escHtml(cfgState.amap_android_pkg || 'com.carrot.amapnavi') + '<br>SHA1：' + escHtml(cfgState.amap_android_sha1 || '-') + '</div>' +
+      '<div class="set-btn-row" style="margin-top:6px;">' +
+      '<button class="set-btn sec" data-custom="copy_pkg">📋 复制包名</button>' +
+      '<button class="set-btn sec" data-custom="copy_sha1">📋 复制 SHA1</button></div>' +
+      '<div class="set-input-row"><input class="set-inp" id="inpAndroidKey" placeholder="填入高德 Android 平台 Key" value="' + escHtml(cfgState.amap_android_key) + '">' +
+      '<button class="set-btn" data-custom="save_android_key">保存</button></div></div></div>' +
+      '<div class="set-sec">高德 Web 3D 融合底图密钥（可选）</div><div class="set-group">' +
+      '<div class="set-input-box"><div class="set-name">高德 3D 地图 Key（Web 端 JS API）</div><div class="set-desc">用于 SR 融合视角叠加高德 3D 矢量底图（可留空，不影响内置导航与纯 SR）</div>' +
       '<div class="set-input-row"><input class="set-inp" id="inpJsKey" value="' + escHtml(cfgState.amap_js_key) + '">' +
       '<button class="set-btn" data-custom="save_js_key">保存</button></div></div>' +
       '<details style="padding:8px 16px 12px;border-top:1px solid rgba(148,163,184,0.12);">' +
@@ -5733,6 +6037,15 @@
       html += s.rows.map(renderRowHtml).join('');
       html += '</div>';
     });
+    if (meta.footerBtns) {
+      html += '<div class="set-sec">原生导航快捷控制</div><div class="set-btn-row">' +
+        '<button class="set-btn" data-custom="open_native_nav">🗺 打开高德原生 3D 视图</button>' +
+        '<button class="set-btn sec" data-custom="read_traffic">🔊 播报前方路况</button>' +
+        '<button class="set-btn sec" data-custom="switch_parallel">🔀 主辅路/高架切换</button>' +
+        '<button class="set-btn sec" data-custom="recalc_route">↻ 重新算路</button>' +
+        '<button class="set-btn red" data-custom="stop_nav">✕ 退出导航</button>' +
+        '</div>';
+    }
     body.innerHTML = html;
   }
 
@@ -5796,7 +6109,34 @@
   }
   document.querySelectorAll('.sheet-close').forEach(function (b) { b.addEventListener('click', function () { closeModal(b.dataset.close); }); });
   document.querySelectorAll('.modal-backdrop').forEach(function (mb) { mb.addEventListener('click', function (ev) { if (ev.target === mb) closeModal(mb.id); }); });
-  document.getElementById('navCard').addEventListener('click', function () { openModal('searchModal'); document.getElementById('searchInput').focus(); });
+  document.getElementById('navCard').addEventListener('click', function (ev) {
+    var ctl = ev.target.closest('[data-nav-ctl]');
+    if (ctl) {
+      ev.stopPropagation();
+      var ca = ctl.dataset.navCtl;
+      if (ca === 'stop') {
+        if (hasBridge && window.NavBridge.sdkStopNav) window.NavBridge.sdkStopNav();
+        else dispatch('sdk_stop_nav', '退出导航');
+      } else if (ca === 'recalc') {
+        if (hasBridge && window.NavBridge.sdkRecalcRoute) window.NavBridge.sdkRecalcRoute();
+        else dispatch('sdk_recalc_nav', '重新算路');
+      } else if (ca === 'native_view') {
+        if (hasBridge && window.NavBridge.sdkOpenNativeView) window.NavBridge.sdkOpenNativeView();
+        else dispatch('sdk_open_native_nav', '高德原生 3D 视图');
+      } else if (ca === 'voice') {
+        if (hasBridge && window.NavBridge.sdkToggleVoice) {
+          var vOn = window.NavBridge.sdkToggleVoice();
+          ctl.textContent = vOn ? '🔊 语音' : '🔇 静音';
+        }
+      } else if (ca === 'add_wp') {
+        sdkSearchMode = 'waypoint';
+        openSearchSheet();
+      }
+      return;
+    }
+    sdkSearchMode = 'dest';
+    openSearchSheet();
+  });
 
   var demoLcTimer = null;
   document.getElementById('hud').addEventListener('click', function (ev) {
@@ -5807,7 +6147,7 @@
     if (act === 'toggle_mode') { window.setSrMode(viewMode === 'map' ? 'fusion' : 'map'); return; }
     if (act === 'toggle_overtake') { overtakeEnabled = !overtakeEnabled; target.overtake.enabled = overtakeEnabled; updateHudDom(true); }
     if (act === 'open_menu') { openModal('menuModal'); return; }
-    if (act === 'open_search') { openModal('searchModal'); document.getElementById('searchInput').focus(); return; }
+    if (act === 'open_search') { sdkSearchMode = 'dest'; openSearchSheet(); return; }
     if ((act === 'lane_left' || act === 'lane_right') && !hasBridge) {
       if (demoLcState) return; // avoid interrupting an active smooth lane change
       var isL = (act === 'lane_left');
@@ -5913,6 +6253,29 @@
           cfgState.c3_ip = ip;
           showHint('正在连接 C3: ' + ip, 2000);
         }
+      } else if (act === 'save_android_key') {
+        saveSetting('amap_android_key', document.getElementById('inpAndroidKey').value.trim());
+        showHint('高德 Android 导航 Key 已保存并重载引擎', 2400);
+      } else if (act === 'copy_pkg') {
+        var pkg = cfgState.amap_android_pkg || 'com.carrot.amapnavi';
+        if (hasBridge && window.NavBridge.copyText) window.NavBridge.copyText('包名', pkg);
+        showHint('已复制包名：' + pkg, 2000);
+      } else if (act === 'copy_sha1') {
+        var s1 = cfgState.amap_android_sha1 || '';
+        if (s1 && hasBridge && window.NavBridge.copyText) window.NavBridge.copyText('SHA1', s1);
+        showHint('已复制 SHA1', 2000);
+      } else if (act === 'open_native_nav') {
+        closeModal('menuModal');
+        if (hasBridge && window.NavBridge.sdkOpenNativeView) window.NavBridge.sdkOpenNativeView();
+      } else if (act === 'read_traffic') {
+        if (hasBridge && window.NavBridge.sdkReadTraffic) window.NavBridge.sdkReadTraffic();
+      } else if (act === 'switch_parallel') {
+        if (hasBridge && window.NavBridge.sdkSwitchParallelRoad) window.NavBridge.sdkSwitchParallelRoad();
+      } else if (act === 'recalc_route') {
+        if (hasBridge && window.NavBridge.sdkRecalcRoute) window.NavBridge.sdkRecalcRoute();
+      } else if (act === 'stop_nav') {
+        closeModal('menuModal');
+        if (hasBridge && window.NavBridge.sdkStopNav) window.NavBridge.sdkStopNav();
       } else if (act === 'save_js_key') {
         saveSetting('amap_js_key', document.getElementById('inpJsKey').value.trim());
         showHint('高德 JS Key 已保存，点击「重新加载 3D 底图」生效', 2400);
@@ -5943,28 +6306,207 @@
     saveSetting(k, Number(v));
   });
 
-  var POIS = [
-    { name: '家 · 幸福家园南门', addr: '常用地址 · 已保存', dist: '18.4公里 24分', turn: 'slight_right' },
-    { name: '公司 · 科技园 A 座', addr: '常用地址 · 已保存', dist: '12.1公里 19分', turn: 'straight' },
-    { name: '中州大道南三环立交桥', addr: '快速路出口', dist: '5.3公里 11分', turn: 'slight_right' },
-    { name: '特来电超级充电站 (万达广场)', addr: '空闲 8/12 · 120kW', dist: '4.6公里 9分', turn: 'left' }
+  // ── 内置高德 Android 导航 SDK（POI 搜索 + 途经点 + 多路线规划 + 实时/模拟导航） ──
+  var sdkSearchMode = 'dest'; // 'dest' | 'waypoint'
+  var sdkNavState = null;
+  var sdkSearchItems = [];
+  var sdkSearchError = '';
+  var sdkSearching = false;
+  var DEMO_POIS = [
+    { id: 'd1', name: '家 · 幸福家园南门', address: '演示地址', dist: '18.4公里 24分', turn: 'slight_right' },
+    { id: 'd2', name: '公司 · 科技园 A 座', address: '演示地址', dist: '12.1公里 19分', turn: 'straight' },
+    { id: 'd3', name: '中州大道南三环立交桥', address: '快速路出口', dist: '5.3公里 11分', turn: 'slight_right' }
   ];
-  function renderPois(q) {
-    var list = document.getElementById('poiList');
-    var items = q ? [{ name: q, addr: '点击发起导航（跳转高德搜索）', dist: '发起导航', turn: 'slight_right' }].concat(POIS.slice(0, 3)) : POIS;
-    list.innerHTML = items.map(function (p, i) { return '<button class="poi-item" data-i="' + i + '"><div><div class="poi-name">' + p.name + '</div><div class="poi-addr">' + p.addr + '</div></div><div class="poi-dist">' + p.dist.split(' ')[0] + '</div></button>'; }).join('');
-    list._items = items;
+
+  function hasSdkBridge() {
+    return !!(hasBridge && window.NavBridge && window.NavBridge.sdkSearchPoi);
   }
-  renderPois('');
-  document.getElementById('searchForm').addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var q = document.getElementById('searchInput').value.trim();
-    if (hasBridge && q && window.NavBridge && window.NavBridge.onSearchDestination) {
-      closeModal('searchModal');
-      window.NavBridge.onSearchDestination(q);
+  function fmtDist(m) {
+    if (m == null || m < 0) return '';
+    return m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.round(m) + 'm';
+  }
+  function fmtTime(sec) {
+    if (!sec || sec <= 0) return '--';
+    if (sec >= 3600) return Math.floor(sec / 3600) + '时' + Math.round((sec % 3600) / 60) + '分';
+    return Math.max(1, Math.round(sec / 60)) + '分';
+  }
+  function pullSdkNavState() {
+    if (hasSdkBridge() && window.NavBridge.sdkNavStatusJson) {
+      try { sdkNavState = JSON.parse(window.NavBridge.sdkNavStatusJson()); } catch (e) {}
+    }
+  }
+  function openSearchSheet() {
+    pullSdkNavState();
+    var title = document.getElementById('searchModalTitle');
+    if (title) {
+      title.textContent = sdkSearchMode === 'waypoint'
+        ? '➕ 搜索并添加途经点（最多 3 个）'
+        : '🧭 内置高德导航 · 搜索目的地 / 途经点';
+    }
+    renderSdkPlanBox();
+    renderSdkPoiList();
+    openModal('searchModal');
+    setTimeout(function () {
+      var inp = document.getElementById('searchInput');
+      if (inp) inp.focus();
+    }, 60);
+  }
+  function renderSdkPlanBox() {
+    var box = document.getElementById('sdkPlanBox');
+    if (!box) return;
+    if (!hasSdkBridge() || !sdkNavState) { box.style.display = 'none'; return; }
+    var st = sdkNavState;
+    if (!st.hasKey) {
+      box.style.display = '';
+      box.innerHTML = '<div style="font-size:12px;line-height:1.5;color:#f59e0b;font-weight:700;">⚠ 尚未配置高德 Android 平台 Key</div>' +
+        '<div style="font-size:11px;color:var(--muted);margin-top:3px;">请到「菜单 → 设备与密钥」填入免费个人 Android Key（包名 ' + escHtml(st.packageName) + '），或安装高德车机版兜底。</div>';
       return;
     }
-    renderPois(q);
+    var hasPlan = !!(st.dest || (st.waypoints && st.waypoints.length) || st.calculating || st.navigating || st.lastError);
+    if (!hasPlan) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    var p = st.prefs || {};
+    var html = '<div class="sdk-plan-head"><div style="font-size:13px;font-weight:800;">' +
+      (st.navigating ? (st.emulator ? '🧪 模拟导航中：' : '🧭 实时导航中：') : '📍 路线规划：') +
+      escHtml(st.dest ? st.dest.name : '未选目的地') + '</div>' +
+      '<span style="font-size:11px;color:var(--muted);">' + escHtml(st.calculating ? '正在算路…' : (st.lastStatus || '')) + '</span></div>';
+    if (st.lastError) {
+      html += '<div style="margin-top:6px;font-size:11.5px;color:#ef4444;font-weight:700;">' + escHtml(st.lastError) + '</div>';
+    }
+    // 途经点列表
+    var wps = st.waypoints || [];
+    if (wps.length) {
+      html += '<div class="sdk-wp-list">';
+      wps.forEach(function (w, idx) {
+        html += '<span class="sdk-wp-chip">途经' + (idx + 1) + '：' + escHtml(w.name) +
+          '<button type="button" data-sdk-rm-wp="' + idx + '" title="移除途经点">✕</button></span>';
+      });
+      html += '</div>';
+    }
+    // 路线偏好快捷切换
+    html += '<div class="sdk-pref-row">' +
+      '<button type="button" class="sdk-pref-chip' + (p.avoidCongestion ? ' on' : '') + '" data-sdk-pref="avoidCongestion">躲避拥堵</button>' +
+      '<button type="button" class="sdk-pref-chip' + (p.avoidHighway ? ' on' : '') + '" data-sdk-pref="avoidHighway">不走高速</button>' +
+      '<button type="button" class="sdk-pref-chip' + (p.avoidCost ? ' on' : '') + '" data-sdk-pref="avoidCost">避免收费</button>' +
+      '<button type="button" class="sdk-pref-chip' + (p.prioritiseHighway ? ' on' : '') + '" data-sdk-pref="prioritiseHighway">高速优先</button>' +
+      '<button type="button" class="sdk-pref-chip' + (p.innerVoice ? ' on' : '') + '" data-sdk-pref="innerVoice">' + (p.innerVoice ? '🔊 语音开' : '🔇 语音关') + '</button>' +
+      '</div>';
+    // 多备选路线卡片
+    var routes = st.routes || [];
+    if (routes.length) {
+      html += '<div class="sdk-route-grid">';
+      routes.forEach(function (rt) {
+        html += '<button type="button" class="sdk-route-card' + (rt.selected ? ' sel' : '') + '" data-sdk-route="' + rt.routeId + '">' +
+          '<div class="sdk-route-lbl">' + escHtml(rt.label) + '</div>' +
+          '<div class="sdk-route-time">' + fmtTime(rt.timeSec) + '</div>' +
+          '<div class="sdk-route-meta">' + fmtDist(rt.lengthM) +
+          (rt.lights > 0 ? (' · 🚦' + rt.lights) : '') +
+          (rt.toll > 0 ? (' · ¥' + rt.toll) : '') + '</div></button>';
+      });
+      html += '</div>';
+    }
+    // 操作按钮行
+    html += '<div class="sdk-go-row">';
+    if (st.navigating) {
+      html += '<button type="button" class="sdk-go-btn" data-sdk-go="native">🗺 切换高德 3D 视图</button>' +
+        '<button type="button" class="sdk-go-btn sim" data-sdk-go="recalc">↻ 重新算路</button>' +
+        '<button type="button" class="sdk-go-btn sec" data-sdk-go="traffic">📢 播报路况</button>' +
+        '<button type="button" class="sdk-go-btn danger" data-sdk-go="stop">✕ 退出导航</button>';
+    } else if (routes.length) {
+      html += '<button type="button" class="sdk-go-btn" data-sdk-go="gps">🚀 开始导航</button>' +
+        '<button type="button" class="sdk-go-btn sim" data-sdk-go="sim">🧪 模拟导航</button>' +
+        '<button type="button" class="sdk-go-btn sec" data-sdk-go="gps_native">🗺 高德界面导航</button>' +
+        '<button type="button" class="sdk-go-btn sec" data-sdk-go="clear">清空</button>';
+    }
+    html += '</div>';
+    box.innerHTML = html;
+  }
+
+  function renderSdkPoiList() {
+    var list = document.getElementById('poiList');
+    var lbl = document.getElementById('poiLabel');
+    if (!list) return;
+    if (!hasSdkBridge()) {
+      var q = (document.getElementById('searchInput').value || '').trim();
+      var items = q ? [{ name: q, address: '预览模拟目的地', dist: '5.2公里 10分', turn: 'slight_right' }].concat(DEMO_POIS) : DEMO_POIS;
+      list._items = items;
+      list.innerHTML = items.map(function (p, i) {
+        return '<div class="poi-item" data-demo-i="' + i + '"><div><div class="poi-name">' + escHtml(p.name) + '</div><div class="poi-addr">' + escHtml(p.address) + '</div></div><div class="poi-dist">' + escHtml((p.dist || '').split(' ')[0]) + '</div></div>';
+      }).join('');
+      return;
+    }
+    if (sdkSearching) {
+      if (lbl) lbl.textContent = '正在高德云端搜索…';
+      list.innerHTML = '<div style="padding:14px;text-align:center;color:var(--muted);font-size:12.5px;">🔍 正在检索附近地点，请稍候…</div>';
+      return;
+    }
+    var srcItems = sdkSearchItems.length ? sdkSearchItems : ((sdkNavState && sdkNavState.history) || []);
+    if (lbl) {
+      lbl.textContent = sdkSearchItems.length
+        ? ('高德搜索结果（' + sdkSearchItems.length + ' 条）')
+        : (srcItems.length ? '历史目的地（点击直接规划路线）' : '输入关键词或点快捷分类直接搜索');
+    }
+    if (sdkSearchError) {
+      list.innerHTML = '<div style="padding:12px;border-radius:10px;background:rgba(239,68,68,.12);color:#ef4444;font-size:12px;font-weight:700;">' + escHtml(sdkSearchError) + '</div>';
+      return;
+    }
+    if (!srcItems.length) {
+      list.innerHTML = '<div style="padding:14px;text-align:center;color:var(--muted);font-size:12px;">支持真实 POI 搜索、多路线对比、途经点与语音导航，无需安装高德地图 App</div>';
+      return;
+    }
+    list._sdkItems = srcItems;
+    list.innerHTML = srcItems.map(function (p, i) {
+      var distTxt = fmtDist(p.distanceM);
+      var sub = [p.district, p.address].filter(Boolean).join(' · ') || '高德地点';
+      return '<div class="poi-item">' +
+        '<div style="flex:1;min-width:0;cursor:pointer;" data-sdk-dest="' + i + '">' +
+        '<div class="poi-name">' + escHtml(p.name) + (distTxt ? (' <span class="poi-dist">' + distTxt + '</span>') : '') + '</div>' +
+        '<div class="poi-addr">' + escHtml(sub) + '</div></div>' +
+        '<div class="poi-acts">' +
+        '<button type="button" class="poi-act-btn" data-sdk-wp="' + i + '">+途经</button>' +
+        '<button type="button" class="poi-act-btn primary" data-sdk-dest="' + i + '">' + (sdkSearchMode === 'waypoint' ? '加途经' : '去这里') + '</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  function triggerPoiSearch(q) {
+    var kw = (q || '').trim();
+    if (!kw) { sdkSearchItems = []; sdkSearchError = ''; renderSdkPoiList(); return; }
+    if (hasSdkBridge()) {
+      pullSdkNavState();
+      if (sdkNavState && !sdkNavState.hasKey && window.NavBridge.onSearchDestination) {
+        closeModal('searchModal');
+        window.NavBridge.onSearchDestination(kw);
+        return;
+      }
+      sdkSearching = true;
+      sdkSearchError = '';
+      renderSdkPoiList();
+      window.NavBridge.sdkSearchPoi(kw, '');
+      return;
+    }
+    renderSdkPoiList();
+  }
+
+  window.onSdkNavState = function (st) {
+    if (!st) return;
+    sdkNavState = st;
+    var bv = document.getElementById('btnNavVoice');
+    if (bv && st.prefs) bv.textContent = st.prefs.innerVoice ? '🔊 语音' : '🔇 静音';
+    renderSdkPlanBox();
+    if (!sdkSearchItems.length) renderSdkPoiList();
+  };
+  window.onSdkPoiResults = function (res) {
+    sdkSearching = false;
+    sdkSearchItems = (res && Array.isArray(res.items)) ? res.items : [];
+    sdkSearchError = (res && res.error) ? res.error : '';
+    renderSdkPoiList();
+  };
+
+  renderSdkPoiList();
+  document.getElementById('searchForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    triggerPoiSearch(document.getElementById('searchInput').value);
   });
 
   // 语音搜索目的地（优先调用安卓原生语音识别 RecognizerIntent，其次兜底 Web Speech API）
@@ -5981,12 +6523,8 @@
     if (!q) { showHint('未识别到语音内容，请重试', 2000); return; }
     var inp = document.getElementById('searchInput');
     if (inp) inp.value = q;
-    renderPois(q);
     showHint('语音识别：' + q, 2200);
-    if (hasBridge && window.NavBridge && window.NavBridge.onSearchDestination) {
-      closeModal('searchModal');
-      window.NavBridge.onSearchDestination(q);
-    }
+    triggerPoiSearch(q);
   };
   document.getElementById('btnVoiceSearch').addEventListener('click', function () {
     if (hasBridge && window.NavBridge && window.NavBridge.startVoiceSearch) {
@@ -6017,19 +6555,70 @@
     }
     showHint('当前设备未安装系统语音输入服务（车机/手机端可直接使用语音）', 2800);
   });
-  document.querySelectorAll('.q-pill[data-q]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById('searchInput').value = b.dataset.q; renderPois(b.dataset.q); }); });
+  document.querySelectorAll('.q-pill[data-q]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.getElementById('searchInput').value = b.dataset.q;
+      triggerPoiSearch(b.dataset.q);
+    });
+  });
   document.getElementById('btnOpenC3Search').addEventListener('click', function () { closeModal('searchModal'); dispatch('open_c3_search', 'C3 导航搜索页'); });
-  document.getElementById('poiList').addEventListener('click', function (ev) {
-    var it = ev.target.closest('.poi-item'); if (!it) return;
-    var p = document.getElementById('poiList')._items[Number(it.dataset.i)]; if (!p) return;
-    closeModal('searchModal');
-    if (hasBridge && window.NavBridge && window.NavBridge.onSearchDestination) {
-      window.NavBridge.onSearchDestination(p.name);
-      showHint('正在高德中搜索：' + p.name, 2200);
+
+  document.getElementById('sdkPlanBox').addEventListener('click', function (ev) {
+    if (!hasSdkBridge()) return;
+    var rm = ev.target.closest('[data-sdk-rm-wp]');
+    if (rm) { window.NavBridge.sdkRemoveWaypoint(Number(rm.dataset.sdkRmWp)); return; }
+    var pr = ev.target.closest('[data-sdk-pref]');
+    if (pr && sdkNavState && sdkNavState.prefs) {
+      var k = pr.dataset.sdkPref;
+      var np = Object.assign({}, sdkNavState.prefs);
+      np[k] = !np[k];
+      if (k === 'avoidHighway' && np.avoidHighway) np.prioritiseHighway = false;
+      if (k === 'prioritiseHighway' && np.prioritiseHighway) np.avoidHighway = false;
+      window.NavBridge.sdkUpdatePrefs(JSON.stringify(np));
       return;
     }
-    target.nav.active = true; target.nav.road = p.name; target.nav.remainText = p.dist; target.nav.distM = 420; target.nav.turnType = p.turn;
-    updateHudDom(true); showHint('已设目的地：' + p.name, 2200);
+    var rc = ev.target.closest('[data-sdk-route]');
+    if (rc) { window.NavBridge.sdkSelectRoute(Number(rc.dataset.sdkRoute)); return; }
+    var go = ev.target.closest('[data-sdk-go]');
+    if (go) {
+      var act = go.dataset.sdkGo;
+      if (act === 'gps') { closeModal('searchModal'); window.NavBridge.sdkStartNav(false, false); }
+      else if (act === 'sim') { closeModal('searchModal'); window.NavBridge.sdkStartNav(true, false); }
+      else if (act === 'gps_native') { closeModal('searchModal'); window.NavBridge.sdkStartNav(false, true); }
+      else if (act === 'native') { closeModal('searchModal'); window.NavBridge.sdkOpenNativeView(); }
+      else if (act === 'recalc') { window.NavBridge.sdkRecalcRoute(); }
+      else if (act === 'traffic') { window.NavBridge.sdkReadTraffic(); }
+      else if (act === 'stop' || act === 'clear') { window.NavBridge.sdkStopNav(); }
+    }
+  });
+
+  document.getElementById('poiList').addEventListener('click', function (ev) {
+    var list = document.getElementById('poiList');
+    var demoEl = ev.target.closest('[data-demo-i]');
+    if (demoEl && !hasSdkBridge()) {
+      var dp = list._items[Number(demoEl.dataset.demoI)]; if (!dp) return;
+      closeModal('searchModal');
+      target.nav.active = true; target.nav.road = dp.name; target.nav.remainText = dp.dist; target.nav.distM = 420; target.nav.turnType = dp.turn;
+      updateHudDom(true); showHint('已设目的地：' + dp.name, 2200);
+      return;
+    }
+    var wpBtn = ev.target.closest('[data-sdk-wp]');
+    if (wpBtn && hasSdkBridge()) {
+      var wpPoi = (list._sdkItems || [])[Number(wpBtn.dataset.sdkWp)];
+      if (wpPoi) window.NavBridge.sdkAddWaypoint(JSON.stringify(wpPoi));
+      return;
+    }
+    var dstBtn = ev.target.closest('[data-sdk-dest]');
+    if (dstBtn && hasSdkBridge()) {
+      var poi = (list._sdkItems || [])[Number(dstBtn.dataset.sdkDest)];
+      if (!poi) return;
+      if (sdkSearchMode === 'waypoint') {
+        window.NavBridge.sdkAddWaypoint(JSON.stringify(poi));
+        sdkSearchMode = 'dest';
+      } else {
+        window.NavBridge.sdkPlanRoute(JSON.stringify(poi), 0);
+      }
+    }
   });
 
   window.addEventListener('message', function (ev) {

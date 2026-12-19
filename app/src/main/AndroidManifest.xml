@@ -13,6 +13,9 @@
     <!-- 手机自身 GPS：替代 C3 内置 GPS，定位数据下发到 CP 的 phone / external_navi 源 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 日志写到手机存储根目录 AmapNavi/（文件管理器可见，用户可自行挑选发送）；
          未授予时自动回退 app 私有目录 -->
@@ -103,6 +106,13 @@
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|density"
             android:theme="@style/Theme.WebViewTranslucent" />
 
+        <activity
+            android:name=".sdk.AmapSdkNaviActivity"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -117,6 +127,9 @@
             android:name=".KeepAliveService"
             android:enabled="true"
             android:exported="false"/>
+
+        <!-- 高德定位 SDK 后台定位服务 -->
+        <service android:name="com.amap.api.location.APSService" />
 
         <receiver
             android:name=".RestartReceiver"

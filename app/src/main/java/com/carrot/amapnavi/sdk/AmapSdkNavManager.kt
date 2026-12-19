@@ -1,0 +1,1145 @@
+package com.carrot.amapnavi.sdk
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.amap.api.location.AMapLocation
+import com.amap.api.location.AMapLocationClient
+import com.amap.api.location.AMapLocationClientOption
+import com.amap.api.maps.MapsInitializer
+import com.amap.api.navi.AMapNavi
+import com.amap.api.navi.AMapNaviListener
+import com.amap.api.navi.NaviSetting
+import com.amap.api.navi.enums.NaviType
+import com.amap.api.navi.model.AMapCalcRouteResult
+import com.amap.api.navi.model.AMapLaneInfo
+import com.amap.api.navi.model.AMapModelCross
+import com.amap.api.navi.model.AMapNaviCameraInfo
+import com.amap.api.navi.model.AMapNaviCross
+import com.amap.api.navi.model.AMapNaviLocation
+import com.amap.api.navi.model.AMapNaviPath
+import com.amap.api.navi.model.AMapNaviRouteNotifyData
+import com.amap.api.navi.model.AMapNaviTrafficFacilityInfo
+import com.amap.api.navi.model.AMapServiceAreaInfo
+import com.amap.api.navi.model.AimLessModeCongestionInfo
+import com.amap.api.navi.model.AimLessModeStat
+import com.amap.api.navi.model.NaviInfo
+import com.amap.api.navi.model.NaviLatLng
+import com.amap.api.services.core.LatLonPoint
+import com.amap.api.services.core.ServiceSettings
+import com.amap.api.services.help.Inputtips
+import com.amap.api.services.help.InputtipsQuery
+import com.amap.api.services.poisearch.PoiResultV2
+import com.amap.api.services.poisearch.PoiSearchV2
+import com.carrot.amapnavi.MainActivity
+import com.carrot.amapnavi.NavLane
+import com.carrot.amapnavi.RouteCompareState
+import com.carrot.amapnavi.cpv2.CoordinateConverter
+import com.carrot.amapnavi.cpv2.NaviV2Bridge
+import com.carrot.amapnavi.cpv2.PhoneLocationClient
+import com.carrot.amapnavi.dispatchSdkGuideUpdate
+import com.carrot.amapnavi.navLane
+import com.carrot.amapnavi.navi_lane_cnt
+import com.carrot.amapnavi.updateCameraInfoState
+import com.carrot.amapnavi.updateMapState
+import com.carrot.amapnavi.updateNaviState
+import com.carrot.amapnavi.updateNavigationStatusState
+import com.carrot.amapnavi.updatePositionState
+import com.carrot.amapnavi.updateRouteInfoState
+import com.carrot.amapnavi.updateSdiPlusState
+import com.carrot.amapnavi.updateSpeedLimitInfo
+import com.carrot.amapnavi.vNavLaneText
+import org.json.JSONArray
+import org.json.JSONObject
+import java.lang.ref.WeakReference
+
+/**
+ * 内置高德 Android 导航引擎单例（方案 B 核心）：
+ *  - 彻底摆脱外部高德车机版 App，支持内置 POI 搜索 + 联想、途经点（最多 3 个）、多方案算路、
+ *    路线偏好（躲避拥堵/避免收费/不走高速/高速优先）、真实 GPS 导航 & 模拟导航（可调速）、
+ *    内置语音播报开关、播报路况、一键重新算路、一键退出导航；
+ *  - 所有 SDK 回调（TBT/路名/限速/车道线/电子眼/区间测速/实时定位/全段路线折线）
+ *    100% 原生喂给 MainActivity.updateNaviState + NavLane + RouteCompareState + NaviV2Bridge(7714)，
+ *    让 SR 3D 融合渲染、C3 领航、自动超车、临匝道实线放宽、限速偏移、隧道/收费站减速全部无缝生效！
+ */
+object AmapSdkNavManager {
+    private const val TAG = "AmapSdkNav"
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile private var appContext: Context? = null
+    @Volatile private var hostRef: WeakReference<MainActivity>? = null
+    @Volatile private var initializedKey: String = ""
+    @Volatile private var privacyReady: Boolean = false
+    @Volatile private var naviInstance: AMapNavi? = null
+    @Volatile private var naviInited: Boolean = false
+    @Volatile private var locationClient: AMapLocationClient? = null
+
+    // 当前定位（GCJ-02）与城市信息
+    @Volatile var currentLatGcj: Double? = null
+        private set
+    @Volatile var currentLonGcj: Double? = null
+        private set
+    @Volatile var currentCity: String = ""
+        private set
+    @Volatile var currentCityCode: String = ""
+        private set
+    @Volatile var currentBearing: Float = 0f
+        private set
+    @Volatile var currentSpeedKph: Float = 0f
+        private set
+
+    // 导航规划与运行状态
+    @Volatile var isCalculating: Boolean = false
+        private set
+    @Volatile var isNavigating: Boolean = false
+        private set
+    @Volatile var isEmulatorMode: Boolean = false
+        private set
+    @Volatile var activeDest: AmapSdkPoi? = null
+        private set
+    @Volatile var waypoints: List<AmapSdkPoi> = emptyList()
+        private set
+    @Volatile var routeOptions: List<AmapSdkRouteOption> = emptyList()
+        private set
+    @Volatile var selectedRouteId: Int = -1
+        private set
+    @Volatile var lastError: String = ""
+        private set
+    @Volatile var lastVoiceText: String = ""
+        private set
+    @Volatile var lastStatusMsg: String = ""
+        private set
+
+    // 供 SR 3D 融合底图 & 7714 C3 实时读取的路线折线（GCJ-02 & WGS-84）
+    @Volatile var activeRouteGcj: List<Pair<Double, Double>> = emptyList()
+        private set
+    @Volatile var activeRouteWgs: List<Pair<Double, Double>> = emptyList()
+        private set
+    @Volatile var activeTrackGcj: List<Pair<Double, Double>> = emptyList()
+        private set
+    @Volatile var activeRouteGeneration: Long = 0L
+        private set
+    @Volatile private var curCoordIndex: Int = 0
+    @Volatile private var activeRoadClass: Int = 8
+    @Volatile private var activeCameraType: Int = -1
+    @Volatile private var activeCameraDistM: Int = -1
+    @Volatile private var activeCameraSpeedKph: Int = 0
+    @Volatile private var lastPolyPushMs: Long = 0L
+    @Volatile private var pendingStartMode: Int = 0 // 0=仅算路预览, 1=算完直接GPS导航, 2=算完直接模拟导航
+
+    private val trackRing = ArrayList<Pair<Double, Double>>(256)
+
+    /** 通知前端 WebView 或原生导航页状态变化 */
+    @Volatile var onStateChanged: ((JSONObject) -> Unit)? = null
+    @Volatile var onSearchResults: ((JSONObject) -> Unit)? = null
+    @Volatile var onToast: ((String) -> Unit)? = null
+    @Volatile var onViewOptionsChanged: (() -> Unit)? = null
+
+    // ─────────────────────────── 初始化与隐私合规 ───────────────────────────
+
+    @Synchronized
+    fun attachHost(activity: MainActivity) {
+        appContext = activity.applicationContext
+        hostRef = WeakReference(activity)
+        ensureInitialized(activity.applicationContext, silent = true)
+    }
+
+    fun hasValidKey(context: Context): Boolean = AmapSdkConfig.readApiKey(context).isNotBlank()
+
+    /**
+     * 动态注入用户/本地配置的 Android Key，并严格在首次创建任何高德对象前声明隐私合规。
+     */
+    @Synchronized
+    fun ensureInitialized(context: Context, forceReload: Boolean = false, silent: Boolean = false): Boolean {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val key = AmapSdkConfig.readApiKey(ctx)
+        if (key.isBlank()) {
+            if (!silent) notifyToast("未配置高德 Android Key，请在「设置 → 设备与密钥」填入后使用内置导航")
+            return false
+        }
+
+        if (!privacyReady) {
+            runCatching {
+                MapsInitializer.updatePrivacyShow(ctx, true, true)
+                MapsInitializer.updatePrivacyAgree(ctx, true)
+                NaviSetting.updatePrivacyShow(ctx, true, true)
+                NaviSetting.updatePrivacyAgree(ctx, true)
+                AMapLocationClient.updatePrivacyShow(ctx, true, true)
+                AMapLocationClient.updatePrivacyAgree(ctx, true)
+                ServiceSettings.updatePrivacyShow(ctx, true, true)
+                ServiceSettings.updatePrivacyAgree(ctx, true)
+                privacyReady = true
+            }.onFailure {
+                Log.w(TAG, "updatePrivacy failed: ${it.message}")
+            }
+        }
+
+        if (forceReload || initializedKey != key) {
+            runCatching {
+                MapsInitializer.setApiKey(key)
+                AMapLocationClient.setApiKey(key)
+                AMapNavi.setApiKey(ctx, key)
+                ServiceSettings.getInstance().setApiKey(key)
+                initializedKey = key
+                Log.i(TAG, "Amap Android SDK key configured (len=${key.length})")
+            }.onFailure {
+                Log.e(TAG, "setApiKey failed: ${it.message}")
+                lastError = "设置高德 Key 失败: ${it.message}"
+                return false
+            }
+        }
+
+        startBackgroundLocationIfNeeded(ctx)
+
+        if (naviInstance == null) {
+            runCatching {
+                val navi = AMapNavi.getInstance(ctx)
+                navi.addAMapNaviListener(naviListener)
+                naviInstance = navi
+                applyEnginePrefs(navi, AmapSdkConfig.readRoutePrefs(ctx))
+                naviInited = true
+                Log.i(TAG, "AMapNavi initialized (ver=${runCatching { AMapNavi.getVersion() }.getOrDefault("?")})")
+            }.onFailure {
+                // x86_64 模拟器缺少 arm64/armeabi-v7a 的 libAMapSDK_NAVI .so 时会抛 UnsatisfiedLinkError
+                Log.e(TAG, "AMapNavi.getInstance failed: ${it.message}")
+                lastError = "导航内核加载失败（模拟器 x86 架构不支持原生导航库，请在真机/车机使用）"
+                if (!silent) notifyToast(lastError)
+                return false
+            }
+        }
+        return true
+    }
+
+    @Synchronized
+    private fun startBackgroundLocationIfNeeded(ctx: Context) {
+        if (locationClient != null) return
+        runCatching {
+            val client = AMapLocationClient(ctx)
+            val opt = AMapLocationClientOption().apply {
+                locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
+                interval = 3000L
+                isNeedAddress = true
+                isOnceLocation = false
+            }
+            client.setLocationOption(opt)
+            client.setLocationListener { loc -> onAmapLocation(loc) }
+            client.startLocation()
+            locationClient = client
+        }.onFailure {
+            Log.w(TAG, "AMapLocationClient start skipped: ${it.message}")
+        }
+    }
+
+    private fun onAmapLocation(loc: AMapLocation?) {
+        if (loc == null || loc.errorCode != 0) return
+        if (loc.latitude in 0.8..55.9 && loc.longitude in 72.0..137.9) {
+            currentLatGcj = loc.latitude
+            currentLonGcj = loc.longitude
+            if (!loc.city.isNullOrBlank()) currentCity = loc.city
+            if (!loc.cityCode.isNullOrBlank()) currentCityCode = loc.cityCode
+            if (!isNavigating) {
+                currentBearing = loc.bearing
+                currentSpeedKph = loc.speed * 3.6f
+            }
+        }
+    }
+
+    fun getNavi(): AMapNavi? {
+        val ctx = appContext ?: return naviInstance
+        if (naviInstance == null) ensureInitialized(ctx, silent = true)
+        return naviInstance
+    }
+
+    // ─────────────────────────── POI 搜索与联想 ───────────────────────────
+
+    /**
+     * 内置高德 POI 搜索（先尝试 PoiSearchV2，精准返回经纬度、地址、距离；无需装外部高德 App）。
+     */
+    fun searchPoi(context: Context, keyword: String, category: String = "") {
+        val q = keyword.trim()
+        if (q.isEmpty()) return
+        val ctx = context.applicationContext
+        if (!ensureInitialized(ctx, silent = false)) {
+            emitSearchResults(q, emptyList(), lastError.ifEmpty { "请先在设置中配置高德 Android Key" })
+            return
+        }
+        val city = currentCity.ifBlank { "" }
+        runCatching {
+            val query = PoiSearchV2.Query(q, category, city).apply {
+                pageSize = 15
+                pageNum = 1
+                isDistanceSort = true
+                resolveOriginGcj()?.let { (lat, lon) ->
+                    location = LatLonPoint(lat, lon)
+                }
+            }
+            val search = PoiSearchV2(ctx, query)
+            search.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
+                override fun onPoiSearched(result: PoiResultV2?, rCode: Int) {
+                    if (rCode == 1000 && result != null && !result.pois.isNullOrEmpty()) {
+                        val origin = resolveOriginGcj()
+                        val list = result.pois.mapNotNull { item ->
+                            val pt = item.latLonPoint ?: return@mapNotNull null
+                            val dist = origin?.let {
+                                AmapSdkMapper.distanceM(it.first, it.second, pt.latitude, pt.longitude).toInt()
+                            } ?: -1
+                            AmapSdkPoi(
+                                id = item.poiId.orEmpty(),
+                                name = item.title.orEmpty(),
+                                address = item.snippet.orEmpty().ifBlank { item.adName.orEmpty() },
+                                district = listOfNotNull(item.cityName, item.adName)
+                                    .filter { it.isNotBlank() }.distinct().joinToString(" "),
+                                latGcj = pt.latitude,
+                                lonGcj = pt.longitude,
+                                distanceM = dist,
+                            )
+                        }
+                        emitSearchResults(q, list, "")
+                    } else {
+                        // PoiSearchV2 无结果时自动回退 Inputtips 联想
+                        searchInputTipsFallback(ctx, q, city, rCode)
+                    }
+                }
+
+                override fun onPoiItemSearched(item: com.amap.api.services.core.PoiItemV2?, rCode: Int) = Unit
+                override fun onVisualSearched(result: com.amap.api.services.poisearch.VisualSearchResult?, rCode: Int) = Unit
+            })
+            search.searchPOIAsyn()
+        }.onFailure {
+            Log.e(TAG, "PoiSearchV2 error: ${it.message}")
+            emitSearchResults(q, emptyList(), "搜索异常: ${it.message}")
+        }
+    }
+
+    private fun searchInputTipsFallback(ctx: Context, q: String, city: String, prevCode: Int) {
+        runCatching {
+            val tipsQuery = InputtipsQuery(q, city)
+            val tips = Inputtips(ctx, tipsQuery)
+            tips.setInputtipsListener { tipList, rCode ->
+                if (rCode == 1000 && !tipList.isNullOrEmpty()) {
+                    val origin = resolveOriginGcj()
+                    val pois = tipList.mapNotNull { t ->
+                        val pt = t.point ?: return@mapNotNull null
+                        val dist = origin?.let {
+                            AmapSdkMapper.distanceM(it.first, it.second, pt.latitude, pt.longitude).toInt()
+                        } ?: -1
+                        AmapSdkPoi(
+                            id = t.poiID.orEmpty(),
+                            name = t.name.orEmpty(),
+                            address = t.address.orEmpty().ifBlank { t.district.orEmpty() },
+                            district = t.district.orEmpty(),
+                            latGcj = pt.latitude,
+                            lonGcj = pt.longitude,
+                            distanceM = dist,
+                        )
+                    }
+                    emitSearchResults(q, pois, if (pois.isEmpty()) "未找到带坐标的地点" else "")
+                } else {
+                    val hint = when (rCode) {
+                        1008, 1009 -> "高德 Key 鉴权失败（SHA1/包名不匹配，错误码 $rCode）"
+                        1003, 1004 -> "高德 Key 当日配额已用完（错误码 $rCode）"
+                        else -> "未搜索到相关地点（错误码 $prevCode/$rCode）"
+                    }
+                    emitSearchResults(q, emptyList(), hint)
+                }
+            }
+            tips.requestInputtipsAsyn()
+        }.onFailure {
+            emitSearchResults(q, emptyList(), "联想搜索失败: ${it.message}")
+        }
+    }
+
+    // ─────────────────────────── 途经点 / 路线规划 / 启停导航 ───────────────────────────
+
+    /** 规划到目标 POI 的多条备选路线（保留当前已添加的途经点）。 */
+    fun planRouteTo(context: Context, dest: AmapSdkPoi, autoStartMode: Int = 0): Boolean {
+        val ctx = context.applicationContext
+        if (!ensureInitialized(ctx, silent = false)) return false
+        val navi = naviInstance ?: return false
+
+        activeDest = dest
+        AmapSdkConfig.pushHistory(ctx, dest)
+        pendingStartMode = autoStartMode
+        return calculateCurrentRoute(ctx, navi)
+    }
+
+    /** 添加途经点（最多 3 个）；若正在导航或已选目的地则立刻重新算路。 */
+    fun addWaypoint(context: Context, poi: AmapSdkPoi): Boolean {
+        val ctx = context.applicationContext
+        val cur = waypoints.toMutableList()
+        if (cur.size >= AmapSdkConfig.MAX_WAYPOINTS) {
+            notifyToast("最多支持添加 ${AmapSdkConfig.MAX_WAYPOINTS} 个途经点")
+            return false
+        }
+        if (cur.any { it.name == poi.name && AmapSdkMapper.distanceM(it.latGcj, it.lonGcj, poi.latGcj, poi.lonGcj) < 50.0 }) {
+            notifyToast("该途经点已在列表中")
+            return false
+        }
+        cur.add(poi)
+        waypoints = cur
+        notifyToast("已添加途经点：${poi.name}")
+        if (activeDest != null) {
+            val navi = getNavi()
+            if (navi != null) {
+                pendingStartMode = if (isNavigating) (if (isEmulatorMode) 2 else 1) else 0
+                calculateCurrentRoute(ctx, navi)
+            }
+        } else {
+            emitState()
+        }
+        return true
+    }
+
+    /** 删除指定下标的途经点并自动重算路线。 */
+    fun removeWaypoint(context: Context, index: Int) {
+        val cur = waypoints.toMutableList()
+        if (index !in cur.indices) return
+        val removed = cur.removeAt(index)
+        waypoints = cur
+        notifyToast("已移除途经点：${removed.name}")
+        if (activeDest != null) {
+            val navi = getNavi()
+            if (navi != null) {
+                pendingStartMode = if (isNavigating) (if (isEmulatorMode) 2 else 1) else 0
+                calculateCurrentRoute(context.applicationContext, navi)
+                return
+            }
+        }
+        emitState()
+    }
+
+    private fun applyEnginePrefs(navi: AMapNavi, prefs: AmapSdkRoutePrefs) {
+        val voiceOn = prefs.innerVoiceEnabled && prefs.broadcastMode != 3
+        runCatching { navi.setUseInnerVoice(voiceOn, false) }
+        runCatching { navi.setBroadcastMode(prefs.broadcastMode.coerceIn(1, 3)) }
+        runCatching { navi.setMultipleRouteNaviMode(prefs.multiRouteNavi) }
+        runCatching { navi.setCameraInfoUpdateEnabled(prefs.cameraBroadcast) }
+        runCatching { navi.setTrafficInfoUpdateEnabled(prefs.trafficBroadcast) }
+        runCatching { navi.setTrafficStatusUpdateEnabled(true) }
+        runCatching { navi.setTrafficSignalEnable(prefs.trafficSignalEnabled) }
+        runCatching { navi.setEmulatorNaviSpeed(prefs.emulatorSpeedKph) }
+        runCatching {
+            val setting = navi.naviSetting
+            setting?.setScreenAlwaysBright(prefs.screenAlwaysBright)
+            setting?.setMonitorCameraEnabled(prefs.cameraBroadcast)
+            setting?.setTrafficInfoUpdateEnabled(prefs.trafficBroadcast)
+            setting?.setTrafficStatusUpdateEnabled(true)
+        }
+    }
+
+    /** 更新路线偏好与原生高德导航设置，策略变更且已有路线时立即重算。 */
+    fun updateRoutePrefs(context: Context, prefs: AmapSdkRoutePrefs, recalcIfActive: Boolean = true) {
+        val ctx = context.applicationContext
+        AmapSdkConfig.saveRoutePrefs(ctx, prefs)
+        val navi = naviInstance
+        if (navi != null) {
+            applyEnginePrefs(navi, prefs)
+        }
+        mainHandler.post { onViewOptionsChanged?.invoke() }
+        if (recalcIfActive && activeDest != null && navi != null) {
+            pendingStartMode = if (isNavigating) (if (isEmulatorMode) 2 else 1) else 0
+            calculateCurrentRoute(ctx, navi)
+        } else {
+            emitState()
+        }
+    }
+
+    /** 切换主辅路 / 高架上下 */
+    fun switchParallelRoad() {
+        val navi = naviInstance
+        if (navi == null || !isNavigating) {
+            notifyToast("当前未处于导航中")
+            return
+        }
+        runCatching {
+            navi.switchParallelRoad()
+            notifyToast("已请求切换主辅路 / 高架上下")
+        }.onFailure {
+            notifyToast("当前路段不支持主辅路切换")
+        }
+    }
+
+    /** 手动重新算路（保持当前目的地、途经点与导航模式）。 */
+    fun recalculateRoute(context: Context): Boolean {
+        val ctx = context.applicationContext
+        if (activeDest == null) {
+            notifyToast("当前没有目的地")
+            return false
+        }
+        val navi = getNavi() ?: return false
+        pendingStartMode = if (isNavigating) (if (isEmulatorMode) 2 else 1) else 0
+        notifyToast("正在重新规划路线…")
+        return calculateCurrentRoute(ctx, navi)
+    }
+
+    private fun calculateCurrentRoute(ctx: Context, navi: AMapNavi): Boolean {
+        val dest = activeDest ?: return false
+        val origin = resolveOriginGcj()
+        val prefs = AmapSdkConfig.readRoutePrefs(ctx)
+        val strategy = runCatching {
+            navi.strategyConvert(
+                prefs.avoidCongestion,
+                prefs.avoidHighway,
+                prefs.avoidCost,
+                prefs.prioritiseHighway,
+                true, // 多路线规划
+            )
+        }.getOrDefault(10)
+
+        val endList = listOf(NaviLatLng(dest.latGcj, dest.lonGcj))
+        val wayList = waypoints.map { NaviLatLng(it.latGcj, it.lonGcj) }
+
+        isCalculating = true
+        lastError = ""
+        lastStatusMsg = "正在规划前往「${dest.name}」的路线…"
+        emitState()
+
+        val ok = runCatching {
+            if (origin != null) {
+                val startList = listOf(NaviLatLng(origin.first, origin.second))
+                navi.calculateDriveRoute(startList, endList, wayList, strategy)
+            } else {
+                // 无实时 GPS 定位时，允许 SDK 自动使用上次定位算路
+                navi.calculateDriveRoute(endList, wayList, strategy)
+            }
+        }.getOrElse {
+            Log.e(TAG, "calculateDriveRoute threw: ${it.message}")
+            false
+        }
+        if (!ok) {
+            isCalculating = false
+            lastError = if (origin == null) "尚未获取到当前定位，请开启定位权限或在室外重试" else "路线规划启动失败，请检查网络或高德 Key"
+            notifyToast(lastError)
+            emitState()
+        }
+        return ok
+    }
+
+    /** 切换选中的备选路线方案。 */
+    fun selectRoute(routeId: Int): Boolean {
+        val navi = naviInstance ?: return false
+        val ok = runCatching { navi.selectRouteId(routeId) }.getOrDefault(false)
+        if (ok) {
+            selectedRouteId = routeId
+            routeOptions = routeOptions.map { it.copy(selected = it.routeId == routeId) }
+            syncSelectedPathGeometry(navi.naviPath)
+            emitState()
+        }
+        return ok
+    }
+
+    /** 开始导航（`emulator = false` 为真实 GPS 导航，`emulator = true` 为模拟导航）。 */
+    fun startNavigation(context: Context, emulator: Boolean = false): Boolean {
+        val ctx = context.applicationContext
+        val navi = getNavi() ?: return false
+        if (routeOptions.isEmpty() && activeDest != null) {
+            return planRouteTo(ctx, activeDest!!, autoStartMode = if (emulator) 2 else 1)
+        }
+        if (selectedRouteId >= 0) {
+            runCatching { navi.selectRouteId(selectedRouteId) }
+        }
+        val prefs = AmapSdkConfig.readRoutePrefs(ctx)
+        runCatching { navi.setUseInnerVoice(prefs.innerVoiceEnabled, false) }
+        runCatching { navi.setEmulatorNaviSpeed(prefs.emulatorSpeedKph) }
+        syncSelectedPathGeometry(navi.naviPath)
+
+        val mode = if (emulator) NaviType.EMULATOR else NaviType.GPS
+        val started = runCatching { navi.startNavi(mode) }.getOrDefault(false)
+        if (started) {
+            isNavigating = true
+            isEmulatorMode = emulator
+            activeRouteGeneration += 1L
+            trackRing.clear()
+            activeTrackGcj = emptyList()
+            lastStatusMsg = if (emulator) "模拟导航进行中" else "实时导航进行中"
+            notifyHostStart(navi.naviPath)
+            emitState()
+        } else {
+            lastError = "启动导航失败，请先规划路线"
+            notifyToast(lastError)
+            emitState()
+        }
+        return started
+    }
+
+    /** 退出导航并彻底撤流（同步清空 SR 导航态、车道引导、电子眼、C3 7714 导航流）。 */
+    fun stopNavigation(clearPlan: Boolean = true) {
+        val wasNav = isNavigating
+        runCatching { naviInstance?.stopNavi() }
+        isNavigating = false
+        isEmulatorMode = false
+        isCalculating = false
+        pendingStartMode = 0
+        activeCameraType = -1
+        activeCameraDistM = -1
+        activeCameraSpeedKph = 0
+        if (clearPlan) {
+            activeDest = null
+            waypoints = emptyList()
+            routeOptions = emptyList()
+            selectedRouteId = -1
+            activeRouteGcj = emptyList()
+            activeRouteWgs = emptyList()
+            trackRing.clear()
+            activeTrackGcj = emptyList()
+        }
+        lastStatusMsg = "已退出导航"
+        NaviV2Bridge.setSdkRoutePolyline(null)
+        hostRef?.get()?.let { act ->
+            mainHandler.post {
+                runCatching {
+                    act.updateNavigationStatusState(mapOf("NAVI_STATUS" to 0))
+                    act.updateMapState(mapOf("EXTRA_STATE" to 9))
+                    act.naviState.nGoPosDist = 0
+                    act.naviState.nGoPosTime = 0
+                    act.naviState.nTBTDist = -1
+                    act.naviState.szTBTMainText = ""
+                    act.naviState.szNearDirName = ""
+                    act.naviState.szGoalName = ""
+                    act.naviState.nSdiDist = -1
+                    act.nSdiTypeMain = -1
+                    navLane = NavLane(emptyArray(), 0)
+                    navi_lane_cnt = 0
+                    vNavLaneText = ""
+                    RouteCompareState.publishGuide(act.naviState, posValid = false, navigating = false)
+                    NaviV2Bridge.onLane(null)
+                }
+            }
+        }
+        if (wasNav) notifyToast("已退出导航")
+        emitState()
+    }
+
+    /** 切换高德内置导航语音播报开关。 */
+    fun toggleInnerVoice(context: Context): Boolean {
+        val prefs = AmapSdkConfig.readRoutePrefs(context)
+        val next = !prefs.innerVoiceEnabled
+        updateRoutePrefs(context, prefs.copy(innerVoiceEnabled = next), recalcIfActive = false)
+        notifyToast(if (next) "导航语音播报已开启" else "导航语音播报已静音")
+        return next
+    }
+
+    /** 主动播报前方路况（前方 1.5km）。 */
+    fun readTrafficAhead() {
+        val ok = runCatching { naviInstance?.readTrafficInfo(1500) ?: false }.getOrDefault(false)
+        if (!ok) notifyToast("当前未处于导航中")
+    }
+
+    /** 调节模拟导航车速（30~120 km/h）。 */
+    fun setEmulatorSpeed(context: Context, kph: Int) {
+        val clamped = kph.coerceIn(30, 120)
+        val prefs = AmapSdkConfig.readRoutePrefs(context)
+        updateRoutePrefs(context, prefs.copy(emulatorSpeedKph = clamped), recalcIfActive = false)
+        notifyToast("模拟车速：$clamped km/h")
+    }
+
+    /** 当前完整状态 JSON（供 SR WebView 弹窗/顶栏/设置页同步）。 */
+    fun buildStatusJson(context: Context): JSONObject {
+        val prefs = AmapSdkConfig.readRoutePrefs(context)
+        val key = AmapSdkConfig.readApiKey(context)
+        val origin = resolveOriginGcj()
+        return JSONObject().apply {
+            put("hasKey", key.isNotBlank())
+            put("sdkReady", naviInited)
+            put("packageName", AmapSdkConfig.PACKAGE_NAME)
+            put("sha1", AmapSdkConfig.SIGNING_SHA1)
+            put("calculating", isCalculating)
+            put("navigating", isNavigating)
+            put("emulator", isEmulatorMode)
+            put("city", currentCity)
+            put("hasLocation", origin != null)
+            put("dest", activeDest?.toJson() ?: JSONObject.NULL)
+            put("waypoints", JSONArray().apply { waypoints.forEach { put(it.toJson()) } })
+            put("routes", JSONArray().apply { routeOptions.forEach { put(it.toJson()) } })
+            put("selectedRouteId", selectedRouteId)
+            put("lastError", lastError)
+            put("lastStatus", lastStatusMsg)
+            put("lastVoice", lastVoiceText)
+            put("prefs", JSONObject().apply {
+                put("avoidCongestion", prefs.avoidCongestion)
+                put("avoidHighway", prefs.avoidHighway)
+                put("avoidCost", prefs.avoidCost)
+                put("prioritiseHighway", prefs.prioritiseHighway)
+                put("innerVoice", prefs.innerVoiceEnabled)
+                put("emulatorSpeed", prefs.emulatorSpeedKph)
+            })
+            put("history", JSONArray().apply {
+                AmapSdkConfig.readHistory(context).forEach { put(it.toJson()) }
+            })
+        }
+    }
+
+    fun destroy() {
+        stopNavigation(clearPlan = true)
+        runCatching { locationClient?.stopLocation() }
+        runCatching { locationClient?.onDestroy() }
+        locationClient = null
+        runCatching { naviInstance?.removeAMapNaviListener(naviListener) }
+        runCatching { AMapNavi.destroy() }
+        naviInstance = null
+        naviInited = false
+    }
+
+    // ─────────────────────────── 内部工具 & SDK 回调桥接 ───────────────────────────
+
+    private fun resolveOriginGcj(): Pair<Double, Double>? {
+        val lat = currentLatGcj
+        val lon = currentLonGcj
+        if (lat != null && lon != null && lat in 0.8..55.9 && lon in 72.0..137.9) {
+            return lat to lon
+        }
+        return PhoneLocationClient.latestGcj() ?: PhoneLocationClient.latestLooseGcj()
+    }
+
+    private fun syncSelectedPathGeometry(path: AMapNaviPath?) {
+        if (path == null) return
+        val coords = path.coordList ?: return
+        if (coords.size < 2) return
+        val gcj = ArrayList<Pair<Double, Double>>(coords.size)
+        val wgs = ArrayList<Pair<Double, Double>>(coords.size)
+        for (c in coords) {
+            val la = c.latitude
+            val lo = c.longitude
+            if (la in 0.8..55.9 && lo in 72.0..137.9) {
+                gcj.add(la to lo)
+                wgs.add(CoordinateConverter.gcj02ToWgs84(la, lo))
+            }
+        }
+        activeRouteGcj = gcj
+        activeRouteWgs = wgs
+        curCoordIndex = 0
+        pushAheadPolylineToC3(0)
+    }
+
+    private fun pushAheadPolylineToC3(startIdx: Int) {
+        val wgs = activeRouteWgs
+        if (wgs.size < 2) return
+        val ahead = AmapSdkMapper.sliceAndResampleAhead(wgs, startIdx, aheadMeters = 3200.0, maxPoints = 240)
+        NaviV2Bridge.setSdkRoutePolyline(ahead)
+        lastPolyPushMs = System.currentTimeMillis()
+    }
+
+    private fun notifyHostStart(path: AMapNaviPath?) {
+        val act = hostRef?.get() ?: return
+        mainHandler.post {
+            runCatching {
+                act.updateNavigationStatusState(mapOf("NAVI_STATUS" to 1))
+                act.updateMapState(mapOf("EXTRA_STATE" to 40))
+                if (path != null) {
+                    act.updateRouteInfoState(
+                        mapOf(
+                            "ROUTE_DISTANCE" to path.allLength,
+                            "ROUTE_TIME" to path.allTime,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun emitState() {
+        val ctx = appContext ?: return
+        val cb = onStateChanged ?: return
+        val json = runCatching { buildStatusJson(ctx) }.getOrNull() ?: return
+        mainHandler.post { cb(json) }
+    }
+
+    private fun emitSearchResults(query: String, items: List<AmapSdkPoi>, error: String) {
+        val cb = onSearchResults ?: return
+        val obj = JSONObject().apply {
+            put("query", query)
+            put("error", error)
+            put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+        }
+        mainHandler.post { cb(obj) }
+    }
+
+    private fun notifyToast(msg: String) {
+        if (msg.isBlank()) return
+        val cb = onToast
+        if (cb != null) mainHandler.post { cb(msg) }
+    }
+
+    /** 从当前导航路径推算当前路段道路等级（高速/快速路/国道/主干道），供现有高速判断逻辑复用。 */
+    private fun resolveRoadClass(path: AMapNaviPath?, stepIdx: Int, linkIdx: Int): Int {
+        val steps = path?.steps ?: return activeRoadClass
+        val step = steps.getOrNull(stepIdx) ?: return activeRoadClass
+        val link = step.links?.getOrNull(linkIdx) ?: step.links?.firstOrNull()
+        val rc = link?.roadClass ?: return activeRoadClass
+        activeRoadClass = AmapSdkMapper.mapSdkRoadClassToRoadType(rc)
+        return activeRoadClass
+    }
+
+    private val naviListener = object : AMapNaviListener {
+        override fun onInitNaviFailure() {
+            naviInited = false
+            lastError = "高德导航引擎初始化失败"
+            emitState()
+        }
+
+        override fun onInitNaviSuccess() {
+            naviInited = true
+            emitState()
+        }
+
+        override fun onStartNavi(type: Int) {
+            isNavigating = true
+            isEmulatorMode = (type == NaviType.EMULATOR)
+            emitState()
+        }
+
+        override fun onTrafficStatusUpdate() = Unit
+
+        override fun onLocationChange(location: AMapNaviLocation?) {
+            val loc = location ?: return
+            val coord = loc.coord ?: return
+            val lat = coord.latitude
+            val lon = coord.longitude
+            if (lat !in 0.8..55.9 || lon !in 72.0..137.9) return
+
+            currentLatGcj = lat
+            currentLonGcj = lon
+            currentBearing = loc.bearing
+            currentSpeedKph = loc.speed
+            curCoordIndex = loc.curPointIndex.coerceAtLeast(0)
+
+            // 记录行驶轨迹（最多 240 点）
+            if (trackRing.isEmpty() ||
+                AmapSdkMapper.distanceM(trackRing.last().first, trackRing.last().second, lat, lon) >= 6.0
+            ) {
+                trackRing.add(lat to lon)
+                if (trackRing.size > 240) trackRing.removeAt(0)
+                activeTrackGcj = trackRing.toList()
+            }
+
+            // 每 1.5s 刷新一次车前方 3.2km 折线给 C3 7714
+            val now = System.currentTimeMillis()
+            if (isNavigating && now - lastPolyPushMs >= 1500L) {
+                pushAheadPolylineToC3(curCoordIndex)
+            }
+
+            hostRef?.get()?.let { act ->
+                mainHandler.post {
+                    runCatching {
+                        act.updatePositionState(
+                            mapOf(
+                                "LATITUDE" to lat,
+                                "LONGITUDE" to lon,
+                                "SPEED" to loc.speed,
+                                "BEARING" to loc.bearing,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        override fun onGetNavigationText(type: Int, text: String?) {
+            if (!text.isNullOrBlank()) {
+                lastVoiceText = text
+                Log.d(TAG, "TTS[$type]: $text")
+            }
+        }
+
+        override fun onGetNavigationText(text: String?) {
+            if (!text.isNullOrBlank()) lastVoiceText = text
+        }
+
+        override fun onEndEmulatorNavi() {
+            notifyToast("模拟导航已到达目的地")
+            stopNavigation(clearPlan = false)
+        }
+
+        override fun onArriveDestination() {
+            notifyToast("已到达目的地：${activeDest?.name.orEmpty()}")
+            stopNavigation(clearPlan = false)
+        }
+
+        override fun onCalculateRouteFailure(errorInfo: Int) {
+            isCalculating = false
+            pendingStartMode = 0
+            lastError = "算路失败（错误码 $errorInfo）"
+            notifyToast(lastError)
+            emitState()
+        }
+
+        override fun onCalculateRouteFailure(result: AMapCalcRouteResult?) {
+            isCalculating = false
+            pendingStartMode = 0
+            val code = result?.errorCode ?: -1
+            val desc = result?.errorDescription.orEmpty().ifBlank { result?.errorDetail.orEmpty() }
+            lastError = if (desc.isNotBlank()) "算路失败($code): $desc" else "算路失败（错误码 $code）"
+            notifyToast(lastError)
+            emitState()
+        }
+
+        override fun onReCalculateRouteForYaw() {
+            notifyToast("已偏航，正在为您重新规划路线")
+            activeRouteGeneration += 1L
+        }
+
+        override fun onReCalculateRouteForTrafficJam() {
+            notifyToast("前方拥堵，已为您重新规划更优路线")
+            activeRouteGeneration += 1L
+        }
+
+        override fun onArrivedWayPoint(wayID: Int) {
+            val name = waypoints.getOrNull(wayID)?.name ?: "第${wayID + 1}个途经点"
+            notifyToast("已到达途经点：$name")
+            if (wayID in waypoints.indices) {
+                waypoints = waypoints.filterIndexed { i, _ -> i != wayID }
+                emitState()
+            }
+        }
+
+        override fun onGpsOpenStatus(enabled: Boolean) {
+            if (!enabled) notifyToast("请打开系统 GPS 定位以获得最佳导航精度")
+        }
+
+        override fun onNaviInfoUpdate(naviInfo: NaviInfo?) {
+            val info = naviInfo ?: return
+            val navi = naviInstance
+            val path = navi?.naviPath
+            val broadcastIcon = AmapSdkMapper.mapSdkIconToBroadcastIcon(info.iconType)
+            val mainText = AmapSdkMapper.iconTypeToText(info.iconType)
+            val roadType = resolveRoadClass(path, info.curStep, info.curLink)
+            val dest = activeDest
+
+            // 推进路线折线前瞻点
+            curCoordIndex = info.curPoint.coerceAtLeast(curCoordIndex)
+
+            val extras = HashMap<String, Any?>(28).apply {
+                put("TYPE", if (isEmulatorMode) 1 else 0)
+                put("CUR_ROAD_NAME", info.currentRoadName.orEmpty())
+                put("NEXT_ROAD_NAME", info.nextRoadName.orEmpty())
+                put("ICON", broadcastIcon)
+                put("SEG_REMAIN_DIS", info.curStepRetainDistance.coerceAtLeast(0))
+                put("SEG_REMAIN_TIME", info.curStepRetainTime.coerceAtLeast(0))
+                put("ROUTE_REMAIN_DIS", info.pathRetainDistance.coerceAtLeast(0))
+                put("ROUTE_REMAIN_TIME", info.pathRetainTime.coerceAtLeast(0))
+                put("ROUTE_ALL_DIS", path?.allLength ?: info.pathRetainDistance)
+                put("ROUTE_ALL_TIME", path?.allTime ?: info.pathRetainTime)
+                put("ROAD_TYPE", roadType)
+                put("CUR_SPEED", info.currentSpeed.toFloat().coerceAtLeast(0f))
+                put("CAR_LATITUDE", currentLatGcj ?: 0.0)
+                put("CAR_LONGITUDE", currentLonGcj ?: 0.0)
+                put("CAR_DIRECTION", currentBearing)
+                put("TRAFFIC_LIGHT_NUM", info.routeRemainLightCount)
+                put("routeRemainTrafficLightNum", info.routeRemainLightCount)
+                put("arrivePOIName", dest?.name.orEmpty())
+                if (dest != null) {
+                    put("arrivePOILatitude", dest.latGcj)
+                    put("arrivePOILongitude", dest.lonGcj)
+                }
+                if (activeCameraType >= 0 && activeCameraDistM > 20) {
+                    put("CAMERA_TYPE", activeCameraType)
+                    put("CAMERA_DIST", activeCameraDistM)
+                    if (activeCameraSpeedKph > 0) {
+                        put("CAMERA_SPEED", activeCameraSpeedKph)
+                        put("LIMITED_SPEED", activeCameraSpeedKph)
+                    }
+                }
+                // 把高德主转向文本同步写入
+                put("TBT_MAIN_TEXT", mainText)
+            }
+
+            hostRef?.get()?.let { act ->
+                mainHandler.post {
+                    runCatching {
+                        act.dispatchSdkGuideUpdate(extras, mainText, dest?.name.orEmpty())
+                    }
+                }
+            }
+        }
+
+        override fun updateCameraInfo(infoArray: Array<AMapNaviCameraInfo>?) {
+            val list = infoArray?.filter { it.cameraDistance > 0 }?.sortedBy { it.cameraDistance }
+            val first = list?.firstOrNull()
+            if (first == null || first.cameraDistance <= 20) {
+                activeCameraType = -1
+                activeCameraDistM = -1
+                activeCameraSpeedKph = 0
+                hostRef?.get()?.let { act ->
+                    mainHandler.post {
+                        runCatching {
+                            act.updateCameraInfoState(mapOf("CAMERA_TYPE" to 0, "CAMERA_DISTANCE" to 0))
+                        }
+                    }
+                }
+                return
+            }
+            activeCameraType = AmapSdkMapper.mapSdkCameraType(first.cameraType)
+            activeCameraDistM = first.cameraDistance
+            activeCameraSpeedKph = first.cameraSpeed.coerceAtLeast(0)
+
+            val second = list.getOrNull(1)
+            hostRef?.get()?.let { act ->
+                mainHandler.post {
+                    runCatching {
+                        act.updateCameraInfoState(
+                            mapOf(
+                                "CAMERA_TYPE" to activeCameraType,
+                                "CAMERA_DISTANCE" to activeCameraDistM,
+                                "CAMERA_SPEED_LIMIT" to activeCameraSpeedKph,
+                            )
+                        )
+                        if (second != null && second.cameraDistance > 20) {
+                            act.updateSdiPlusState(
+                                mapOf(
+                                    "SDI_PLUS_TYPE" to AmapSdkMapper.mapSdkCameraType(second.cameraType),
+                                    "SDI_PLUS_DISTANCE" to second.cameraDistance,
+                                    "SDI_PLUS_SPEED_LIMIT" to second.cameraSpeed.coerceAtLeast(0),
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun updateIntervalCameraInfo(
+            startCameraInfo: AMapNaviCameraInfo?,
+            endCameraInfo: AMapNaviCameraInfo?,
+            status: Int,
+        ) {
+            val end = endCameraInfo ?: return
+            val limit = end.cameraSpeed.takeIf { it > 0 } ?: startCameraInfo?.cameraSpeed ?: 0
+            val remain = end.intervalRemainDistance.takeIf { it > 0 } ?: end.cameraDistance
+            val avg = end.averageSpeed.takeIf { it > 0 }
+            hostRef?.get()?.let { act ->
+                mainHandler.post {
+                    runCatching {
+                        act.updateSpeedLimitInfo(
+                            mapOf(
+                                "LIMITED_SPEED" to limit,
+                                "END_DISTANCE" to remain,
+                                "INTERVAL_DISTANCE" to (startCameraInfo?.distance ?: remain),
+                                "AVERAGE_SPEED" to avg,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        override fun onServiceAreaUpdate(infoArray: Array<AMapServiceAreaInfo>?) = Unit
+        override fun showCross(cross: AMapNaviCross?) = Unit
+        override fun hideCross() = Unit
+        override fun showModeCross(cross: AMapModelCross?) = Unit
+        override fun hideModeCross() = Unit
+
+        override fun showLaneInfo(laneInfos: Array<AMapLaneInfo>?, bg: ByteArray?, fg: ByteArray?) {
+            val bgArr = bg?.map { it.toInt() and 0xFF }?.toIntArray() ?: return
+            val fgArr = fg?.map { it.toInt() and 0xFF }?.toIntArray()
+            publishSdkLanes(bgArr, fgArr)
+        }
+
+        override fun showLaneInfo(laneInfo: AMapLaneInfo?) {
+            val info = laneInfo ?: return
+            val bg = info.backgroundLane ?: return
+            if (bg.isEmpty()) return
+            publishSdkLanes(bg, info.frontLane)
+        }
+
+        override fun hideLaneInfo() {
+            hostRef?.get()?.let {
+                mainHandler.post {
+                    runCatching {
+                        navLane = NavLane(emptyArray(), 0)
+                        navi_lane_cnt = 0
+                        vNavLaneText = ""
+                        NaviV2Bridge.onLane(null)
+                    }
+                }
+            }
+        }
+
+        override fun onCalculateRouteSuccess(ids: IntArray?) {
+            handleRouteCalcSuccess(ids)
+        }
+
+        override fun onCalculateRouteSuccess(result: AMapCalcRouteResult?) {
+            handleRouteCalcSuccess(result?.routeid)
+        }
+
+        override fun notifyParallelRoad(parallelRoadType: Int) = Unit
+        override fun OnUpdateTrafficFacility(infos: Array<AMapNaviTrafficFacilityInfo>?) = Unit
+        override fun OnUpdateTrafficFacility(info: AMapNaviTrafficFacilityInfo?) = Unit
+        override fun updateAimlessModeStatistics(stat: AimLessModeStat?) = Unit
+        override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) = Unit
+        override fun onPlayRing(type: Int) = Unit
+        override fun onNaviRouteNotify(data: AMapNaviRouteNotifyData?) = Unit
+        override fun onGpsSignalWeak(isWeak: Boolean) {
+            if (isWeak && isNavigating && !isEmulatorMode) notifyToast("GPS 信号较弱")
+        }
+    }
+
+    private fun publishSdkLanes(bg: IntArray, fg: IntArray?) {
+        val conv = AmapSdkMapper.convertSdkLanes(bg, fg)
+        hostRef?.get()?.let {
+            mainHandler.post {
+                runCatching {
+                    navi_lane_cnt = conv.laneStrings.size
+                    navLane = NavLane(conv.laneStrings, conv.laneStrings.size)
+                    vNavLaneText = conv.displayIconBar
+                    NaviV2Bridge.onLane(conv.laneInfos)
+                }
+            }
+        }
+    }
+
+    private fun handleRouteCalcSuccess(ids: IntArray?) {
+        val navi = naviInstance ?: return
+        isCalculating = false
+        val paths = navi.naviPaths
+        val routeIds = (ids?.toList()?.takeIf { it.isNotEmpty() } ?: paths?.keys?.toList().orEmpty())
+        if (routeIds.isEmpty()) {
+            lastError = "未获取到有效路线"
+            emitState()
+            return
+        }
+        val chosen = routeIds.first()
+        selectedRouteId = chosen
+        runCatching { navi.selectRouteId(chosen) }
+
+        val opts = ArrayList<AmapSdkRouteOption>(routeIds.size)
+        for ((idx, rid) in routeIds.withIndex()) {
+            val p = paths?.get(rid) ?: continue
+            val lbl = p.labels?.takeIf { it.isNotBlank() } ?: when (idx) {
+                0 -> "推荐方案"
+                1 -> "备选方案二"
+                else -> "备选方案${idx + 1}"
+            }
+            opts.add(
+                AmapSdkRouteOption(
+                    routeId = rid,
+                    label = lbl,
+                    lengthM = p.allLength,
+                    timeSec = p.allTime,
+                    trafficLightCount = p.trafficLightCount,
+                    tollCostYuan = p.tollCost,
+                    selected = (rid == chosen),
+                )
+            )
+        }
+        routeOptions = opts
+        activeRouteGeneration += 1L
+        syncSelectedPathGeometry(navi.naviPath)
+        lastError = ""
+        lastStatusMsg = "已规划 ${opts.size} 条路线"
+
+        val autoMode = pendingStartMode
+        pendingStartMode = 0
+        val ctx = appContext
+        if (autoMode == 1 && ctx != null) {
+            startNavigation(ctx, emulator = false)
+        } else if (autoMode == 2 && ctx != null) {
+            startNavigation(ctx, emulator = true)
+        } else {
+            emitState()
+        }
+    }
+}

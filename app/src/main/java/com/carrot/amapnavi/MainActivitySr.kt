@@ -22,6 +22,11 @@ import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import com.carrot.amapnavi.cpv2.AmapWebRouteClient
 import com.carrot.amapnavi.cpv2.NaviV2Bridge
+import com.carrot.amapnavi.sdk.AmapSdkConfig
+import com.carrot.amapnavi.sdk.AmapSdkNavManager
+import com.carrot.amapnavi.sdk.AmapSdkNaviActivity
+import com.carrot.amapnavi.sdk.AmapSdkPoi
+import com.carrot.amapnavi.sdk.AmapSdkRoutePrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -66,6 +71,18 @@ fun MainActivity.setupSrWebView() {
     configureSrWebView(wv)
     loadSrHtml()
     showSrFullscreen(true)
+
+    // 绑定内置高德 Android 导航 SDK（支持内置搜地点/算路/途经点/实时+模拟导航/电子眼/车道线）
+    AmapSdkNavManager.attachHost(this)
+    AmapSdkNavManager.onStateChanged = { json ->
+        srWebView?.evaluateJavascript("window.onSdkNavState && window.onSdkNavState($json)", null)
+    }
+    AmapSdkNavManager.onSearchResults = { json ->
+        srWebView?.evaluateJavascript("window.onSdkPoiResults && window.onSdkPoiResults($json)", null)
+    }
+    AmapSdkNavManager.onToast = { msg ->
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
 
     // 支持启动 Intent 传参或记住的手动 C3 IP（解决模拟器 NAT 无法收到局域网 UDP 广播的问题）
     val intentC3Ip = intent?.getStringExtra("c3_ip")?.trim().orEmpty()
@@ -279,6 +296,144 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         @JavascriptInterface
         fun reloadMap() {
             runOnUiThread { loadSrHtml() }
+        }
+
+        // ── 内置高德 Android 导航 SDK（方案 B）全套控制接口 ──
+
+        @JavascriptInterface
+        fun sdkNavStatusJson(): String = runCatching {
+            AmapSdkNavManager.buildStatusJson(this@configureSrWebView).toString()
+        }.getOrDefault("{}")
+
+        @JavascriptInterface
+        fun sdkSearchPoi(keyword: String?, category: String?) {
+            val q = keyword?.trim().orEmpty()
+            if (q.isEmpty()) return
+            runOnUiThread {
+                AmapSdkNavManager.searchPoi(this@configureSrWebView, q, category?.trim().orEmpty())
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkPlanRoute(poiJson: String?, autoStartMode: Int) {
+            val poi = runCatching { AmapSdkPoi.fromJson(JSONObject(poiJson.orEmpty())) }.getOrNull() ?: return
+            runOnUiThread {
+                AmapSdkNavManager.planRouteTo(this@configureSrWebView, poi, autoStartMode)
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkAddWaypoint(poiJson: String?) {
+            val poi = runCatching { AmapSdkPoi.fromJson(JSONObject(poiJson.orEmpty())) }.getOrNull() ?: return
+            runOnUiThread {
+                AmapSdkNavManager.addWaypoint(this@configureSrWebView, poi)
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkRemoveWaypoint(index: Int) {
+            runOnUiThread {
+                AmapSdkNavManager.removeWaypoint(this@configureSrWebView, index)
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkSelectRoute(routeId: Int) {
+            runOnUiThread {
+                AmapSdkNavManager.selectRoute(routeId)
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkStartNav(emulator: Boolean, openNativeView: Boolean) {
+            runOnUiThread {
+                val ok = AmapSdkNavManager.startNavigation(this@configureSrWebView, emulator = emulator)
+                if (ok && openNativeView) {
+                    startActivity(Intent(this@configureSrWebView, AmapSdkNaviActivity::class.java))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkStopNav() {
+            runOnUiThread {
+                AmapSdkNavManager.stopNavigation(clearPlan = true)
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkRecalcRoute() {
+            runOnUiThread {
+                AmapSdkNavManager.recalculateRoute(this@configureSrWebView)
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkOpenNativeView() {
+            runOnUiThread {
+                if (!AmapSdkNavManager.isNavigating) {
+                    Toast.makeText(this@configureSrWebView, "请先发起导航后再切换高德原生 3D 视图", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(Intent(this@configureSrWebView, AmapSdkNaviActivity::class.java))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkToggleVoice(): Boolean {
+            var res = true
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread {
+                res = AmapSdkNavManager.toggleInnerVoice(this@configureSrWebView)
+                latch.countDown()
+            }
+            runCatching { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) }
+            return res
+        }
+
+        @JavascriptInterface
+        fun sdkReadTraffic() {
+            runOnUiThread { AmapSdkNavManager.readTrafficAhead() }
+        }
+
+        @JavascriptInterface
+        fun sdkSwitchParallelRoad() {
+            runOnUiThread { AmapSdkNavManager.switchParallelRoad() }
+        }
+
+        @JavascriptInterface
+        fun copyText(label: String?, text: String?) {
+            val content = text?.trim().orEmpty()
+            if (content.isEmpty()) return
+            runOnUiThread {
+                runCatching {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText(label ?: "AmapNavi", content))
+                    Toast.makeText(this@configureSrWebView, "已复制：${label ?: content}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sdkSetEmulatorSpeed(kph: Int) {
+            runOnUiThread { AmapSdkNavManager.setEmulatorSpeed(this@configureSrWebView, kph) }
+        }
+
+        @JavascriptInterface
+        fun sdkUpdatePrefs(prefsJson: String?) {
+            val obj = runCatching { JSONObject(prefsJson.orEmpty()) }.getOrNull() ?: return
+            runOnUiThread {
+                val cur = AmapSdkConfig.readRoutePrefs(this@configureSrWebView)
+                val next = AmapSdkRoutePrefs(
+                    avoidCongestion = obj.optBoolean("avoidCongestion", cur.avoidCongestion),
+                    avoidHighway = obj.optBoolean("avoidHighway", cur.avoidHighway),
+                    avoidCost = obj.optBoolean("avoidCost", cur.avoidCost),
+                    prioritiseHighway = obj.optBoolean("prioritiseHighway", cur.prioritiseHighway),
+                    innerVoiceEnabled = obj.optBoolean("innerVoice", cur.innerVoiceEnabled),
+                    emulatorSpeedKph = obj.optInt("emulatorSpeed", cur.emulatorSpeedKph),
+                )
+                AmapSdkNavManager.updateRoutePrefs(this@configureSrWebView, next, recalcIfActive = true)
+            }
         }
     }, "NavBridge")
 }
@@ -568,6 +723,19 @@ fun MainActivity.handleSrAction(act: String) {
             }
         }
         "open_nav_state" -> showSrStatusDialog()
+        "sdk_stop_nav" -> AmapSdkNavManager.stopNavigation(clearPlan = true)
+        "sdk_recalc_nav" -> AmapSdkNavManager.recalculateRoute(this)
+        "sdk_open_native_nav" -> {
+            if (AmapSdkNavManager.isNavigating) {
+                startActivity(Intent(this, AmapSdkNaviActivity::class.java))
+            } else {
+                Toast.makeText(this, "请先通过「搜地点」发起内置导航", Toast.LENGTH_SHORT).show()
+            }
+        }
+        "sdk_toggle_voice" -> {
+            AmapSdkNavManager.toggleInnerVoice(this)
+        }
+        "sdk_read_traffic" -> AmapSdkNavManager.readTrafficAhead()
         "close" -> showSrFullscreen(false)
     }
 }
@@ -697,8 +865,30 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
 
         // 连接与高德 Key
         val jsCfg = JsMapConfig.read(this@buildFullSettingsJson)
+        val sdkPrefs = AmapSdkConfig.readRoutePrefs(this@buildFullSettingsJson)
         put("c3_ip", carrotManIp ?: naviSrvIp ?: "")
         put("c3_connected", NaviV2Bridge.isCompactConnected())
+        put("amap_android_key", AmapSdkConfig.readApiKey(this@buildFullSettingsJson))
+        put("amap_android_pkg", AmapSdkConfig.PACKAGE_NAME)
+        put("amap_android_sha1", AmapSdkConfig.SIGNING_SHA1)
+        put("amap_sdk_avoid_congestion", sdkPrefs.avoidCongestion)
+        put("amap_sdk_avoid_highway", sdkPrefs.avoidHighway)
+        put("amap_sdk_avoid_cost", sdkPrefs.avoidCost)
+        put("amap_sdk_prioritise_highway", sdkPrefs.prioritiseHighway)
+        put("amap_sdk_inner_voice", sdkPrefs.innerVoiceEnabled)
+        put("amap_sdk_emulator_speed", sdkPrefs.emulatorSpeedKph)
+        put("amap_sdk_broadcast_mode", sdkPrefs.broadcastMode)
+        put("amap_sdk_camera_broadcast", sdkPrefs.cameraBroadcast)
+        put("amap_sdk_traffic_broadcast", sdkPrefs.trafficBroadcast)
+        put("amap_sdk_traffic_signal", sdkPrefs.trafficSignalEnabled)
+        put("amap_sdk_multi_route", sdkPrefs.multiRouteNavi)
+        put("amap_sdk_navi_view_mode", sdkPrefs.naviViewMode)
+        put("amap_sdk_auto_zoom", sdkPrefs.autoChangeZoom)
+        put("amap_sdk_real_cross", sdkPrefs.realCrossShow)
+        put("amap_sdk_camera_bubble", sdkPrefs.cameraBubbleShow)
+        put("amap_sdk_traffic_layer", sdkPrefs.trafficLayerEnabled)
+        put("amap_sdk_night_mode", sdkPrefs.nightMode)
+        put("amap_sdk_screen_bright", sdkPrefs.screenAlwaysBright)
         put("amap_js_key", jsCfg.key)
         put("amap_js_sec", jsCfg.securityCode)
         put("amap_web_key", prefs.getString(AmapWebRouteClient.PREF_API_KEY, "") ?: "")
@@ -751,6 +941,49 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
                 else -> "auto"
             }
             ed.putString("sr_theme_mode", mode)
+        }
+        "amap_android_key" -> {
+            AmapSdkConfig.saveApiKey(this, raw.trim())
+            AmapSdkNavManager.ensureInitialized(this, forceReload = true, silent = true)
+            return
+        }
+        "amap_sdk_avoid_congestion", "amap_sdk_avoid_highway", "amap_sdk_avoid_cost",
+        "amap_sdk_prioritise_highway", "amap_sdk_inner_voice", "amap_sdk_emulator_speed",
+        "amap_sdk_broadcast_mode", "amap_sdk_camera_broadcast", "amap_sdk_traffic_broadcast",
+        "amap_sdk_traffic_signal", "amap_sdk_multi_route", "amap_sdk_navi_view_mode",
+        "amap_sdk_auto_zoom", "amap_sdk_real_cross", "amap_sdk_camera_bubble",
+        "amap_sdk_traffic_layer", "amap_sdk_night_mode", "amap_sdk_screen_bright" -> {
+            val cur = AmapSdkConfig.readRoutePrefs(this)
+            val strategyKey = key in setOf(
+                "amap_sdk_avoid_congestion", "amap_sdk_avoid_highway",
+                "amap_sdk_avoid_cost", "amap_sdk_prioritise_highway",
+            )
+            val next = when (key) {
+                "amap_sdk_avoid_congestion" -> cur.copy(avoidCongestion = asBool())
+                "amap_sdk_avoid_highway" -> cur.copy(avoidHighway = asBool(), prioritiseHighway = if (asBool()) false else cur.prioritiseHighway)
+                "amap_sdk_avoid_cost" -> cur.copy(avoidCost = asBool())
+                "amap_sdk_prioritise_highway" -> cur.copy(prioritiseHighway = asBool(), avoidHighway = if (asBool()) false else cur.avoidHighway)
+                "amap_sdk_inner_voice" -> cur.copy(innerVoiceEnabled = asBool())
+                "amap_sdk_emulator_speed" -> cur.copy(emulatorSpeedKph = asInt(75).coerceIn(30, 120))
+                "amap_sdk_broadcast_mode" -> {
+                    val m = asInt(2).coerceIn(1, 3)
+                    cur.copy(broadcastMode = m, innerVoiceEnabled = m != 3)
+                }
+                "amap_sdk_camera_broadcast" -> cur.copy(cameraBroadcast = asBool())
+                "amap_sdk_traffic_broadcast" -> cur.copy(trafficBroadcast = asBool())
+                "amap_sdk_traffic_signal" -> cur.copy(trafficSignalEnabled = asBool())
+                "amap_sdk_multi_route" -> cur.copy(multiRouteNavi = asBool())
+                "amap_sdk_navi_view_mode" -> cur.copy(naviViewMode = asInt(0).coerceIn(0, 1))
+                "amap_sdk_auto_zoom" -> cur.copy(autoChangeZoom = asBool())
+                "amap_sdk_real_cross" -> cur.copy(realCrossShow = asBool())
+                "amap_sdk_camera_bubble" -> cur.copy(cameraBubbleShow = asBool())
+                "amap_sdk_traffic_layer" -> cur.copy(trafficLayerEnabled = asBool())
+                "amap_sdk_night_mode" -> cur.copy(nightMode = asInt(0).coerceIn(0, 2))
+                "amap_sdk_screen_bright" -> cur.copy(screenAlwaysBright = asBool())
+                else -> cur
+            }
+            AmapSdkNavManager.updateRoutePrefs(this, next, recalcIfActive = strategyKey)
+            return
         }
         "amap_js_key" -> ed.putString(JsMapConfig.PREF_JS_KEY, raw.trim())
         "amap_js_sec" -> ed.putString(JsMapConfig.PREF_JS_SECURITY_CODE, raw.trim())

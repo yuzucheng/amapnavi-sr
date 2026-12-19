@@ -44,6 +44,16 @@
 }
 
 # ===============================
+# 高德 Android 导航 / 3D地图 / 定位 / 搜索 SDK
+# ===============================
+-keep class com.amap.api.** { *; }
+-keep class com.autonavi.** { *; }
+-keep class com.loc.** { *; }
+-dontwarn com.amap.api.**
+-dontwarn com.autonavi.**
+-dontwarn com.loc.**
+
+# ===============================
 # ONNX Runtime (JNI 必需)
 # ===============================
 -keep class ai.onnxruntime.** { *; }

@@ -1156,6 +1156,10 @@ class MainActivity : AppCompatActivity() {
         srWebView = null
         receiver?.let { runCatching { unregisterReceiver(it) } }
         receiver = null // FIX
+        com.carrot.amapnavi.sdk.AmapSdkNavManager.onStateChanged = null
+        com.carrot.amapnavi.sdk.AmapSdkNavManager.onSearchResults = null
+        com.carrot.amapnavi.sdk.AmapSdkNavManager.onToast = null
+        com.carrot.amapnavi.sdk.AmapSdkNavManager.destroy()
         NaviV2Bridge.stop(stopCompact = true)
         PhoneLocationClient.onFix = null
         PhoneLocationClient.stop()

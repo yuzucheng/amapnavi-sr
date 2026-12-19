@@ -5,6 +5,7 @@ import com.carrot.amapnavi.cpv2.CompactFrame
 import com.carrot.amapnavi.cpv2.CoordinateConverter
 import com.carrot.amapnavi.cpv2.NaviV2Bridge
 import com.carrot.amapnavi.cpv2.PhoneLocationClient
+import com.carrot.amapnavi.sdk.AmapSdkNavManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -91,10 +92,23 @@ object SrStateAssembler {
 
         // ── 1. 本车状态 (ego) ──────────────────────────────────────
         // openpilot carState.vEgoCluster 与 vEgo 单位均为 m/s（见 carrot_man.py: vEgoCluster * 3.6）
-        val vEgoKph = (carState?.num("vEgoCluster")?.takeIf { it > 0.05f }
-            ?: carState?.num("vEgo")?.takeIf { it >= 0f })?.let { it * 3.6f }
-            ?: op.vEgo?.toFloat()
-            ?: carStateFallbackKph()
+        val c3OrUdpKph = if (hasCompact || hasFreshUdp) {
+            (carState?.num("vEgoCluster")?.takeIf { it > 0.05f }
+                ?: carState?.num("vEgo")?.takeIf { it >= 0f })?.let { it * 3.6f }
+                ?: op.vEgo?.toFloat()
+        } else {
+            null
+        }
+        val sdkSpeedKph = when {
+            AmapSdkNavManager.isNavigating && AmapSdkNavManager.currentSpeedKph > 0.5f ->
+                AmapSdkNavManager.currentSpeedKph
+            AmapSdkNavManager.isNavigating && AmapSdkNavManager.isEmulatorMode ->
+                com.carrot.amapnavi.sdk.AmapSdkConfig.readRoutePrefs(act).emulatorSpeedKph.toFloat()
+            AmapSdkNavManager.currentSpeedKph > 0.5f ->
+                AmapSdkNavManager.currentSpeedKph
+            else -> null
+        }
+        val vEgoKph = c3OrUdpKph ?: sdkSpeedKph ?: carStateFallbackKph()
 
         // openpilot vCruiseCluster 为 km/h，未激活/未设定哨兵值为 255（需过滤 >= 250）
         val rawCruiseKph = controls?.num("vCruiseCluster")?.takeIf { it in 1f..249f }
@@ -130,7 +144,7 @@ object SrStateAssembler {
             "reverse" -> "R"
             "neutral" -> "N"
             "drive", "sport", "low", "eco", "manumatic", "brake" -> "D"
-            else -> ""
+            else -> if (AmapSdkNavManager.isNavigating || vEgoKph > 1.0f) "D" else ""
         }
 
         val steerDeg = carState?.num("steeringAngleDeg")
@@ -210,6 +224,8 @@ object SrStateAssembler {
             carState?.bool("brakeHoldActive") == true -> "驻车保持"
             (carState?.int("softHoldActive") ?: 0) > 0 -> "柔停保持"
             carState?.str("gearShifter") == "park" -> "P 挡驻车"
+            !hasCompact && !hasFreshUdp && AmapSdkNavManager.isNavigating && AmapSdkNavManager.isEmulatorMode -> "高德模拟导航中"
+            !hasCompact && !hasFreshUdp && AmapSdkNavManager.isNavigating -> "高德导航中"
             !hasCompact && !hasFreshUdp -> "等待 C3 连接"
             else -> ""
         }
@@ -386,11 +402,19 @@ object SrStateAssembler {
         val fix = PhoneLocationClient.latest()
         val guide = RouteCompareState.guide
         val simOn = SrNavSimulator.running
+        val sdkOn = AmapSdkNavManager.isNavigating || AmapSdkNavManager.activeRouteGcj.size >= 2
 
         fun inChina(p: Pair<Double, Double>?): Pair<Double, Double>? =
             p?.takeIf { it.first in 15.0..55.0 && it.second in 72.0..136.0 }
 
+        val sdkCar = if (sdkOn) {
+            val la = AmapSdkNavManager.currentLatGcj
+            val lo = AmapSdkNavManager.currentLonGcj
+            if (la != null && lo != null) inChina(la to lo) else null
+        } else null
+
         val carGcj = (if (simOn) SrNavSimulator.simCarGcj else null)
+            ?: sdkCar
             ?: inChina(guide?.let { g ->
                 if (g.carLatGcj != null && g.carLonGcj != null) g.carLatGcj to g.carLonGcj else null
             })
@@ -398,16 +422,24 @@ object SrStateAssembler {
                 CoordinateConverter.wgs84ToGcj02(it.latitude, it.longitude)
             }) ?: inChina(PhoneLocationClient.latestLooseGcj())
 
+        val sdkRouteGcj = if (sdkOn && AmapSdkNavManager.activeRouteGcj.size >= 2) {
+            AmapSdkNavManager.activeRouteGcj
+        } else null
         val routeGcj = (if (simOn && SrNavSimulator.simRouteGcj.size >= 2) SrNavSimulator.simRouteGcj else null)
+            ?: sdkRouteGcj
             ?: route?.polylineGcj
             ?: emptyList()
         val simTrack = if (simOn) SrNavSimulator.simTrackGcj else null
-        val trackSize = simTrack?.size ?: track.size
+        val sdkTrack = if (!simOn && sdkOn && AmapSdkNavManager.activeTrackGcj.isNotEmpty()) AmapSdkNavManager.activeTrackGcj else null
+        val trackSize = simTrack?.size ?: sdkTrack?.size ?: track.size
+        val sdkDest = if (sdkOn) AmapSdkNavManager.activeDest?.let { it.latGcj to it.lonGcj } else null
         val destGcj = (if (simOn) SrNavSimulator.simDestGcj else null)
+            ?: sdkDest
             ?: route?.destGcj ?: guide?.let { g ->
             if (g.destLatGcj != null && g.destLonGcj != null) g.destLatGcj to g.destLonGcj else null
         }
         val heading = (if (simOn) SrNavSimulator.simHeadingDeg else null)
+            ?: (if (sdkOn) AmapSdkNavManager.currentBearing.toDouble() else null)
             ?: guide?.carHeadingDeg?.toDouble()
             ?: fix?.headingDeg
             ?: PhoneLocationClient.latestLoose()?.headingDeg
@@ -415,10 +447,15 @@ object SrStateAssembler {
 
         val carText = carGcj?.let { String.format(Locale.US, "%.5f,%.5f", it.first, it.second) } ?: "-"
         val destText = destGcj?.let { String.format(Locale.US, "%.5f,%.5f", it.first, it.second) } ?: "-"
-        val sig = "${if (simOn) "sim" else (route?.generation ?: -1L)}|${routeGcj.size}|$trackSize|$carText|$destText|${heading.toInt()}|$northUp|$fit"
+        val genTag = when {
+            simOn -> "sim"
+            sdkOn -> "sdk:${AmapSdkNavManager.activeRouteGeneration}"
+            else -> "${route?.generation ?: -1L}"
+        }
+        val sig = "$genTag|${routeGcj.size}|$trackSize|$carText|$destText|${heading.toInt()}|$northUp|$fit"
         if (lastSig != null && sig == lastSig) return null
 
-        val trackGcj = simTrack ?: track.map { CoordinateConverter.wgs84ToGcj02(it.lat, it.lon) }
+        val trackGcj = simTrack ?: sdkTrack ?: track.map { CoordinateConverter.wgs84ToGcj02(it.lat, it.lon) }
         val obj = JSONObject().apply {
             put("route", toLngLatArray(routeGcj))
             put("track", toLngLatArray(trackGcj))
@@ -773,12 +810,12 @@ object SrStateAssembler {
         val cGuide = carrotNavi?.map("guidanceCurrent")
         val cRoute = carrotNavi?.map("route")
 
-        val active = !act.naviDataTimeout && (
+        val active = AmapSdkNavManager.isNavigating || (!act.naviDataTimeout && (
             guide?.navigating == true ||
                 ns.nTBTDist > 0 ||
                 !ns.szTBTMainText.isNullOrBlank() ||
                 (cGuide?.get("present") as? Boolean) == true
-            )
+            ))
 
         val distM = when {
             ns.nTBTDist > 0 -> ns.nTBTDist
@@ -862,12 +899,18 @@ object SrStateAssembler {
 
         return JSONObject().apply {
             put("active", active)
+            put("sdkActive", AmapSdkNavManager.isNavigating)
+            put("sdkEmulator", AmapSdkNavManager.isEmulatorMode)
+            put("destName", AmapSdkNavManager.activeDest?.name ?: ns.szGoalName.orEmpty())
+            put("waypointCount", AmapSdkNavManager.waypoints.size)
             put("distM", distM)
             put("turnType", turnType)
             put("amapIcon", act.nTBTTurnTypeMain)
             put("road", road)
             put("curRoad", curRoad)
             put("remainText", remainText)
+            put("remainDistM", if (active) remainDistM else 0)
+            put("remainTimeSec", if (active) remainTimeSec else 0)
             put("etaText", etaText)
             put("lights", if (active) maxOf(act.nTotalTrafficCnt, act.nTrafficCnt, 0) else 0)
             put("isExit", isExit)

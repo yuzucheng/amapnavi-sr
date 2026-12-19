@@ -243,6 +243,10 @@ fun MainActivity.startListening() {
 
             // === 新增：仅当 KEY_TYPE == 10001 时才更新和发送 ===
             val keyType = extras["KEY_TYPE"]?.toString()?.toIntOrNull()
+            // 内置高德 SDK 正在导航时，忽略外部车机高德广播（保留 99998/99999 台架调试广播），避免双源冲突
+            if (com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating && keyType != 99998 && keyType != 99999) {
+                return
+            }
 
             //红绿灯消息
             if (keyType == 60073){
@@ -385,6 +389,36 @@ fun MainActivity.startListening() {
     //startSendJob()
 
     //startSendingDeviceId()
+}
+
+/**
+ * 供内置高德 Android 导航 SDK（[com.carrot.amapnavi.sdk.AmapSdkNavManager]）在每帧 `onNaviInfoUpdate`
+ * 时走完全一致的 10001 分发链路：刷新超时计时、7706 UDP 推送、7714 NaviV2 推送、经典主界面状态文本。
+ */
+fun MainActivity.dispatchSdkGuideUpdate(extras: Map<String, Any?>, mainText: String, destName: String) {
+    naviState.szTBTMainText = mainText
+    naviState.szGoalName = destName
+    val (changed, jsonStr) = updateNaviState(extras)
+    if (changed && jsonStr != null) {
+        lastJsonToSend = jsonStr
+        if (!NaviV2Bridge.isNaviV2) {
+            cmUdpServiceSend(jsonStr, port = carrotManOpPort)
+            lastUdpSendTime = System.currentTimeMillis()
+        }
+        updateRawLog(jsonStr, bShowRawLog)
+    }
+    lastNaviReceiveTime = System.currentTimeMillis()
+    naviDataTimeout = false
+    if (NaviV2Bridge.isNaviV2) {
+        NaviV2Bridge.onGuide(buildGuideInput())
+    }
+    if (0 == navDataCount) {
+        cmUdpServiceSendEnable = true
+        keepAliveService?.cmUdpService?.sendEnable = true
+    }
+    navDataCount++
+    if (navDataCount >= 100) navDataCount = 1
+    updateMapState(mapOf("EXTRA_STATE" to 40))
 }
 
 // ========================== UDP 接收回调 ==========================
