@@ -80,12 +80,12 @@ android {
     }
 }
 
-// release 产物归档：app/release/AmapNavi-车友版-V{versionName}-空Key.apk（与历史发布包命名一致）
+// release 产物归档：app/release/AmapNavi-SR-V{versionName}-空Key.apk
 def releaseArchiveDir = file("$projectDir/release")
 android.applicationVariants.all { variant ->
     if (keystorePropsFile.exists() && variant.buildType.name == 'release') {
         variant.outputs.all { output ->
-            outputFileName = "AmapNavi-车友版-V${variant.versionName}-空Key.apk"
+            outputFileName = "AmapNavi-SR-V${variant.versionName}-空Key.apk"
         }
     }
 }
