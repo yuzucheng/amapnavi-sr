@@ -2,7 +2,20 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
-> 当前版本：**v1.5.04** · 内置高德导航 SDK（免装高德地图 App，需自行填写免费 Android Key）· 锁定 **20Hz** 与 C3 视觉模型同步渲染，流畅低功耗。
+## 安装与升级
+
+本项目只维护 **AmapNavi 车友版**。源码版本为 **V1.5.05**，沿用已发出的车友版 V1.5.04 的包名和签名。已经使用车友版的用户可继续使用现有 Key。请勿卸载旧车友版，以免丢失本地设置。
+
+1. 安装车友版后，打开「菜单 → 设备与密钥」，复制包名和 SHA1。
+2. 在[高德开放平台](https://lbs.amap.com/api/android-navi-sdk/guide/create-project/get-key)申请 Android 平台 Key，按应用显示的信息绑定。安装包不内置个人 Key。
+3. 阅读隐私政策，在应用内填入自己的 Key 并同意后保存。联网搜索地点，先用模拟导航验证。Web 3D 融合底图可另外配置 Web JS Key。
+
+| 车友版发布包 | 高德申请信息 |
+| --- | --- |
+| 包名 | `com.carrot.amapnavi.community` |
+| 发布版 SHA1 | `C8:17:B2:57:5A:5E:2C:65:4E:9F:D7:F8:AE:35:44:CC:2E:87:DB:58` |
+
+从早期 `com.carrot.amapnavi` 切换到车友版时，需使用车友版对应的 Key。请勿同时运行两个应用连接同一台 C3。历史版本的签名文件已公开，请勿再用于分发。车友版使用独立私钥。
 
 ---
 
@@ -54,22 +67,15 @@
 
 ## 🛠️ 编译与运行
 
-### 环境要求
-- Android Studio / JDK 11+
-- Android SDK `compileSdk 34`（兼容最低 `minSdk 21`，支持 `arm64-v8a` / `armeabi-v7a` 真机与老设备）
+### 从源码构建
 
-### 构建 APK
+使用 JDK 17、Android SDK 34 和 Build Tools 35.0.0。默认调试构建使用开发者本机 Android 调试签名，用于测试的设备请与发布版分开。自行编译时，以应用内实际显示的 SHA1 申请 Key。
+
 ```bash
-# 编译 Debug 包（内置统一 debug.keystore）
-./gradlew assembleDebug
-
-# 编译 Release 包（如需正式签名，请在根目录添加 keystore.properties）
-./gradlew assembleRelease
-
-# 如需在 Mac x86_64 模拟器中测试，可附带 x86_64 ABI：
-./gradlew assembleDebug -PincludeX86=true
+./gradlew testReleaseUnitTest assembleDebug
 ```
-Release 产物默认归档至 `app/release/AmapNavi-V<versionName>.apk`。
+
+发布构建使用 `./gradlew assembleRelease`。签名配置见 `app/build.gradle`，在本机根目录创建 `keystore.properties` 并指向自己的密钥库。没有配置时只生成未签名产物。请勿提交签名文件、密码或个人 Key。自行签名的 APK 不能覆盖车友版发布包。
 
 ### 本地网页交互预览（无需安卓设备）
 项目内置了 13 种典型导航场景（左转、右转、掉头、直行、匝道、二级分叉、高架快速路、环岛、隧道、测速龙门架、S 弯、收费站等）的浏览器交互预览页：
@@ -104,7 +110,6 @@ amapnavi-sr/
 ---
 
 ## ⚙️ 配置说明
-- **高德地图 Key**：可在 App 内 `菜单 -> 设备与密钥` 中填写自己的高德 Web JS Key 与安全密钥，或修改 [RouteCompareModels.kt](app/src/main/java/com/carrot/amapnavi/RouteCompareModels.kt) 中的默认配置。
 - **连接 C3**：局域网同网段下自动发现 C3，也可在 `菜单 -> 设备与密钥` 中手动输入 C3 IP 地址并持久化保存。
 
 ---

@@ -402,6 +402,16 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         }
 
         @JavascriptInterface
+        fun openAmapPrivacy() {
+            runOnUiThread {
+                runCatching {
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://lbs.amap.com/pages/privacy_no_device_id")))
+                }.onFailure { copyText("高德隐私政策网址", "https://lbs.amap.com/pages/privacy_no_device_id") }
+            }
+        }
+
+        @JavascriptInterface
         fun copyText(label: String?, text: String?) {
             val content = text?.trim().orEmpty()
             if (content.isEmpty()) return
@@ -869,8 +879,8 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("c3_ip", carrotManIp ?: naviSrvIp ?: "")
         put("c3_connected", NaviV2Bridge.isCompactConnected())
         put("amap_android_key", AmapSdkConfig.readApiKey(this@buildFullSettingsJson))
-        put("amap_android_pkg", AmapSdkConfig.PACKAGE_NAME)
-        put("amap_android_sha1", AmapSdkConfig.SIGNING_SHA1)
+        put("amap_android_pkg", this@buildFullSettingsJson.packageName)
+        put("amap_android_sha1", AmapSdkConfig.signingSha1(this@buildFullSettingsJson))
         put("amap_sdk_avoid_congestion", sdkPrefs.avoidCongestion)
         put("amap_sdk_avoid_highway", sdkPrefs.avoidHighway)
         put("amap_sdk_avoid_cost", sdkPrefs.avoidCost)
@@ -944,7 +954,9 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
         }
         "amap_android_key" -> {
             AmapSdkConfig.saveApiKey(this, raw.trim())
-            AmapSdkNavManager.ensureInitialized(this, forceReload = true, silent = true)
+            if (raw.isNotBlank()) runOnUiThread {
+                AmapSdkNavManager.ensureInitialized(this, forceReload = true, silent = false)
+            }
             return
         }
         "amap_sdk_avoid_congestion", "amap_sdk_avoid_highway", "amap_sdk_avoid_cost",

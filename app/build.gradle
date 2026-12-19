@@ -12,32 +12,18 @@ if (keystorePropsFile.exists()) {
     keystorePropsFile.withInputStream { keystoreProps.load(it) }
 }
 
-// 本地私有高德 Android Key（写在已被 .gitignore 忽略的 local.properties 中，绝不入库）
-// 开源版/无 local.properties 时默认为空字符串，用户可在 App「设置 → 设备与密钥」填写自己的 Key
-def localPropsFile = rootProject.file("local.properties")
-def localProps = new Properties()
-if (localPropsFile.exists()) {
-    localPropsFile.withInputStream { localProps.load(it) }
-}
-def builtInAmapAndroidKey = (project.hasProperty("AMAP_ANDROID_KEY")
-        ? project.property("AMAP_ANDROID_KEY")
-        : localProps.getProperty("amap.android.key", "")).toString().trim()
-
-
 android {
     compileSdkVersion 34
     buildToolsVersion "35.0.0"
 
     defaultConfig {
-        applicationId "com.carrot.amapnavi"
+        applicationId "com.carrot.amapnavi.community"
         minSdkVersion 21
         targetSdkVersion 28
-        versionCode 45
-        versionName "1.5.04"
+        versionCode 46
+        versionName "1.5.05"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField "String", "DEFAULT_AMAP_ANDROID_KEY", "\"${builtInAmapAndroidKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
-
         // 只打包真机 ABI：x86/x86_64 仅模拟器需要，传入 -PincludeX86=true 时包含 x86_64 供 Mac 模拟器测试
         ndk {
             if (project.hasProperty("includeX86")) {
@@ -49,16 +35,6 @@ android {
     }
 
     signingConfigs {
-        // 统一 debug 签名：每台电脑的 ~/.android/debug.keystore 各不相同，
-        // 不同机器编出的 debug 包互相覆盖安装会失败(INSTALL_FAILED_UPDATE_INCOMPATIBLE)，
-        // 车上改代码后就得卸载重装。这里固定用仓库内的 debug.keystore，
-        // 保证任意机器编出的 debug 包签名一致，可直接 adb install -r 覆盖。
-        debug {
-            storeFile rootProject.file("debug.keystore")
-            storePassword "android"
-            keyAlias "androiddebugkey"
-            keyPassword "android"
-        }
         release {
             if (keystorePropsFile.exists()) {
                 storeFile rootProject.file(keystoreProps.getProperty("storeFile", "amapnavi.jks"))
@@ -80,9 +56,8 @@ android {
             minifyEnabled false
             //minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            //未签名的 APK 在 Android 7.0+ 无法安装(解析软件包失败)，所以默认用 debug 签名保证能装；
-            //若存在 keystore.properties 则改用 amapnavi.jks 正式签名(可覆盖安装正式签名版本)
-            signingConfig keystorePropsFile.exists() ? signingConfigs.release : signingConfigs.debug
+            // 未配置本机签名时仅生成未签名产物，禁止回退到调试签名。
+            if (keystorePropsFile.exists()) signingConfig signingConfigs.release
         }
     }
 
@@ -105,17 +80,17 @@ android {
     }
 }
 
-// release 产物归档：app/release/AmapNavi-V{versionName}.apk（与历史发布包命名一致）
+// release 产物归档：app/release/AmapNavi-车友版-V{versionName}-空Key.apk（与历史发布包命名一致）
 def releaseArchiveDir = file("$projectDir/release")
 android.applicationVariants.all { variant ->
-    if (variant.buildType.name == 'release') {
+    if (keystorePropsFile.exists() && variant.buildType.name == 'release') {
         variant.outputs.all { output ->
-            outputFileName = "AmapNavi-V${variant.versionName}.apk"
+            outputFileName = "AmapNavi-车友版-V${variant.versionName}-空Key.apk"
         }
     }
 }
 tasks.whenTaskAdded { task ->
-    if (task.name == 'assembleRelease') {
+    if (keystorePropsFile.exists() && task.name == 'assembleRelease') {
         task.doLast {
             copy {
                 from "$buildDir/outputs/apk/release"
@@ -149,7 +124,7 @@ dependencies {
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.16.3'
     implementation "com.squareup.okhttp3:okhttp:4.9.3"
     // 高德官方 Android 导航一体化 SDK（3D地图 + 导航 + 定位 + POI搜索）
-    implementation 'com.amap.api:navi-3dmap-location-search:latest.integration'
+    implementation 'com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1'
     //implementation project(':libuvccamera')
     //implementation project(':usbCameraCommon')
 

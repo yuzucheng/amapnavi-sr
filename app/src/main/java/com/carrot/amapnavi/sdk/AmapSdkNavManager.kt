@@ -644,8 +644,8 @@ object AmapSdkNavManager {
         return JSONObject().apply {
             put("hasKey", key.isNotBlank())
             put("sdkReady", naviInited)
-            put("packageName", AmapSdkConfig.PACKAGE_NAME)
-            put("sha1", AmapSdkConfig.SIGNING_SHA1)
+            put("packageName", context.packageName)
+            put("sha1", AmapSdkConfig.signingSha1(context))
             put("calculating", isCalculating)
             put("navigating", isNavigating)
             put("emulator", isEmulatorMode)

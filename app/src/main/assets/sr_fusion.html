@@ -5685,7 +5685,7 @@
     navi_traffic_assist_time: 10, vision_lane_mode: 1,
     app_speak: false, app_log: true, drive_log_en: true, lane_detect: true, lane_type_publish_en: true,
     c3_ip: '', c3_connected: false,
-    amap_android_key: '', amap_android_pkg: 'com.carrot.amapnavi', amap_android_sha1: '',
+    amap_android_key: '', amap_android_pkg: 'com.carrot.amapnavi.community', amap_android_sha1: '',
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
     amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
@@ -5937,10 +5937,13 @@
       '<div class="set-sec">内置高德 Android 导航 SDK 密钥（无需安装高德地图 App）</div><div class="set-group">' +
       '<div class="set-input-box"><div class="set-name">高德 Android 平台 Key（主导航引擎）</div>' +
       '<div class="set-desc">用于内置搜地点、多路线算路、途经点、电子眼与语音导航。车友可到高德开放平台免费申请个人「Android 平台」Key，按下方包名与 SHA1 填写即可：</div>' +
-      '<div class="set-code-box">包名：' + escHtml(cfgState.amap_android_pkg || 'com.carrot.amapnavi') + '<br>SHA1：' + escHtml(cfgState.amap_android_sha1 || '-') + '</div>' +
+      '<div class="set-code-box">包名：' + escHtml(cfgState.amap_android_pkg || 'com.carrot.amapnavi.community') + '<br>SHA1：' + escHtml(cfgState.amap_android_sha1 || '-') + '</div>' +
       '<div class="set-btn-row" style="margin-top:6px;">' +
       '<button class="set-btn sec" data-custom="copy_pkg">📋 复制包名</button>' +
       '<button class="set-btn sec" data-custom="copy_sha1">📋 复制 SHA1</button></div>' +
+      '<div class="set-desc">高德 SDK 将使用定位信息、设备信息和搜索内容提供定位、算路和导航，导航期间可能持续使用后台位置。不同意可不填 Key。</div>' +
+      '<button class="set-btn sec" data-custom="privacy_amap">查看高德地图开放平台隐私权政策</button>' +
+      '<label style="display:block;padding:12px 0"><input type="checkbox" id="amapConsent"> 我已阅读并同意上述隐私权政策</label>' +
       '<div class="set-input-row"><input class="set-inp" id="inpAndroidKey" placeholder="填入高德 Android 平台 Key" value="' + escHtml(cfgState.amap_android_key) + '">' +
       '<button class="set-btn" data-custom="save_android_key">保存</button></div></div></div>' +
       '<div class="set-sec">高德 Web 3D 融合底图密钥（可选）</div><div class="set-group">' +
@@ -6253,11 +6256,22 @@
           cfgState.c3_ip = ip;
           showHint('正在连接 C3: ' + ip, 2000);
         }
+      } else if (act === 'privacy_amap') {
+        if (hasBridge && window.NavBridge.openAmapPrivacy) window.NavBridge.openAmapPrivacy();
       } else if (act === 'save_android_key') {
-        saveSetting('amap_android_key', document.getElementById('inpAndroidKey').value.trim());
-        showHint('高德 Android 导航 Key 已保存并重载引擎', 2400);
+        var enteredKey = document.getElementById('inpAndroidKey').value.trim();
+        if (enteredKey && !document.getElementById('amapConsent').checked) {
+          showHint('请先阅读并同意高德隐私权政策', 2600);
+          return;
+        }
+        if (!hasBridge || !window.NavBridge.updateSetting) return;
+        try {
+          Object.assign(cfgState, JSON.parse(window.NavBridge.updateSetting('amap_android_key', enteredKey)));
+          if (cfgState.amap_android_key !== enteredKey) throw new Error();
+          showHint(enteredKey ? '已保存，请搜索地点验证 Key' : '已清除，请重启应用', 2600);
+        } catch (e) { showHint('保存失败，请重试', 2200); }
       } else if (act === 'copy_pkg') {
-        var pkg = cfgState.amap_android_pkg || 'com.carrot.amapnavi';
+        var pkg = cfgState.amap_android_pkg || 'com.carrot.amapnavi.community';
         if (hasBridge && window.NavBridge.copyText) window.NavBridge.copyText('包名', pkg);
         showHint('已复制包名：' + pkg, 2000);
       } else if (act === 'copy_sha1') {

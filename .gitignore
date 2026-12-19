@@ -26,3 +26,13 @@ ios/Frameworks/
 ios/*.ipa
 ios/AmapNaviSR.xcodeproj/xcuserdata/
 ios/AmapNaviSR.xcodeproj/project.xcworkspace/xcuserdata/
+
+# 签名和打包产物只保留在本机
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+/app/release/
+/ios/

@@ -1,7 +1,8 @@
 package com.carrot.amapnavi.sdk
 
 import android.content.Context
-import com.carrot.amapnavi.BuildConfig
+import android.content.pm.PackageManager
+import java.security.MessageDigest
 import com.carrot.amapnavi.cpv2.AmapLaneInfo
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,9 +12,7 @@ import kotlin.math.hypot
 /**
  * 内置高德 Android 导航 SDK 配置、偏好与纯逻辑映射（与 Android View 解耦，便于单元测试）。
  *
- * 开源安全原则：
- *  - BuildConfig.DEFAULT_AMAP_ANDROID_KEY 来自被 .gitignore 忽略的 local.properties；
- *  - 公开仓库无 local.properties 时默认为空字符串，用户可在设置页「设备与密钥」填入自己的 Key。
+ * 高德 Android Key 仅从用户设置读取。
  */
 data class AmapSdkRoutePrefs(
     val avoidCongestion: Boolean = true,
@@ -122,15 +121,23 @@ object AmapSdkConfig {
     const val MAX_WAYPOINTS = 3
     const val MAX_HISTORY = 12
 
-    /** 默认发布包签名 SHA1 与包名（展示在设置页，方便开源用户自行申请免费个人 Key） */
-    const val PACKAGE_NAME = "com.carrot.amapnavi"
-    const val SIGNING_SHA1 = "A7:69:C4:F5:0A:4E:63:AC:17:34:62:64:4B:AF:D1:67:A6:EA:D0:9D"
+    @Volatile private var cachedSha1: String? = null
 
-    fun readApiKey(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(PREF_ANDROID_KEY, "")?.trim().orEmpty()
-        return if (saved.isNotEmpty()) saved else BuildConfig.DEFAULT_AMAP_ANDROID_KEY.trim()
+    @Suppress("DEPRECATION")
+    fun signingSha1(context: Context): String {
+        cachedSha1?.let { return it }
+        return runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            val cert = info.signatures?.firstOrNull() ?: return ""
+            MessageDigest.getInstance("SHA-1").digest(cert.toByteArray())
+                .joinToString(":") { "%02X".format(it.toInt() and 255) }
+                .also { cachedSha1 = it }
+        }.getOrDefault("")
     }
+
+    fun readApiKey(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREF_ANDROID_KEY, "")?.trim().orEmpty()
 
     fun saveApiKey(context: Context, key: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

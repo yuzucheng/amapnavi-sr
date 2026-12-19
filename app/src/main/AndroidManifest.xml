@@ -23,7 +23,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -137,17 +137,6 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
-            </intent-filter>
-        </receiver>
-
-        <!-- 调试后门：只接收 adb 发来的 com.carrot.amapnavi.DEBUG 广播，
-             用于车上实时 dump 状态 / 热改参数 / 开关逐帧日志，正常运行不触发 -->
-        <receiver
-            android:name=".DebugReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.carrot.amapnavi.DEBUG"/>
             </intent-filter>
         </receiver>
 
