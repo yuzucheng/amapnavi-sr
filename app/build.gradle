@@ -20,8 +20,8 @@ android {
         applicationId "com.carrot.amapnavi.community"
         minSdkVersion 21
         targetSdkVersion 28
-        versionCode 50
-        versionName "1.5.09"
+        versionCode 51
+        versionName "1.5.10"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 只打包真机 ABI：x86/x86_64 仅模拟器需要，传入 -PincludeX86=true 时包含 x86_64 供 Mac 模拟器测试

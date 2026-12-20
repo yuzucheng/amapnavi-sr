@@ -959,7 +959,7 @@
       </div>
       <div class="set-nav-scroll" id="setNav"></div>
       <div class="set-side-foot">
-        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.09</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
+        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.10</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
         <button class="set-nav-item" id="btnLegacyUi"><span class="set-nav-l"><span class="set-nav-ico">↩</span><span>经典主界面</span></span></button>
       </div>
     </div>
@@ -6672,13 +6672,13 @@
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
     amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
-    app_version: '1.5.09', app_version_code: 50,
+    app_version: '1.5.10', app_version_code: 51,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
   };
 
   var otaState = {
     status: 'idle',
-    localVersion: '1.5.09',
+    localVersion: '1.5.10',
     localCode: 50,
     remoteVersion: '',
     remoteCode: 0,
@@ -6942,7 +6942,7 @@
   }
 
   function getCurrentVersionName() {
-    return (otaState.localVersion || cfgState.app_version || '1.5.09').replace(/^[vV]/, '');
+    return (otaState.localVersion || cfgState.app_version || '1.5.10').replace(/^[vV]/, '');
   }
 
   function formatOtaBytes(n) {
