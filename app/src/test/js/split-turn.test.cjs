@@ -382,3 +382,15 @@ test('uturn camera tracks car continuously and rampRoad never hooks back before 
  assert.equal(lbl.validRoadLabel('左转'),'');
  assert.equal(lbl.validRoadLabel('中州大道南三环立交桥东向西匝道'),'中州大道南三环立交桥东…');
 });
+test('menu displays version badge and OTA modal script parses cleanly',()=>{
+ const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+ assert.ok(scripts.length>=1);
+ for(const src of scripts) new Function(src);
+ assert.ok(html.includes('id="sideVerLabel"'));
+ assert.ok(html.includes("id: 'about'"));
+ assert.ok(html.includes('id="otaModal"'));
+ assert.ok(html.includes('window.onOtaState = function'));
+ assert.ok(html.includes('data-custom="ota_check"'));
+ assert.ok(html.includes('data-custom="ota_download"'));
+ assert.ok(html.includes('data-custom="ota_install"'));
+});

@@ -22,6 +22,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import com.carrot.amapnavi.cpv2.AmapWebRouteClient
 import com.carrot.amapnavi.cpv2.NaviV2Bridge
+import com.carrot.amapnavi.ota.OtaUpdateManager
 import com.carrot.amapnavi.sdk.AmapSdkConfig
 import com.carrot.amapnavi.sdk.AmapSdkNavManager
 import com.carrot.amapnavi.sdk.AmapSdkNaviActivity
@@ -84,6 +85,12 @@ fun MainActivity.setupSrWebView() {
     AmapSdkNavManager.onToast = { msg ->
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
+
+    // 绑定云端 OTA 自动检测与后台下载回调
+    OtaUpdateManager.onStateChanged = { json ->
+        srWebView?.evaluateJavascript("window.onOtaState && window.onOtaState($json)", null)
+    }
+    OtaUpdateManager.scheduleStartupCheck(this)
 
     // 支持启动 Intent 传参或记住的手动 C3 IP（解决模拟器 NAT 无法收到局域网 UDP 广播的问题）
     val intentC3Ip = intent?.getStringExtra("c3_ip")?.trim().orEmpty()
@@ -148,6 +155,8 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
             runOnUiThread { srSplit.pageReady() }
             syncSrThemeAndPrefs()
             deliverPlace()
+            val otaJson = OtaUpdateManager.currentStateJson(this@configureSrWebView)
+            view?.evaluateJavascript("window.onOtaState && window.onOtaState($otaJson)", null)
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -481,6 +490,36 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
                 )
                 AmapSdkNavManager.updateRoutePrefs(this@configureSrWebView, next, recalcIfActive = true)
             }
+        }
+
+        @JavascriptInterface
+        fun otaGetState(): String {
+            return OtaUpdateManager.currentStateJson(this@configureSrWebView)
+        }
+
+        @JavascriptInterface
+        fun otaCheck(manual: Boolean) {
+            OtaUpdateManager.checkForUpdate(this@configureSrWebView, manual = manual)
+        }
+
+        @JavascriptInterface
+        fun otaStartDownload() {
+            OtaUpdateManager.startDownload(this@configureSrWebView)
+        }
+
+        @JavascriptInterface
+        fun otaCancelDownload() {
+            OtaUpdateManager.cancelDownload(this@configureSrWebView)
+        }
+
+        @JavascriptInterface
+        fun otaInstall(): Boolean {
+            return OtaUpdateManager.installDownloadedApk(this@configureSrWebView)
+        }
+
+        @JavascriptInterface
+        fun otaDismissPrompt() {
+            OtaUpdateManager.dismissPrompt()
         }
     }, "NavBridge")
 }
@@ -943,7 +982,10 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("amap_web_key", prefs.getString(AmapWebRouteClient.PREF_API_KEY, "") ?: "")
         put("amap_web_route", prefs.getBoolean(AmapWebRouteClient.PREF_ENABLED, true))
 
-        // 模拟导航状态
+        // 模拟导航状态与版本信息
+        val (verName, verCode) = OtaUpdateManager.localVersionInfo(this@buildFullSettingsJson)
+        put("app_version", verName)
+        put("app_version_code", verCode)
         put("sim_running", SrNavSimulator.running)
         put("sim_mode", SrNavSimulator.mode)
         put("sim_stage", SrNavSimulator.stageLabel)

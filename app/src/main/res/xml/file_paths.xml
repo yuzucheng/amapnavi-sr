@@ -4,6 +4,12 @@
     <external-files-path
         name="logs"
         path="logs/" />
+    <external-files-path
+        name="ota_downloads"
+        path="Download/ota/" />
+    <cache-path
+        name="ota_cache"
+        path="ota/" />
     <!-- 手机存储根目录下的 AmapNavi/（文件管理器可见的日志主目录）；
          path 按前缀匹配，AmapNavi/overtake/ 等子目录一并覆盖 -->
     <external-path

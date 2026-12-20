@@ -430,6 +430,59 @@
     font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px;
     background: rgba(16, 185, 129, 0.14); color: #059669;
   }
+  .set-nav-badge.warn { background: rgba(239, 68, 68, 0.15); color: #dc2626; }
+  body.theme-night .set-nav-badge.warn { background: rgba(239, 68, 68, 0.24); color: #fca5a5; }
+  .set-nav-badge.blue { background: rgba(37, 99, 235, 0.14); color: #2563eb; }
+  body.theme-night .set-nav-badge.blue { background: rgba(59, 130, 246, 0.24); color: #93c5fd; }
+  .pd-btn { position: relative; }
+  .ota-dot {
+    display: none; position: absolute; top: 4px; right: 5px;
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #ef4444; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+  }
+  body.theme-night .ota-dot { box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.9); }
+  .ota-dot.show { display: block; }
+  .ota-dot.downloading { background: #2563eb; }
+  .ota-dot.ready { background: #10b981; }
+  .ota-backdrop {
+    position: absolute; inset: 0; z-index: 40;
+    background: rgba(8, 16, 28, 0.42);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .ota-backdrop.open { display: flex; }
+  .ota-card {
+    width: 100%; max-width: 420px; border-radius: 18px; padding: 18px 18px 16px;
+    background: #ffffff; color: #111827;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.30);
+    animation: sheetUp .18s ease;
+  }
+  body.theme-night .ota-card {
+    background: #101c30; color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.22);
+  }
+  .ota-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .ota-title { font-size: 16px; font-weight: 800; }
+  .ota-sub { font-size: 12px; color: #64748b; margin-top: 3px; }
+  body.theme-night .ota-sub { color: #94a3b8; }
+  .ota-log {
+    margin-top: 12px; padding: 10px 12px; border-radius: 11px;
+    background: rgba(15, 23, 42, 0.045); color: #334155;
+    font-size: 12.5px; line-height: 1.55; white-space: pre-wrap;
+    max-height: 160px; overflow-y: auto;
+  }
+  body.theme-night .ota-log { background: rgba(148, 163, 184, 0.10); color: #cbd5e1; }
+  .ota-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .ota-actions .set-btn { padding: 8px 16px; font-size: 12.5px; }
+  .ota-prog-wrap {
+    margin-top: 8px; width: 100%; height: 7px; border-radius: 999px; overflow: hidden;
+    background: rgba(148, 163, 184, 0.24);
+  }
+  .ota-prog-bar {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb, #10b981);
+    transition: width .22s ease;
+  }
   .set-nav-arrow { font-size: 11px; color: #94a3b8; transition: transform .16s ease; }
   .set-nav-item.expanded .set-nav-arrow { transform: rotate(90deg); }
   .set-sub-list {
@@ -849,7 +902,7 @@
       <button class="q-sq on" id="btnOvtSq" data-act="toggle_overtake"><b>⚡</b>超车开</button>
     </div>
     <div class="pill-dock">
-      <button class="pd-btn" data-act="open_menu"><i>☰</i>菜单</button>
+      <button class="pd-btn" id="btnMenu" data-act="open_menu"><i>☰</i>菜单<span class="ota-dot" id="menuOtaDot"></span></button>
       <button class="pd-btn" id="btnFit" data-act="toggle_mode"><i>🗺️</i>全览</button>
       <button class="pd-btn" id="btnTheme" data-act="toggle_theme"><i>🌙</i>夜间</button>
       <button class="pd-btn" data-act="open_search"><i>🔍</i>搜地点</button>
@@ -906,6 +959,7 @@
       </div>
       <div class="set-nav-scroll" id="setNav"></div>
       <div class="set-side-foot">
+        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.07</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
         <button class="set-nav-item" id="btnLegacyUi"><span class="set-nav-l"><span class="set-nav-ico">↩</span><span>经典主界面</span></span></button>
       </div>
     </div>
@@ -915,6 +969,24 @@
         <button class="sheet-close" data-close="menuModal">✕</button>
       </div>
       <div class="set-body" id="setBody"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Non-blocking OTA Update Prompt Modal -->
+<div class="ota-backdrop" id="otaModal">
+  <div class="ota-card">
+    <div class="ota-head">
+      <div>
+        <div class="ota-title" id="otaTitle">发现新版本</div>
+        <div class="ota-sub" id="otaSub"></div>
+      </div>
+      <button class="sheet-close" id="otaCloseBtn">✕</button>
+    </div>
+    <div class="ota-log" id="otaChangelog"></div>
+    <div class="ota-actions">
+      <button class="set-btn sec" id="otaCancelBtn">取消</button>
+      <button class="set-btn" id="otaPrimaryBtn">下载更新</button>
     </div>
   </div>
 </div>
@@ -6385,7 +6457,27 @@
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
     amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
+    app_version: '1.5.07', app_version_code: 48,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
+  };
+
+  var otaState = {
+    status: 'idle',
+    localVersion: '1.5.07',
+    localCode: 48,
+    remoteVersion: '',
+    remoteCode: 0,
+    apkUrl: '',
+    changelog: '',
+    sizeBytes: 0,
+    downloadedBytes: 0,
+    progress: 0,
+    error: '',
+    checkedAtMs: 0,
+    manual: false,
+    promptUser: false,
+    promptKind: '',
+    force: false
   };
 
   function pullSettings() {
@@ -6426,7 +6518,8 @@
     { grp: '画面与连接', items: [
       { id: 'display', ico: '🎨', label: '外观与画面' },
       { id: 'connect', ico: '📡', label: '设备与密钥' },
-      { id: 'diag', ico: '📊', label: '实时诊断' }
+      { id: 'diag', ico: '📊', label: '实时诊断' },
+      { id: 'about', ico: '⬆️', label: '版本与更新' }
     ]}
   ];
 
@@ -6558,7 +6651,8 @@
       ]}
     ]},
     connect: { title: '设备与密钥', custom: 'connect' },
-    diag: { title: '实时诊断与日志', custom: 'diag' }
+    diag: { title: '实时诊断与日志', custom: 'diag' },
+    about: { title: '版本与更新', custom: 'about' }
   };
 
   function escHtml(s) {
@@ -6611,8 +6705,17 @@
           });
           html += '</div>';
         } else {
-          var badge = it.id === 'simnav' && cfgState.sim_running ? '<span class="set-nav-badge">运行中</span>'
-            : (it.badge ? '<span class="set-nav-badge">' + escHtml(it.badge) + '</span>' : '');
+          var badge = '';
+          if (it.id === 'simnav' && cfgState.sim_running) {
+            badge = '<span class="set-nav-badge">运行中</span>';
+          } else if (it.id === 'about') {
+            if (otaState.status === 'available') badge = '<span class="set-nav-badge warn">新版本</span>';
+            else if (otaState.status === 'downloading') badge = '<span class="set-nav-badge blue">' + Math.max(0, Math.min(100, otaState.progress || 0)) + '%</span>';
+            else if (otaState.status === 'ready') badge = '<span class="set-nav-badge">待安装</span>';
+            else badge = '<span class="set-nav-badge">V' + escHtml(getCurrentVersionName()) + '</span>';
+          } else if (it.badge) {
+            badge = '<span class="set-nav-badge">' + escHtml(it.badge) + '</span>';
+          }
           html += '<button class="set-nav-item' + (activePage === it.id && !searchQuery ? ' active' : '') + '" data-nav-page="' + it.id + '">' +
             '<span class="set-nav-l"><span class="set-nav-ico">' + it.ico + '</span><span>' + escHtml(it.label) + '</span></span>' +
             badge + '</button>';
@@ -6620,7 +6723,179 @@
       });
     });
     nav.innerHTML = html;
+    syncOtaBadges();
   }
+
+  function getCurrentVersionName() {
+    return (otaState.localVersion || cfgState.app_version || '1.5.07').replace(/^[vV]/, '');
+  }
+
+  function formatOtaBytes(n) {
+    if (!n || n <= 0) return '';
+    var mb = n / (1024 * 1024);
+    return mb >= 1 ? (mb.toFixed(1) + ' MB') : (Math.max(1, Math.round(n / 1024)) + ' KB');
+  }
+
+  function syncOtaBadges() {
+    var ver = getCurrentVersionName();
+    var sideLbl = document.getElementById('sideVerLabel');
+    if (sideLbl) sideLbl.textContent = 'V' + ver;
+    var sideBtn = document.getElementById('btnSideVer');
+    if (sideBtn) sideBtn.classList.toggle('active', activePage === 'about' && !searchQuery);
+    var sideBadge = document.getElementById('sideVerBadge');
+    var menuDot = document.getElementById('menuOtaDot');
+    var st = otaState.status || 'idle';
+    if (sideBadge) {
+      sideBadge.className = 'set-nav-badge';
+      if (st === 'available') {
+        sideBadge.textContent = '新版本';
+        sideBadge.classList.add('warn');
+        sideBadge.style.display = '';
+      } else if (st === 'downloading') {
+        sideBadge.textContent = (otaState.progress || 0) + '%';
+        sideBadge.classList.add('blue');
+        sideBadge.style.display = '';
+      } else if (st === 'ready') {
+        sideBadge.textContent = '待安装';
+        sideBadge.style.display = '';
+      } else {
+        sideBadge.style.display = 'none';
+      }
+    }
+    if (menuDot) {
+      menuDot.className = 'ota-dot';
+      if (st === 'available') menuDot.classList.add('show');
+      else if (st === 'downloading') menuDot.classList.add('show', 'downloading');
+      else if (st === 'ready') menuDot.classList.add('show', 'ready');
+    }
+  }
+
+  function renderAboutPage() {
+    var ver = getCurrentVersionName();
+    var code = otaState.localCode || cfgState.app_version_code || 48;
+    var st = otaState.status || 'idle';
+    var badgeTxt = '未检测';
+    var badgeCls = 'set-nav-badge';
+    var statusDesc = '点击下方「检测更新」获取服务器最新版本';
+    if (st === 'checking') {
+      badgeTxt = '检测中';
+      badgeCls = 'set-nav-badge blue';
+      statusDesc = '正在连接服务器检查新版本...';
+    } else if (st === 'up_to_date') {
+      badgeTxt = '已是最新';
+      statusDesc = '当前 V' + ver + ' 已是最新版本';
+    } else if (st === 'available') {
+      badgeTxt = 'V' + (otaState.remoteVersion || '');
+      badgeCls = 'set-nav-badge warn';
+      var sz = formatOtaBytes(otaState.sizeBytes);
+      statusDesc = '发现新版本 V' + (otaState.remoteVersion || '') + (sz ? ('（' + sz + '）') : '') + '，点击下载后将在后台静默下载，不影响导航';
+    } else if (st === 'downloading') {
+      var pct = Math.max(0, Math.min(100, otaState.progress || 0));
+      badgeTxt = pct + '%';
+      badgeCls = 'set-nav-badge blue';
+      var dl = formatOtaBytes(otaState.downloadedBytes);
+      var tot = formatOtaBytes(otaState.sizeBytes);
+      statusDesc = '后台下载 V' + (otaState.remoteVersion || '') + ' 中（' + pct + '%' + (dl && tot ? (' · ' + dl + ' / ' + tot) : '') + '），可随时关闭菜单继续导航';
+    } else if (st === 'ready') {
+      badgeTxt = '待安装';
+      statusDesc = '新版本 V' + (otaState.remoteVersion || '') + ' 已下载并校验通过，点击「立即安装」完成升级';
+    } else if (st === 'error') {
+      badgeTxt = '失败';
+      badgeCls = 'set-nav-badge warn';
+      statusDesc = otaState.error || '版本检测或下载失败，请稍后重试';
+    }
+
+    var progHtml = '';
+    if (st === 'downloading') {
+      var p = Math.max(0, Math.min(100, otaState.progress || 0));
+      progHtml = '<div style="padding:0 16px 12px;"><div class="ota-prog-wrap"><div class="ota-prog-bar" style="width:' + p + '%;"></div></div></div>';
+    }
+
+    var btns = '<button class="set-btn sec" data-custom="ota_check"' + (st === 'checking' || st === 'downloading' ? ' disabled style="opacity:.55;"' : '') + '>🔍 检测更新</button>';
+    if (st === 'available' || (st === 'error' && otaState.apkUrl)) {
+      btns += '<button class="set-btn" data-custom="ota_download">⬇️ 后台下载更新</button>';
+    } else if (st === 'downloading') {
+      btns += '<button class="set-btn red" data-custom="ota_cancel">✕ 取消下载</button>';
+    } else if (st === 'ready') {
+      btns += '<button class="set-btn green" data-custom="ota_install">📦 立即安装 V' + escHtml(otaState.remoteVersion || '') + '</button>';
+    }
+
+    var logSec = '';
+    if (otaState.changelog) {
+      logSec = '<div class="set-sec">更新说明</div><div class="set-group"><div style="padding:12px 16px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;">' + escHtml(otaState.changelog) + '</div></div>';
+    }
+
+    return '<div class="set-sec">应用版本</div><div class="set-group">' +
+      '<div class="set-row"><div class="set-txt"><div class="set-name">AmapNavi SR</div><div class="set-desc">版本号末尾十进一递增（如 1.5.09 → 1.5.10）</div></div>' +
+      '<div class="set-row-r"><span class="set-nav-badge">V' + escHtml(ver) + ' · Build ' + escHtml(code) + '</span></div></div></div>' +
+      '<div class="set-sec">在线 OTA 升级</div><div class="set-group">' +
+      '<div class="set-row"><div class="set-txt"><div class="set-name">更新状态</div><div class="set-desc">' + escHtml(statusDesc) + '</div></div>' +
+      '<div class="set-row-r"><span class="' + badgeCls + '">' + escHtml(badgeTxt) + '</span></div></div>' +
+      progHtml + '</div>' +
+      '<div class="set-btn-row">' + btns + '</div>' +
+      logSec;
+  }
+
+  function renderOtaPrompt() {
+    var modal = document.getElementById('otaModal');
+    if (!modal) return;
+    if (!otaState.promptUser || (otaState.promptKind !== 'available' && otaState.promptKind !== 'ready')) {
+      modal.classList.remove('open');
+      return;
+    }
+    var titleEl = document.getElementById('otaTitle');
+    var subEl = document.getElementById('otaSub');
+    var logEl = document.getElementById('otaChangelog');
+    var cancelBtn = document.getElementById('otaCancelBtn');
+    var primaryBtn = document.getElementById('otaPrimaryBtn');
+    var sz = formatOtaBytes(otaState.sizeBytes);
+    if (otaState.promptKind === 'ready') {
+      titleEl.textContent = 'V' + (otaState.remoteVersion || '') + ' 下载完成';
+      subEl.textContent = '安装包已校验通过，是否立即安装更新？';
+      logEl.textContent = otaState.changelog || '点击「立即安装」将唤起系统安装器覆盖升级，设置与 Key 会完整保留。';
+      primaryBtn.textContent = '立即安装';
+      primaryBtn.className = 'set-btn green';
+      cancelBtn.textContent = '稍后';
+    } else {
+      titleEl.textContent = '发现新版本 V' + (otaState.remoteVersion || '');
+      subEl.textContent = '当前 V' + getCurrentVersionName() + (sz ? (' · 更新包 ' + sz) : '') + ' · 后台下载不影响导航';
+      logEl.textContent = otaState.changelog || '包含最新功能优化与问题修复，建议更新。';
+      primaryBtn.textContent = '下载更新';
+      primaryBtn.className = 'set-btn';
+      cancelBtn.textContent = '取消';
+    }
+    modal.classList.add('open');
+  }
+
+  function closeOtaPrompt(dismissRemote) {
+    var modal = document.getElementById('otaModal');
+    if (modal) modal.classList.remove('open');
+    otaState.promptUser = false;
+    otaState.promptKind = '';
+    if (dismissRemote && hasBridge && window.NavBridge && window.NavBridge.otaDismissPrompt) {
+      try { window.NavBridge.otaDismissPrompt(); } catch (e) {}
+    }
+  }
+
+  window.onOtaState = function (st) {
+    if (!st) return;
+    var prevStatus = otaState.status;
+    Object.assign(otaState, st);
+    if (st.localVersion) cfgState.app_version = st.localVersion;
+    if (st.localCode) cfgState.app_version_code = st.localCode;
+    syncOtaBadges();
+    renderOtaPrompt();
+    if (document.getElementById('menuModal').classList.contains('open')) {
+      renderSidebar();
+      if (!searchQuery && activePage === 'about') {
+        renderRightPane();
+      }
+    }
+    if (st.manual && prevStatus === 'checking') {
+      if (st.status === 'up_to_date') showHint('当前 V' + getCurrentVersionName() + ' 已是最新版本', 2400);
+      else if (st.status === 'error' && st.error) showHint(st.error, 2800);
+    }
+  };
 
   function renderConnectPage() {
     var c3Status = cfgState.c3_connected ? ('已连接 · ' + Math.round(target.hz || 0) + 'Hz') : '等待发现 / 可手动输入 IP';
@@ -6729,6 +7004,7 @@
     subEl.textContent = '';
     if (meta.custom === 'connect') { body.innerHTML = renderConnectPage(); return; }
     if (meta.custom === 'diag') { body.innerHTML = renderDiagPage(); return; }
+    if (meta.custom === 'about') { body.innerHTML = renderAboutPage(); return; }
 
     var html = '';
     (meta.sections || []).forEach(function (s) {
@@ -7002,9 +7278,53 @@
       } else if (act === 'open_c3_web') {
         closeModal('menuModal');
         dispatch('open_c3_web', 'C3 网页端');
+      } else if (act === 'ota_check') {
+        if (hasBridge && window.NavBridge && window.NavBridge.otaCheck) {
+          window.NavBridge.otaCheck(true);
+        } else {
+          showHint('当前为预览环境，请在手机端检测更新', 2000);
+        }
+      } else if (act === 'ota_download') {
+        if (hasBridge && window.NavBridge && window.NavBridge.otaStartDownload) {
+          window.NavBridge.otaStartDownload();
+        }
+      } else if (act === 'ota_cancel') {
+        if (hasBridge && window.NavBridge && window.NavBridge.otaCancelDownload) {
+          window.NavBridge.otaCancelDownload();
+        }
+      } else if (act === 'ota_install') {
+        if (hasBridge && window.NavBridge && window.NavBridge.otaInstall) {
+          window.NavBridge.otaInstall();
+        }
       }
     }
   });
+
+  (function bindOtaModalEvents() {
+    var cancelBtn = document.getElementById('otaCancelBtn');
+    var closeBtn = document.getElementById('otaCloseBtn');
+    var primaryBtn = document.getElementById('otaPrimaryBtn');
+    var backdrop = document.getElementById('otaModal');
+    if (cancelBtn) cancelBtn.addEventListener('click', function () { closeOtaPrompt(true); });
+    if (closeBtn) closeBtn.addEventListener('click', function () { closeOtaPrompt(true); });
+    if (backdrop) backdrop.addEventListener('click', function (ev) { if (ev.target === backdrop) closeOtaPrompt(true); });
+    if (primaryBtn) {
+      primaryBtn.addEventListener('click', function () {
+        var kind = otaState.promptKind;
+        closeOtaPrompt(false);
+        if (kind === 'ready') {
+          if (hasBridge && window.NavBridge && window.NavBridge.otaInstall) window.NavBridge.otaInstall();
+        } else {
+          if (hasBridge && window.NavBridge && window.NavBridge.otaStartDownload) window.NavBridge.otaStartDownload();
+        }
+      });
+    }
+    if (hasBridge && window.NavBridge && window.NavBridge.otaGetState) {
+      try { window.onOtaState(JSON.parse(window.NavBridge.otaGetState())); } catch (e) {}
+    } else {
+      syncOtaBadges();
+    }
+  })();
 
   document.getElementById('menuModal').addEventListener('change', function (ev) {
     var sel = ev.target.closest('[data-sel]'); if (!sel) return;
