@@ -475,3 +475,30 @@ test('multi-lane turns align outgoing road with cross-street curb from every lan
  assert.ok(html.includes('cam.leadArcCut = leadArcCut;'));
  assert.ok(html.includes('if(seam>-22){'));
 });
+test('next service area formatter, facility decoder, sorting and HUD wiring',()=>{
+ const env={window:{},clamp:(v,a,b)=>Math.min(Math.max(v,a),b)};
+ vm.runInNewContext(html.slice(html.indexOf('  function computeNavProgress('),html.indexOf('  function updateHudDom(')),env);
+ assert.equal(env.formatServiceAreaDist(18420),'18.4公里');
+ assert.equal(env.formatServiceAreaDist(125400),'125公里');
+ assert.equal(env.formatServiceAreaDist(853),'850米');
+ assert.equal(env.formatServiceAreaEta(720),'12分');
+ assert.equal(env.formatServiceAreaEta(4500),'1时15分');
+ assert.equal(env.formatServiceAreaEta(0),'');
+ const facs=env.decodeServiceAreaFacilities(1|4|64|2);
+ assert.deepEqual(Array.from(facs,f=>f.lbl),['加油','充电','卫生间','餐饮']);
+ const list=env.normalizeServiceAreas({active:true,serviceAreas:[
+   {name:'虎门服务区',distM:46200,timeSec:1680,detail:5},
+   {name:'已过服务区',distM:10,timeSec:5,detail:1},
+   {name:'东莞服务区',distM:18420,timeSec:720,detail:71,lat:22.98,lon:113.76},
+   {name:'厚街服务区',distM:81000,timeSec:3000,detail:3},
+   {name:'第四个服务区',distM:120000,timeSec:4200,detail:1}
+ ]});
+ assert.equal(list.length,3);
+ assert.equal(list[0].name,'东莞服务区');
+ assert.equal(list[1].name,'虎门服务区');
+ assert.equal(list[2].name,'厚街服务区');
+ assert.equal(env.normalizeServiceAreas({active:false,serviceAreas:[{name:'东莞服务区',distM:18420}]}).length,0);
+ assert.ok(html.includes('id="sapaCard"'));
+ assert.ok(html.includes('.sr-split .sapa-card'));
+ assert.ok(!html.includes('.sr-split .sapa-card { display:none'));
+});

@@ -95,21 +95,28 @@ object SrStateAssembler {
         val c3OrUdpKph = if (hasCompact || hasFreshUdp) {
             (carState?.num("vEgoCluster")?.takeIf { it > 0.05f }
                 ?: carState?.num("vEgo")?.takeIf { it >= 0f })?.let { it * 3.6f }
-                ?: op.vEgo?.toFloat()
+                ?: if (op.isOnroad) op.vEgo?.toFloat() else null
         } else {
             null
         }
+        val phoneGpsKph = PhoneLocationClient.latest(nowMs = now, ttlMs = 6000L)
+            ?.speedKph?.toFloat()?.takeIf { it.isFinite() && it >= 0f }
+        val sdkBgFresh = (now - AmapSdkNavManager.currentSpeedUpdatedAtMs) in 0L..6000L
         val sdkSpeedKph = when {
             AmapSdkNavManager.isNavigating && AmapSdkNavManager.currentSpeedKph > 0.5f ->
                 AmapSdkNavManager.currentSpeedKph
             AmapSdkNavManager.isNavigating && AmapSdkNavManager.isEmulatorMode ->
                 com.carrot.amapnavi.sdk.AmapSdkConfig.readRoutePrefs(act).emulatorSpeedKph.toFloat()
-            AmapSdkNavManager.currentSpeedKph > 0.5f ->
+            sdkBgFresh && AmapSdkNavManager.currentSpeedKph > 0.5f ->
                 AmapSdkNavManager.currentSpeedKph
             else -> null
         }
-        val vEgoKph = c3OrUdpKph ?: if(AmapSdkNavManager.arrived && AmapSdkNavManager.arrivedInSimulation)0f
-            else sdkSpeedKph ?: carStateFallbackKph()
+        val liveRealKph = c3OrUdpKph ?: phoneGpsKph ?: sdkSpeedKph
+        if (AmapSdkNavManager.arrived && !AmapSdkNavManager.isNavigating && (liveRealKph ?: 0f) > 3.5f) {
+            AmapSdkNavManager.clearArrivedState()
+        }
+        val vEgoKph = c3OrUdpKph ?: if (AmapSdkNavManager.arrived && AmapSdkNavManager.arrivedInSimulation) 0f
+            else sdkSpeedKph ?: phoneGpsKph ?: carStateFallbackKph()
 
         // openpilot vCruiseCluster 为 km/h，未激活/未设定哨兵值为 255（需过滤 >= 250）
         val rawCruiseKph = controls?.num("vCruiseCluster")?.takeIf { it in 1f..249f }
@@ -305,18 +312,29 @@ object SrStateAssembler {
         val edges = modelV2?.listOfMaps("roadEdges")
         val edgeStds = modelV2?.floatList("roadEdgeStds")
 
+        val yL0 = if (p0 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(0), 6f) else null
         val yL1 = if (p1 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(1), 6f) else null
         val yR1 = if (p2 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(2), 6f) else null
+        val yR3 = if (p3 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(3), 6f) else null
         val yEdgeL = sampleXyzYAt(edges?.getOrNull(0), 10f)
         val yEdgeR = sampleXyzYAt(edges?.getOrNull(1), 10f)
         val edgeStdL = edgeStds?.getOrNull(0) ?: 9f
         val edgeStdR = edgeStds?.getOrNull(1) ?: 9f
 
+        val leftSolidEdge = (leftLineType == 1) && p0 < 0.22f
+        val rightSolidEdge = (rightLineType == 1) && p3 < 0.22f
+        val guardedNavEgoHint = when {
+            leftSolidEdge && navEgoHint != null && navEgoHint > 0 -> null
+            rightSolidEdge && effectiveNavCnt > 0 && navEgoHint != null && navEgoHint < effectiveNavCnt - 1 -> null
+            else -> navEgoHint
+        }
+        val curRoadName = act.naviState.szPosRoadName.orEmpty()
+
         val stab = SrLaneStabilizer.update(
             SrLaneStabilizer.Input(
                 nowMs = now,
                 navCnt = effectiveNavCnt,
-                navEgoIdxHint = navEgoHint,
+                navEgoIdxHint = guardedNavEgoHint,
                 isHighway = act.rawRoadType==0 || act.rawRoadType==6,
                 generation=if(AmapSdkNavManager.isNavigating)AmapSdkNavManager.activeRouteGeneration else -1L,
                 manual=manualCnt in 1..6,
@@ -332,6 +350,11 @@ object SrStateAssembler {
                 laneChangeState = rawLcState,
                 laneChangeDir = rawLcDir,
                 neighbors = neighbors,
+                yL0 = yL0,
+                yR3 = yR3,
+                leftSolid = (leftLineType == 1),
+                rightSolid = (rightLineType == 1),
+                roadName = curRoadName,
             )
         )
         val resolvedLaneCount = stab.laneCount
@@ -346,7 +369,6 @@ object SrStateAssembler {
         // ── 6. 超车 / 返回 / 预警状态 ─────────────────────────────
         val overtakeJson = buildOvertakeJson(act, selfdrive, leftBlinker, rightBlinker, leftBlind, rightBlind, aEgo)
 
-        val curRoadName = act.naviState.szPosRoadName.orEmpty()
         val code=if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.srStep()?.roadCode else act.rawRoadType
         val roadClass=com.carrot.amapnavi.sdk.SrRoadContext.category(code)
         val hasEmergencyLane = (roadClass == "highway")
@@ -964,6 +986,24 @@ object SrStateAssembler {
                 if (active && AmapSdkNavManager.isNavigating) {
                     AmapSdkNavManager.trafficBarSegs.forEach { (st, len) ->
                         put(JSONArray().put(st).put(len))
+                    }
+                }
+            })
+            put("serviceAreas", JSONArray().apply {
+                if (active && AmapSdkNavManager.isNavigating) {
+                    AmapSdkNavManager.liveServiceAreas().forEach { sa ->
+                        put(JSONObject().apply {
+                            put("name", sa.name)
+                            put("distM", sa.remainDistM)
+                            put("timeSec", sa.remainTimeSec)
+                            put("type", sa.type)
+                            put("detail", sa.detail)
+                            if (sa.poiId.isNotEmpty()) put("poiId", sa.poiId)
+                            if (sa.lat != null && sa.lon != null) {
+                                put("lat", sa.lat)
+                                put("lon", sa.lon)
+                            }
+                        })
                     }
                 }
             })

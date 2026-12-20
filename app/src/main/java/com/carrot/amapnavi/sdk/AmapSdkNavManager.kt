@@ -92,6 +92,18 @@ object AmapSdkNavManager {
         private set
     @Volatile var currentSpeedKph: Float = 0f
         private set
+    @Volatile var currentSpeedUpdatedAtMs: Long = 0L
+        private set
+    @Volatile private var lastBgLocLat: Double = Double.NaN
+    @Volatile private var lastBgLocLon: Double = Double.NaN
+    @Volatile private var lastBgLocMs: Long = 0L
+
+    fun clearArrivedState() {
+        if (arrived || arrivedInSimulation) {
+            arrived = false
+            arrivedInSimulation = false
+        }
+    }
 
     // 导航规划与运行状态
     @Volatile var isCalculating: Boolean = false
@@ -154,6 +166,39 @@ object AmapSdkNavManager {
         private set
     @Volatile var trafficBarSegs: List<Pair<Int, Int>> = emptyList()
         private set
+    data class AmapSdkServiceArea(
+        val name: String,
+        val remainDistM: Int,
+        val remainTimeSec: Int,
+        val type: Int,
+        val detail: Int,
+        val poiId: String,
+        val lat: Double?,
+        val lon: Double?,
+    )
+    @Volatile private var rawServiceAreas: List<AmapSdkServiceArea> = emptyList()
+    @Volatile private var serviceAreaAnchorRouteRemainM: Int = -1
+    fun liveServiceAreas(): List<AmapSdkServiceArea> {
+        if (!isNavigating) return emptyList()
+        val items = rawServiceAreas
+        if (items.isEmpty()) return emptyList()
+        val anchor = serviceAreaAnchorRouteRemainM
+        val curRem = latestRemainDistM
+        val traveled = if (anchor > 0 && curRem >= 0) (anchor - curRem).coerceAtLeast(0) else 0
+        val out = ArrayList<AmapSdkServiceArea>(minOf(items.size, 3))
+        for (item in items) {
+            val liveDist = item.remainDistM - traveled
+            if (liveDist <= 20) continue
+            val liveTime = if (item.remainDistM > 0 && item.remainTimeSec > 0) {
+                (item.remainTimeSec.toDouble() * liveDist / item.remainDistM).toInt().coerceAtLeast(10)
+            } else {
+                item.remainTimeSec.coerceAtLeast(0)
+            }
+            out.add(item.copy(remainDistM = liveDist, remainTimeSec = liveTime))
+            if (out.size >= 3) break
+        }
+        return out
+    }
     @Volatile private var lastTrafficBarFetchMs: Long = 0L
     @Volatile private var curCoordIndex: Int = 0
     @Volatile private var activeRoadClass: Int = 8
@@ -254,7 +299,7 @@ object AmapSdkNavManager {
             val client = AMapLocationClient(ctx)
             val opt = AMapLocationClientOption().apply {
                 locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
-                interval = 3000L
+                interval = 1000L
                 isNeedAddress = true
                 isOnceLocation = false
             }
@@ -270,13 +315,28 @@ object AmapSdkNavManager {
     private fun onAmapLocation(loc: AMapLocation?) {
         if (loc == null || loc.errorCode != 0) return
         if (loc.latitude in 0.8..55.9 && loc.longitude in 72.0..137.9) {
+            val nowMs = System.currentTimeMillis()
             currentLatGcj = loc.latitude
             currentLonGcj = loc.longitude
             if (!loc.city.isNullOrBlank()) currentCity = loc.city
             if (!loc.cityCode.isNullOrBlank()) currentCityCode = loc.cityCode
             if (!isNavigating) {
-                currentBearing = loc.bearing
-                currentSpeedKph = loc.speed * 3.6f
+                if (loc.bearing.isFinite() && loc.bearing > 0f) currentBearing = loc.bearing
+                var spdKph = if (loc.speed.isFinite() && loc.speed >= 0f) loc.speed * 3.6f else 0f
+                if (spdKph < 0.8f && lastBgLocMs > 0L && lastBgLocLat.isFinite() && loc.accuracy in 0.1f..25f) {
+                    val dtSec = (nowMs - lastBgLocMs) / 1000.0
+                    if (dtSec in 0.5..6.0) {
+                        val dy = (loc.latitude - lastBgLocLat) * 111320.0
+                        val dx = (loc.longitude - lastBgLocLon) * 111320.0 * kotlin.math.cos(Math.toRadians(loc.latitude))
+                        val distM = kotlin.math.hypot(dx, dy)
+                        if (distM >= 2.5) spdKph = ((distM / dtSec) * 3.6).toFloat().coerceIn(0f, 200f)
+                    }
+                }
+                currentSpeedKph = if (spdKph < 0.8f) 0f else spdKph
+                currentSpeedUpdatedAtMs = nowMs
+                lastBgLocLat = loc.latitude
+                lastBgLocLon = loc.longitude
+                lastBgLocMs = nowMs
             }
         }
     }
@@ -455,6 +515,7 @@ object AmapSdkNavManager {
         runCatching { navi.setTrafficInfoUpdateEnabled(prefs.trafficBroadcast) }
         runCatching { navi.setTrafficStatusUpdateEnabled(true) }
         runCatching { navi.setTrafficSignalEnable(prefs.trafficSignalEnabled) }
+        runCatching { navi.setServiceAreaDetailsEnable(true) }
         runCatching { navi.setEmulatorNaviSpeed(prefs.emulatorSpeedKph) }
         runCatching {
             val setting = navi.naviSetting
@@ -596,6 +657,8 @@ object AmapSdkNavManager {
                 ?: 0
             tripTotalDistM = initTotal
             latestRemainDistM = if (initTotal > 0) initTotal else -1
+            rawServiceAreas = emptyList()
+            serviceAreaAnchorRouteRemainM = -1
             refreshTrafficBar(navi, initTotal, force = true)
             lastStatusMsg = if (emulator) "模拟导航进行中" else "实时导航进行中"
             notifyHostStart(navi.naviPath)
@@ -633,6 +696,8 @@ object AmapSdkNavManager {
         } else {
             latestRemainDistM = 0
         }
+        rawServiceAreas = emptyList()
+        serviceAreaAnchorRouteRemainM = -1
         if (clearPlan) {
             activeDest = null
             waypoints = emptyList()
@@ -944,6 +1009,7 @@ object AmapSdkNavManager {
             currentLonGcj = lon
             currentBearing = loc.bearing
             currentSpeedKph = loc.speed
+            currentSpeedUpdatedAtMs = System.currentTimeMillis()
             curCoordIndex = loc.curPointIndex.coerceAtLeast(0)
 
             // 记录行驶轨迹（最多 240 点）
@@ -1244,7 +1310,39 @@ object AmapSdkNavManager {
             }
         }
 
-        override fun onServiceAreaUpdate(infoArray: Array<AMapServiceAreaInfo>?) = Unit
+        override fun onServiceAreaUpdate(infoArray: Array<AMapServiceAreaInfo>?) {
+            if (infoArray == null) return
+            val parsed = ArrayList<AmapSdkServiceArea>()
+            val seen = HashSet<String>()
+            for (info in infoArray) {
+                val rawName = info.name?.trim().orEmpty()
+                if (rawName.isEmpty()) continue
+                val dist = info.remainDist
+                if (dist <= 0) continue
+                val isServiceArea = info.type == 0 || rawName.contains("服务区") || rawName.contains("停车区")
+                if (!isServiceArea) continue
+                val key = info.poiId?.takeIf { it.isNotBlank() } ?: rawName
+                if (!seen.add(key)) continue
+                val coord = info.coordinate
+                val lat = coord?.latitude?.takeIf { it in 0.8..55.9 }
+                val lon = coord?.longitude?.takeIf { it in 72.0..137.9 }
+                parsed.add(
+                    AmapSdkServiceArea(
+                        name = rawName,
+                        remainDistM = dist,
+                        remainTimeSec = info.remainTime.coerceAtLeast(0),
+                        type = info.type,
+                        detail = info.detail,
+                        poiId = info.poiId.orEmpty(),
+                        lat = lat,
+                        lon = lon,
+                    )
+                )
+            }
+            parsed.sortBy { it.remainDistM }
+            rawServiceAreas = parsed
+            serviceAreaAnchorRouteRemainM = latestRemainDistM
+        }
         override fun showCross(cross: AMapNaviCross?) = crossEvent(1,cross!=null)
         override fun hideCross() = crossEvent(1,false)
         override fun showModeCross(cross: AMapModelCross?) = crossEvent(2,cross!=null)
@@ -1379,6 +1477,8 @@ object AmapSdkNavManager {
         activeRouteGeneration += 1L
         if (isNavigating) {
             resetSectionLimit()
+            rawServiceAreas = emptyList()
+            serviceAreaAnchorRouteRemainM = -1
             navi.naviPath?.let { p ->
                 if (p.allLength > 0) {
                     tripTotalDistM = p.allLength

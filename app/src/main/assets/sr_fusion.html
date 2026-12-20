@@ -174,6 +174,58 @@
   .cam-lim { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ef4444; background: #fff; color: #0f172a; font-size: 10.5px; font-weight: 900; }
   .cam-dist { font-size: 11px; color: var(--muted); font-weight: 700; }
 
+  /* Next Highway Service Area Card (下一服务区实时距离与设施) */
+  .sapa-card {
+    position: absolute; right: 40px; top: calc(74px + var(--safe-top)); z-index: 9;
+    display: none; flex-direction: column;
+    min-width: 176px; max-width: 248px; border-radius: 14px;
+    background: var(--card); border: 1px solid rgba(16, 185, 129, 0.42);
+    box-shadow: var(--shadow); color: var(--text);
+    pointer-events: auto; cursor: pointer; overflow: hidden;
+    transition: top .18s ease, border-color .2s ease;
+  }
+  .sapa-card.show { display: flex; }
+  .sapa-card.near { border-color: rgba(16, 185, 129, 0.85); box-shadow: 0 6px 22px rgba(16, 185, 129, 0.24); }
+  .sapa-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; }
+  .sapa-ico {
+    width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+    background: linear-gradient(135deg, #059669, #10b981); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 900; letter-spacing: -0.02em;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.36);
+  }
+  .sapa-main { flex: 1; min-width: 0; }
+  .sapa-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .sapa-name { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sapa-dist { font-size: 13px; font-weight: 900; color: #059669; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  body.theme-night .sapa-dist { color: #34d399; }
+  .sapa-sub { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .sapa-near-tag {
+    padding: 0 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.16); color: #059669;
+    font-size: 9.5px; font-weight: 800; flex-shrink: 0;
+  }
+  body.theme-night .sapa-near-tag { color: #34d399; background: rgba(16, 185, 129, 0.22); }
+  .sapa-fac { letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; }
+  .sapa-chev { font-size: 10px; color: var(--muted); flex-shrink: 0; margin-left: 2px; transition: transform .15s ease; }
+  .sapa-card.expanded .sapa-chev { transform: rotate(180deg); }
+  .sapa-list { display: none; flex-direction: column; border-top: 1px solid var(--border); background: rgba(16, 185, 129, 0.04); }
+  .sapa-card.expanded .sapa-list { display: flex; }
+  .sapa-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px; border-bottom: 1px solid var(--border);
+  }
+  .sapa-row:last-child { border-bottom: 0; }
+  .sapa-row-l { flex: 1; min-width: 0; }
+  .sapa-row-name { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sapa-row-meta { font-size: 10px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sapa-wp-btn {
+    border: 1px solid rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12);
+    color: #059669; border-radius: 7px; padding: 3px 7px; font-size: 10px; font-weight: 800;
+    cursor: pointer; flex-shrink: 0; white-space: nowrap;
+  }
+  body.theme-night .sapa-wp-btn { color: #34d399; background: rgba(16, 185, 129, 0.18); }
+  .sapa-wp-btn:active { transform: scale(.94); }
+
   /* 2. Top-Center Floating ADAS Status Pill ("领航辅助中") */
   .adas-pill {
     position: absolute; left: 50%; top: calc(12px + var(--safe-top));
@@ -787,6 +839,7 @@
     .signal-pill { top: calc(204px + var(--safe-top)); left: 10px; }
     .cam-pill { top: calc(204px + var(--safe-top)); right: 10px; }
     .next-turn-pill { top: calc(242px + var(--safe-top)); left: 10px; }
+    .sapa-card { left: 10px; right: auto; top: calc(204px + var(--safe-top)); max-width: 228px; }
     .road-pill { display: none; }
     .bl-wrap { left: 10px; bottom: calc(10px + var(--safe-bottom)); }
     .br-dock { display: none; }
@@ -797,6 +850,7 @@
   .sr-split .nav-card, .sr-split .traffic-bar-wrap, .sr-split .cam-pill,
   .sr-split .next-turn-pill, .sr-split .signal-pill, .sr-split .road-pill { display:none !important; }
   .sr-split .adas-pill { top:7px; left:8px; transform:scale(.83); transform-origin:top left; }
+  .sr-split .sapa-card { left:8px; right:auto; top:39px !important; max-width:214px; transform:scale(.86); transform-origin:top left; }
   .sr-split .speed-card { top:6px; right:6px; bottom:auto; transform:scale(.76); transform-origin:top right; }
   .sr-split .bl-wrap { left:6px; bottom:5px; gap:5px; align-items:flex-start; }
   .sr-split .quick-row { gap:4px; flex-direction:column; }
@@ -819,6 +873,7 @@
     .sr-split .bl-wrap { transform:scale(.8);transform-origin:left bottom; }
     .sr-split .br-dock { transform:scale(.8);transform-origin:right bottom;bottom:42px; }
     .sr-split .adas-pill {display:none;}
+    .sr-split .sapa-card { top:6px !important; left:6px; transform:scale(.74); }
     .sr-split .speed-card {transform:scale(.65);}
   }
   @keyframes sheetUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
@@ -864,6 +919,8 @@
   <div class="next-turn-pill" id="nextTurnPill"></div>
   <!-- Speed camera / section speed pill -->
   <div class="cam-pill" id="camPill"></div>
+  <!-- Next highway service area card -->
+  <div class="sapa-card" id="sapaCard" title="点击展开沿途服务区或添加途经点"></div>
 
   <!-- Top-Center Floating ADAS Status Pill -->
   <div class="adas-pill" id="adasPill">
@@ -1385,6 +1442,7 @@
       target.nav.sdkActive=false;
       target.nav.sdkEmulator=false;
       target.nav.active=false;
+      target.nav.serviceAreas=[];
       target.camera=null;target.signal=null;
       target.ego.limitKph=0;
       if(s.overtake)Object.assign(target.overtake,s.overtake);
@@ -1430,6 +1488,7 @@
     if (s.nav) {
       if (s.nav.nextTurn === undefined && s.nav.active === false) target.nav.nextTurn = null;
       if (s.nav.inTunnel === undefined && s.nav.active === false) target.nav.inTunnel = false;
+      if (s.nav.serviceAreas === undefined && s.nav.active === false) target.nav.serviceAreas = [];
       Object.assign(target.nav, s.nav);
     }
     if (s.signal !== undefined) target.signal = s.signal;
@@ -5563,7 +5622,7 @@
       navLocText: g('navLocText'), roadPill: g('roadPill'), navIcon: g('navIcon'), navLanes: g('navLanes'),
       navCtrlBar: g('navCtrlBar'), btnNavVoice: g('btnNavVoice'),
       adasPill: g('adasPill'), adasText: g('adasText'), adasIco: g('adasIco'), signalPill: g('signalPill'),
-      nextTurnPill: g('nextTurnPill'), camPill: g('camPill'), btnOvtSq: g('btnOvtSq'), btnRainbow: g('btnRainbow')
+      nextTurnPill: g('nextTurnPill'), camPill: g('camPill'), sapaCard: g('sapaCard'), btnOvtSq: g('btnOvtSq'), btnRainbow: g('btnRainbow')
     };
     return hudDom;
   }
@@ -5622,6 +5681,62 @@
     if (st === 4) return '#991b1b';
     return '#3b82f6';
   }
+  function formatServiceAreaDist(distM) {
+    var d = Math.max(0, Number(distM) || 0);
+    if (d >= 100000) return Math.round(d / 1000) + '公里';
+    if (d >= 1000) return (d / 1000).toFixed(1) + '公里';
+    return Math.max(10, Math.round(d / 10) * 10) + '米';
+  }
+  function formatServiceAreaEta(timeSec) {
+    var s = Math.max(0, Number(timeSec) || 0);
+    if (s <= 0) return '';
+    if (s >= 3600) {
+      var h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+      return h + '时' + (m > 0 ? m + '分' : '');
+    }
+    return Math.max(1, Math.round(s / 60)) + '分';
+  }
+  function decodeServiceAreaFacilities(detail) {
+    var mask = Number(detail) || 0;
+    var defs = [
+      [1, '⛽', '加油'],
+      [64, '⚡', '充电'],
+      [4, '🚻', '卫生间'],
+      [2, '🍜', '餐饮'],
+      [8, '🔧', '汽修'],
+      [16, '🛒', '购物'],
+      [32, '🏨', '住宿']
+    ];
+    var out = [];
+    for (var i = 0; i < defs.length; i++) {
+      if ((mask & defs[i][0]) !== 0) out.push({ ico: defs[i][1], lbl: defs[i][2] });
+    }
+    return out;
+  }
+  function normalizeServiceAreas(n) {
+    if (!n || !n.active || !Array.isArray(n.serviceAreas) || !n.serviceAreas.length) return [];
+    var out = [];
+    for (var i = 0; i < n.serviceAreas.length; i++) {
+      var sa = n.serviceAreas[i];
+      if (!sa) continue;
+      var name = String(sa.name || '').trim();
+      var distM = Number(sa.distM) || 0;
+      if (!name || distM <= 20) continue;
+      out.push({
+        name: name,
+        distM: distM,
+        timeSec: Math.max(0, Number(sa.timeSec) || 0),
+        type: Number(sa.type) || 0,
+        detail: Number(sa.detail) || 0,
+        poiId: String(sa.poiId || ''),
+        lat: typeof sa.lat === 'number' && isFinite(sa.lat) ? sa.lat : null,
+        lon: typeof sa.lon === 'number' && isFinite(sa.lon) ? sa.lon : null
+      });
+    }
+    out.sort(function (a, b) { return a.distM - b.distM; });
+    return out.slice(0, 3);
+  }
+  var sapaExpanded = false, lastSapaItems = [];
 
   function updateHudDom(force) {
     var now = performance.now(); if (!force && now - lastHudAt < 45) return; lastHudAt = now;
@@ -5792,6 +5907,68 @@
         hudHtml(cp, cHtml); cp.classList.add('show');
       } else {
         cp.classList.remove('show');
+      }
+    }
+
+    // Next Highway Service Area Card (下一服务区实时距离/ETA/设施/一键途经)
+    var sapaEl = h.sapaCard;
+    if (sapaEl) {
+      var sapaList = normalizeServiceAreas(n);
+      lastSapaItems = sapaList;
+      if (sapaList.length) {
+        var firstSa = sapaList[0];
+        var isNearSa = firstSa.distM <= 2000;
+        var etaStr = formatServiceAreaEta(firstSa.timeSec);
+        var facs = decodeServiceAreaFacilities(firstSa.detail);
+        var facIcos = facs.slice(0, 4).map(function (f) { return f.ico; }).join('');
+        var subParts = [];
+        if (isNearSa) subParts.push('<span class="sapa-near-tag">即将到达</span>');
+        else if (etaStr) subParts.push('<span>约' + etaStr + '</span>');
+        if (facIcos) subParts.push('<span class="sapa-fac">' + facIcos + '</span>');
+        else if (sapaList.length > 1) subParts.push('<span class="sapa-fac">下下个 ' + formatServiceAreaDist(sapaList[1].distM) + '</span>');
+        var canExpand = sapaList.length > 1 || (!!n.sdkActive && firstSa.lat !== null && firstSa.lon !== null) || facs.length > 0;
+        var sHtml = '<div class="sapa-head">'
+          + '<div class="sapa-ico">P</div>'
+          + '<div class="sapa-main">'
+          + '<div class="sapa-top"><span class="sapa-name">' + escHtml(firstSa.name) + '</span><span class="sapa-dist">' + formatServiceAreaDist(firstSa.distM) + '</span></div>'
+          + (subParts.length ? ('<div class="sapa-sub">' + subParts.join('') + '</div>') : '')
+          + '</div>'
+          + (canExpand ? '<span class="sapa-chev">▾</span>' : '')
+          + '</div>';
+        if (canExpand) {
+          sHtml += '<div class="sapa-list">';
+          for (var si = 0; si < sapaList.length; si++) {
+            var item = sapaList[si];
+            var iEta = formatServiceAreaEta(item.timeSec);
+            var iFacs = decodeServiceAreaFacilities(item.detail).map(function (f) { return f.ico + f.lbl; }).slice(0, 4).join(' ');
+            var iMeta = formatServiceAreaDist(item.distM) + (iEta ? (' · 约' + iEta) : '') + (iFacs ? (' · ' + iFacs) : '');
+            var canWp = !!(n.sdkActive && item.lat !== null && item.lon !== null);
+            sHtml += '<div class="sapa-row">'
+              + '<div class="sapa-row-l"><div class="sapa-row-name">' + (si === 0 ? '最近 · ' : ('第' + (si + 1) + '个 · ')) + escHtml(item.name) + '</div>'
+              + '<div class="sapa-row-meta">' + escHtml(iMeta) + '</div></div>'
+              + (canWp ? ('<button class="sapa-wp-btn" data-sapa-wp="' + si + '">+ 途经</button>') : '')
+              + '</div>';
+          }
+          sHtml += '</div>';
+        }
+        hudHtml(sapaEl, sHtml);
+        var isSplitView = document.body.classList.contains('sr-split');
+        var isPortraitView = window.innerWidth <= 680;
+        if (isSplitView) {
+          if (sapaEl.style.top) sapaEl.style.top = '';
+        } else if (isPortraitView) {
+          var pTop = (hasSigData || (ntp && ntp.classList.contains('show'))) ? 'calc(244px + var(--safe-top))' : 'calc(204px + var(--safe-top))';
+          if (sapaEl.style.top !== pTop) sapaEl.style.top = pTop;
+        } else {
+          var lTop = (cp && cp.classList.contains('show')) ? 'calc(114px + var(--safe-top))' : 'calc(74px + var(--safe-top))';
+          if (sapaEl.style.top !== lTop) sapaEl.style.top = lTop;
+        }
+        sapaEl.classList.toggle('near', isNearSa);
+        sapaEl.classList.toggle('expanded', sapaExpanded && canExpand);
+        sapaEl.classList.add('show');
+      } else {
+        sapaExpanded = false;
+        sapaEl.classList.remove('show', 'near', 'expanded');
       }
     }
 
@@ -7338,6 +7515,32 @@
     sdkSearchMode = 'dest';
     openSearchSheet();
   });
+
+  var sapaCardEl = document.getElementById('sapaCard');
+  if (sapaCardEl) {
+    sapaCardEl.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var wpBtn = ev.target.closest('[data-sapa-wp]');
+      if (wpBtn) {
+        var idx = parseInt(wpBtn.dataset.sapaWp, 10);
+        var item = lastSapaItems[idx];
+        if (item && item.lat !== null && item.lon !== null) {
+          var poiObj = { id: item.poiId || '', name: item.name, address: '高速服务区', district: '', lat: item.lat, lon: item.lon, distanceM: Math.round(item.distM) };
+          if (hasBridge && window.NavBridge.sdkAddWaypoint) {
+            window.NavBridge.sdkAddWaypoint(JSON.stringify(poiObj));
+            showHint('已添加途经点：' + item.name, 2200);
+          } else {
+            showHint('预览模式：途经 ' + item.name, 1800);
+          }
+          sapaExpanded = false;
+          updateHudDom(true);
+        }
+        return;
+      }
+      sapaExpanded = !sapaExpanded;
+      updateHudDom(true);
+    });
+  }
 
   var demoLcTimer = null;
   document.getElementById('hud').addEventListener('click', function (ev) {

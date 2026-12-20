@@ -207,12 +207,26 @@ object PhoneLocationClient {
         if (!lat.isFinite() || !lon.isFinite() || lat !in -85.0..85.0 || lon !in -180.0..180.0) return
         if (!accuracy.isFinite() || accuracy <= 0f || accuracy > MAX_LOOSE_ACCURACY_M) return
 
-        val previous = latest
+        val nowMs = System.currentTimeMillis()
+        val previous = latest ?: loose
         val heading = location.bearing.takeIf {
             location.hasBearing() && it.isFinite() && it >= 0f && it < 360f
         }?.toDouble()
-        val speedKph = location.speed.takeIf { it.isFinite() && it >= 0f }
-            ?.let { it.toDouble() * 3.6 } ?: previous?.speedKph
+        val rawSpeedKph: Double? = when {
+            location.hasSpeed() && location.speed.isFinite() && location.speed >= 0f ->
+                if (location.speed < 0.25f) 0.0 else location.speed.toDouble() * 3.6
+            previous != null && accuracy <= 25f -> {
+                val dtSec = (nowMs - previous.receivedAtMs) / 1000.0
+                if (dtSec in 0.5..6.0) {
+                    val distM = approxDistanceM(previous.latitude, previous.longitude, lat, lon)
+                    if (distM >= 2.5) ((distM / dtSec) * 3.6).coerceIn(0.0, 200.0)
+                    else if (dtSec >= 2.5 && distM < 1.2) 0.0
+                    else previous.speedKph
+                } else null
+            }
+            else -> null
+        }
+        val speedKph = rawSpeedKph ?: previous?.speedKph
 
         val fix = PhoneFix(
             latitude = lat,
@@ -220,7 +234,7 @@ object PhoneLocationClient {
             headingDeg = heading ?: previous?.headingDeg,
             speedKph = speedKph,
             accuracyM = accuracy,
-            receivedAtMs = System.currentTimeMillis(),
+            receivedAtMs = nowMs,
         )
         // 宽松档始终更新，供算路 origin / 显示页使用
         loose = fix

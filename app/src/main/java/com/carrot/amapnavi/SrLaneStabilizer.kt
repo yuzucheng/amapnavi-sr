@@ -1,6 +1,7 @@
 package com.carrot.amapnavi
 
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -47,6 +48,11 @@ object SrLaneStabilizer {
         val neighbors: List<NeighborCar>,
         val generation:Long=-1L,
         val manual:Boolean=false,
+        val yL0: Float? = null,
+        val yR3: Float? = null,
+        val leftSolid: Boolean = false,
+        val rightSolid: Boolean = false,
+        val roadName: String = "",
     )
 
     data class Output(
@@ -70,8 +76,9 @@ object SrLaneStabilizer {
     private var candRight = -1
     private var candRightSince = 0L
 
-    // 高德导航总车道数防抖
+    // 高德导航总车道数防抖（同路段记忆：高德隐藏路口车道图后在同道路上保留已知车道数，避免回落视觉乱跳）
     private var lockedNavCnt = 0
+    private var lockedNavRoad = ""
     private var generation=Long.MIN_VALUE
     private var lastNavAt=0L
     private var hint:Int?=null
@@ -97,6 +104,7 @@ object SrLaneStabilizer {
     private var edgeSnapRStart = 0L
     private var edgeFullTarget = -1
     private var edgeFullSince = 0L
+    private var lastEdgeSnapAtMs = 0L
 
     @Synchronized
     fun reset() {
@@ -113,6 +121,7 @@ object SrLaneStabilizer {
         candRight = -1
         candRightSince = 0L
         lockedNavCnt = 0
+        lockedNavRoad = ""
         candNavCnt = 0
         candNavSince = 0L
         egoIdx = 1
@@ -128,6 +137,7 @@ object SrLaneStabilizer {
         edgeSnapRStart = 0L
         edgeFullTarget = -1
         edgeFullSince = 0L
+        lastEdgeSnapAtMs = 0L
     }
 
     @Synchronized
@@ -136,6 +146,7 @@ object SrLaneStabilizer {
         if(generation!=inp.generation){
             generation=inp.generation
             lockedNavCnt=0
+            lockedNavRoad=""
             candNavCnt=0
             lastNavAt=0L
             hint=null
@@ -244,15 +255,28 @@ object SrLaneStabilizer {
             candRight = -1
         }
 
-        // 4. 视觉原始估计左/右车道数（结合路沿 + 外侧车道线 + 邻车下限）
+        // 4. 视觉原始估计左/右车道数（防路肩/隔离带/应急车道误判 + 外侧车道线真实宽度校验 + 实线边沿约束）
         val egoC = dCenter ?: 0f
         val edgeValidL = inp.yEdgeL != null && inp.edgeStdL < 2.2f
         val edgeValidR = inp.yEdgeR != null && inp.edgeStdR < 2.2f
-        val rawEdgeL = if (edgeValidL) {
-            (((egoC - inp.yEdgeL!!) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 5)
+        val outerGapL = if (edgeValidL) ((egoC - inp.yEdgeL!!) - 0.5f * laneW).coerceAtLeast(0f) else null
+        val outerGapR = if (edgeValidR) ((inp.yEdgeR!! - egoC) - 0.5f * laneW).coerceAtLeast(0f) else null
+        val outerWidthL = if (inp.yL0 != null && inp.yL1 != null) (inp.yL1 - inp.yL0) else null
+        val outerWidthR = if (inp.yR3 != null && inp.yR1 != null) (inp.yR3 - inp.yR1) else null
+        val hasOuterLineL = inp.p0 >= 0.52f && (outerWidthL == null || outerWidthL >= 2.20f)
+        val hasOuterLineR = inp.p3 >= 0.52f && (outerWidthR == null || outerWidthR >= 2.20f)
+
+        // 左侧隔离带/路肩免疫：无外侧左车道线(p0<0.28)且左侧无车时，路肩/绿化带(<3.85m，左侧实线时<4.35m)绝不误算为车道
+        val shoulderCapL = if (inp.leftSolid) 4.35f else 3.85f
+        val rawEdgeL = if (outerGapL != null) {
+            if (inp.p0 < 0.28f && carMinLeft == 0 && outerGapL < shoulderCapL) 0
+            else floor(((outerGapL - 0.55f + 0.28f * laneW).coerceAtLeast(0f)) / laneW).toInt().coerceIn(0, 5)
         } else null
-        val rawEdgeR = if (edgeValidR) {
-            (((inp.yEdgeR!! - egoC) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 5)
+        // 右侧路肩/高速应急车道免疫：无外侧右车道线(p3<0.28)且右侧无车时，高速应急车道(<4.35m)绝不误算为行车道
+        val shoulderCapR = if (inp.isHighway || inp.rightSolid) 4.35f else 3.65f
+        val rawEdgeR = if (outerGapR != null) {
+            if (inp.p3 < 0.28f && carMinRight == 0 && outerGapR < shoulderCapR) 0
+            else floor(((outerGapR - 0.55f + 0.28f * laneW).coerceAtLeast(0f)) / laneW).toInt().coerceIn(0, 5)
         } else null
 
         // 4b. 双侧路沿对称平移快速确认：若左减1且右加1（或反之），总车道数守恒 → 真实变道（0.65s 确认，无需等 5s！）
@@ -279,21 +303,25 @@ object SrLaneStabilizer {
             symShiftSince = 0L
         }
 
+        val leftSolidEdgeProof = inp.leftSolid && inp.p0 < 0.22f && !leftOccluded && carMinLeft == 0
+        val rightSolidEdgeProof = inp.rightSolid && inp.p3 < 0.22f && !rightOccluded && carMinRight == 0
+
         val obsLeft = maxOf(
             carMinLeft,
-            if (inp.p0 > 0.58f) 1 else 0,
-            rawEdgeL ?: leftLanes
+            if (hasOuterLineL) 1 else 0,
+            if (leftSolidEdgeProof && (rawEdgeL == null || rawEdgeL == 0)) 0 else (rawEdgeL ?: leftLanes)
         ).coerceIn(0, 3)
 
         val obsRight = maxOf(
             carMinRight,
-            if (inp.p3 > 0.58f) 1 else 0,
-            rawEdgeR ?: rightLanes
+            if (hasOuterLineR) 1 else 0,
+            if (rightSolidEdgeProof && (rawEdgeR == null || rawEdgeR == 0)) 0 else (rawEdgeR ?: rightLanes)
         ).coerceIn(0, 3)
 
-        // 5. 独立左右车道数非对称共识锁（加道 2.8s / 邻车实证 1.0s；减道 5.0s 且严禁遮挡期减道！）
+        // 5. 独立左右车道数非对称共识锁（加道 2.8s / 邻车实证 1.0s；减道 5.0s 或左侧实线贴边 1.8s，且严禁遮挡期减道！）
         val prevLeft = leftLanes
-        val leftDecAllowed = !leftOccluded && inp.p0 < 0.20f && edgeValidL && inp.edgeStdL < 1.35f
+        val leftDecAllowed = !leftOccluded && inp.p0 < 0.22f &&
+            ((edgeValidL && inp.edgeStdL < 1.35f) || leftSolidEdgeProof)
         leftLanes = updateSideLock(
             now = now,
             current = leftLanes,
@@ -304,9 +332,11 @@ object SrLaneStabilizer {
             carProvedIncrease = obsLeft <= carMinLeft && obsLeft > leftLanes,
             decreaseAllowed = leftDecAllowed,
             inBootstrap = inBootstrap,
+            fastSolidEdgeDecrease = leftSolidEdgeProof && obsLeft == 0 && (rawEdgeL == null || rawEdgeL == 0),
         )
 
-        val rightDecAllowed = !rightOccluded && inp.p3 < 0.20f && edgeValidR && inp.edgeStdR < 1.35f
+        val rightDecAllowed = !rightOccluded && inp.p3 < 0.22f &&
+            ((edgeValidR && inp.edgeStdR < 1.35f) || rightSolidEdgeProof)
         rightLanes = updateSideLock(
             now = now,
             current = rightLanes,
@@ -317,6 +347,7 @@ object SrLaneStabilizer {
             carProvedIncrease = obsRight <= carMinRight && obsRight > rightLanes,
             decreaseAllowed = rightDecAllowed,
             inBootstrap = inBootstrap,
+            fastSolidEdgeDecrease = rightSolidEdgeProof && obsRight == 0 && (rawEdgeR == null || rawEdgeR == 0),
         )
 
         // 高速防误缩成单车道（除非持续强路沿证明）
@@ -331,20 +362,29 @@ object SrLaneStabilizer {
             egoIdx += (leftLanes - prevLeft)
         }
 
-        // Brief loss of a guidance diagram does not indicate a lane drop.
+        // 高德车道数锁 + 同路段记忆：高德在路口间隐藏车道图时，只要仍在同一条道路上，保留已知车道数最长 90 秒！
+        val cleanRoad = inp.roadName.trim().takeIf { it.isNotEmpty() && it != "当前道路" && it != "无名道路" } ?: ""
         if(inp.navCnt in 1..16){
             lastNavAt=now
             if(candNavCnt!=inp.navCnt){
                 candNavCnt=inp.navCnt
                 candNavSince=now
             }
-            if(inp.manual || now-candNavSince>=if(lockedNavCnt==0)450L else 900L)
+            if(inp.manual || now-candNavSince>=if(lockedNavCnt==0)450L else 900L){
                 lockedNavCnt=candNavCnt
+                if(cleanRoad.isNotEmpty()) lockedNavRoad=cleanRoad
+            }
         }else{
             candNavCnt=0
-            if(now-lastNavAt>3200L)lockedNavCnt=0
+            val sameRoadMemo = cleanRoad.isNotEmpty() && cleanRoad == lockedNavRoad
+            val keepMs = if (sameRoadMemo) 90_000L else 3200L
+            if(now-lastNavAt>keepMs){
+                lockedNavCnt=0
+                lockedNavRoad=""
+            }
         }
-        val totalLanes=if(lockedNavCnt>0)lockedNavCnt else (1+leftLanes+rightLanes).coerceIn(1,7)
+        val minByCars = (1 + carMinLeft + carMinRight).coerceIn(1, 7)
+        val totalLanes = if (lockedNavCnt > 0) maxOf(lockedNavCnt, minByCars) else maxOf((1 + leftLanes + rightLanes).coerceIn(1, 7), minByCars)
 
         // Decision / vision ego lane indexes are zero-based. Require persistence;
         // never use recommended lane arrows to move the ego vehicle.
@@ -359,26 +399,33 @@ object SrLaneStabilizer {
             edgeFullTarget = -1
             edgeFullSince = 0L
         } else {
-            // Even during active navigation (lockedNavCnt > 0), honor clear road-edge
-            // evidence (bilateral or non-contradicted single-side) so ego tracks its real lane.
+            // Even during active navigation (lockedNavCnt > 0), honor clear road-edge & solid-line
+            // evidence (bilateral or non-contradicted single-side) so ego tracks its real lane stably.
             val leftClear = edgeValidL && inp.edgeStdL <= 1.2f && !leftOccluded && rawEdgeL != null
             val rightClear = edgeValidR && inp.edgeStdR <= 1.2f && !rightOccluded && rawEdgeR != null
             val bilateralMatch = edgeValidL && edgeValidR && !leftOccluded && !rightOccluded &&
                 rawEdgeL != null && rawEdgeR != null && (1 + rawEdgeL + rawEdgeR) == totalLanes
-            val candidateEdgeEgo: Int? = if (inp.laneChangeState == "off" && (now - lastCrossAtMs) > 1400L) {
+            val canEdgeSnap = inp.laneChangeState == "off" && (now - lastCrossAtMs) > 1400L && (now - lastEdgeSnapAtMs) > 1800L
+            val candidateEdgeEgo: Int? = if (canEdgeSnap) {
                 when {
                     bilateralMatch ->
                         rawEdgeL
-                    edgeValidL && inp.edgeStdL < 1.15f && !leftOccluded && rawEdgeL == 0 && inp.p0 < 0.25f &&
+                    leftSolidEdgeProof && (rawEdgeL == null || rawEdgeL == 0) &&
                         (!rightClear || rawEdgeR!! >= totalLanes - 1 || (lockedNavCnt > 0 && rawEdgeR >= 2)) ->
                         0
-                    edgeValidR && inp.edgeStdR < 1.15f && !rightOccluded && rawEdgeR == 0 && inp.p3 < 0.25f &&
+                    rightSolidEdgeProof && (rawEdgeR == null || rawEdgeR == 0) &&
                         (!leftClear || rawEdgeL!! >= totalLanes - 1 || (lockedNavCnt > 0 && rawEdgeL >= 2)) ->
                         totalLanes - 1
-                    edgeValidL && inp.edgeStdL < 1.05f && !leftOccluded && rawEdgeL == 1 && inp.p0 >= 0.45f && totalLanes >= 3 &&
+                    edgeValidL && inp.edgeStdL < 1.15f && !leftOccluded && rawEdgeL == 0 && inp.p0 < 0.25f && carMinLeft == 0 &&
+                        (!rightClear || rawEdgeR!! >= totalLanes - 1 || (lockedNavCnt > 0 && rawEdgeR >= 2)) ->
+                        0
+                    edgeValidR && inp.edgeStdR < 1.15f && !rightOccluded && rawEdgeR == 0 && inp.p3 < 0.25f && carMinRight == 0 &&
+                        (!leftClear || rawEdgeL!! >= totalLanes - 1 || (lockedNavCnt > 0 && rawEdgeL >= 2)) ->
+                        totalLanes - 1
+                    edgeValidL && inp.edgeStdL < 1.05f && !leftOccluded && rawEdgeL == 1 && hasOuterLineL && totalLanes >= 3 &&
                         (!rightClear || rawEdgeR!! >= totalLanes - 2 || (lockedNavCnt > 0 && rawEdgeR >= 2)) ->
                         1
-                    edgeValidR && inp.edgeStdR < 1.05f && !rightOccluded && rawEdgeR == 1 && inp.p3 >= 0.45f && totalLanes >= 3 &&
+                    edgeValidR && inp.edgeStdR < 1.05f && !rightOccluded && rawEdgeR == 1 && hasOuterLineR && totalLanes >= 3 &&
                         (!leftClear || rawEdgeL!! >= totalLanes - 2 || (lockedNavCnt > 0 && rawEdgeL >= 2)) ->
                         totalLanes - 2
                     else -> null
@@ -388,7 +435,8 @@ object SrLaneStabilizer {
             if (candidateEdgeEgo != null && candidateEdgeEgo != egoIdx) {
                 val needEdgeMs = when {
                     bilateralMatch -> 900L
-                    lockedNavCnt > 0 -> 1350L
+                    (leftSolidEdgeProof && candidateEdgeEgo == 0) || (rightSolidEdgeProof && candidateEdgeEgo == totalLanes - 1) -> 1100L
+                    lockedNavCnt > 0 -> 1450L
                     else -> 2800L
                 }
                 if (edgeFullTarget != candidateEdgeEgo) {
@@ -396,6 +444,7 @@ object SrLaneStabilizer {
                     edgeFullSince = now
                 } else if (now - edgeFullSince >= needEdgeMs) {
                     egoIdx = candidateEdgeEgo
+                    lastEdgeSnapAtMs = now
                     edgeFullTarget = -1
                     edgeFullSince = 0L
                 }
@@ -404,13 +453,13 @@ object SrLaneStabilizer {
                 edgeFullSince = 0L
             }
 
-            if (leftLanes == 0 && leftDecAllowed && rawEdgeL == 0) {
+            if (leftLanes == 0 && leftDecAllowed && (rawEdgeL == 0 || leftSolidEdgeProof)) {
                 if (edgeSnapLStart == 0L) edgeSnapLStart = now
                 if (now - edgeSnapLStart >= 1200L) egoIdx = 0
             } else {
                 edgeSnapLStart = 0L
             }
-            if (rightLanes == 0 && rightDecAllowed && rawEdgeR == 0) {
+            if (rightLanes == 0 && rightDecAllowed && (rawEdgeR == 0 || rightSolidEdgeProof)) {
                 if (edgeSnapRStart == 0L) edgeSnapRStart = now
                 if (now - edgeSnapRStart >= 1200L) egoIdx = totalLanes - 1
             } else {
@@ -443,6 +492,7 @@ object SrLaneStabilizer {
         carProvedIncrease: Boolean,
         decreaseAllowed: Boolean,
         inBootstrap: Boolean,
+        fastSolidEdgeDecrease: Boolean = false,
     ): Int {
         if (observed == current) {
             setCand(-1, 0L)
@@ -456,6 +506,7 @@ object SrLaneStabilizer {
             inBootstrap -> 450L
             observed > current && carProvedIncrease -> 1000L
             observed > current -> 2800L
+            fastSolidEdgeDecrease -> 1600L
             else -> 5000L
         }
         if (isCand() != observed) {
