@@ -56,3 +56,7 @@ internal fun normalizeRoadLimitKph(raw: Int?): Int? {
 /** SDI（摄像头）限速：只接受 1..249 km/h，负值/0 视为没有。 */
 internal fun normalizeSdiSpeedLimitKph(raw: Int?): Int? =
     raw?.takeIf { it in 1..249 }
+
+
+// Already decoded km/h. Do not apply the legacy packed format to these values.
+internal fun wireRoadLimit(kph:Int?)=kph?.takeIf { it in 10..200 }

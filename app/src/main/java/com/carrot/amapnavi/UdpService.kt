@@ -28,6 +28,11 @@ class UdpService(
     var onReceiveData: ((JSONObject, DatagramPacket) -> Unit)? = null
     var onUpdateStatus: (() -> Unit)? = null
 
+    companion object {
+        private data class Receipt(val time:Long,val kph:Int)
+        @Volatile private var sentLimit:Receipt?=null
+        fun recentLimit()=sentLimit?.takeIf { android.os.SystemClock.elapsedRealtime()-it.time in 0..3000 }?.kph
+    }
     // ========= socket =========
     private var socket: DatagramSocket? = null
     private var remoteAddr: InetAddress? = null
@@ -97,7 +102,8 @@ class UdpService(
                 val port = item.port ?: sendPort
                 val data = item.json.toByteArray()
 
-                socket?.send(
+                val sender=socket ?: continue
+                sender.send(
                     DatagramPacket(
                         data,
                         data.size,
@@ -106,6 +112,11 @@ class UdpService(
                     )
                 )
 
+                if(port==carrotManOpPort && item.json.contains("\"nRoadLimitSpeed\"")){
+                    val speed=JSONObject(item.json).optInt("nRoadLimitSpeed",0)
+                    if(sentLimit?.kph!=speed) Log.d("SrLimit","udp sent=$speed")
+                    sentLimit=Receipt(android.os.SystemClock.elapsedRealtime(),speed)
+                }
                 sendCount++
                 if (sendCount >= 100) sendCount = 1
 

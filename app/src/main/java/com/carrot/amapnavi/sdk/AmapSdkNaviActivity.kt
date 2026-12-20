@@ -131,42 +131,7 @@ class AmapSdkNaviActivity : AppCompatActivity(), AMapNaviViewListener {
         view.onCreate(savedInstanceState)
     }
 
-    private fun applyViewOptions(view: AMapNaviView) {
-        val prefs = AmapSdkConfig.readRoutePrefs(this)
-        val opts: AMapNaviViewOptions = view.viewOptions ?: AMapNaviViewOptions()
-        opts.isLayoutVisible = true
-        opts.isSettingMenuEnabled = true
-        runCatching { opts.isShowSettingsPanel = true }
-        runCatching { opts.isShowRouteStrategyPreferencePanel = true }
-        runCatching { opts.isBroadcastModeEnabled = true }
-        runCatching { opts.isRefreshButtonEnabled = true }
-        opts.isTrafficLayerEnabled = prefs.trafficLayerEnabled
-        opts.isTrafficBarEnabled = true
-        opts.isCompassEnabled = true
-        opts.isRouteListButtonShow = true
-        opts.isAutoChangeZoom = prefs.autoChangeZoom
-        opts.isLaneInfoShow = true
-        opts.isCameraBubbleShow = prefs.cameraBubbleShow
-        runCatching { opts.isShowCameraDistance = true }
-        opts.isRealCrossDisplayShow = prefs.realCrossShow
-        runCatching { opts.setModeCrossDisplayShow(prefs.realCrossShow) }
-        opts.isSecondActionVisible = true
-        opts.naviMode = prefs.naviViewMode
-        when (prefs.nightMode) {
-            1 -> {
-                opts.isAutoNaviViewNightMode = false
-                opts.isNaviNight = false
-            }
-            2 -> {
-                opts.isAutoNaviViewNightMode = false
-                opts.isNaviNight = true
-            }
-            else -> {
-                opts.isAutoNaviViewNightMode = true
-            }
-        }
-        view.viewOptions = opts
-    }
+    private fun applyViewOptions(view: AMapNaviView) = applyNativeOptions(this, view)
 
     private fun showNativeSettingsDialog() {
         val cur = AmapSdkConfig.readRoutePrefs(this)
@@ -319,4 +284,46 @@ class AmapSdkNaviActivity : AppCompatActivity(), AMapNaviViewListener {
     override fun onNaviRouteHighlightChange(pathId: Long, routeType: Int) = Unit
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+}
+
+internal fun applyNativeOptions(context: android.content.Context, view: AMapNaviView, splitNight:Boolean?=null) {
+    val prefs = AmapSdkConfig.readRoutePrefs(context)
+    val opts: AMapNaviViewOptions = view.viewOptions ?: AMapNaviViewOptions()
+    opts.isLayoutVisible = true
+    opts.isSettingMenuEnabled = true
+    runCatching { opts.isShowSettingsPanel = true }
+    runCatching { opts.isShowRouteStrategyPreferencePanel = true }
+    runCatching { opts.isBroadcastModeEnabled = true }
+    runCatching { opts.isRefreshButtonEnabled = true }
+    opts.isTrafficLayerEnabled = prefs.trafficLayerEnabled
+    opts.isTrafficBarEnabled = true
+    opts.isCompassEnabled = true
+    opts.isRouteListButtonShow = true
+    opts.isAutoChangeZoom = prefs.autoChangeZoom
+    opts.isLaneInfoShow = true
+    opts.isCameraBubbleShow = prefs.cameraBubbleShow
+    runCatching { opts.isShowCameraDistance = true }
+    opts.isRealCrossDisplayShow = prefs.realCrossShow
+    runCatching { opts.setModeCrossDisplayShow(prefs.realCrossShow) }
+    opts.isSecondActionVisible = true
+    opts.naviMode = prefs.naviViewMode
+    when (prefs.nightMode) {
+        1 -> {
+            opts.isAutoNaviViewNightMode = false
+            opts.isNaviNight = false
+        }
+        2 -> {
+            opts.isAutoNaviViewNightMode = false
+            opts.isNaviNight = true
+        }
+        else -> {
+            opts.isAutoNaviViewNightMode = true
+        }
+    }
+    if(splitNight!=null){
+        opts.setMapStyle(if(splitNight)com.amap.api.navi.enums.MapStyle.NIGHT else com.amap.api.navi.enums.MapStyle.DAY,"")
+        opts.isAutoNaviViewNightMode=false
+        opts.isNaviNight=splitNight
+    }
+    view.viewOptions = opts
 }

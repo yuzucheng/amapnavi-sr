@@ -191,7 +191,7 @@ data class SpeedData(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         currentKph?.let { put("current_kph", it) }
-        roadLimitKph?.takeIf { it in 10..200 && it % 10 == 0 }?.let { put("road_limit_kph", it) }
+        wireRoadLimit(roadLimitKph)?.let { put("road_limit_kph", it) }
         primarySdi?.let { put("sdi", it) }
         secondarySdi?.let { put("sdi_secondary", it) }
         if (sectionActive) put("section", JSONObject().apply {

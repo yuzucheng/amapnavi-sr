@@ -206,7 +206,7 @@ class NaviV2StreamManager(
             } == true
         }
         val roadLimit = policyLimit ?: rawLimit?.limitKph
-        val compatibleLimit = roadLimit?.takeIf { it in 10..200 && it % 10 == 0 }
+        val compatibleLimit = wireRoadLimit(roadLimit)
         if (roadLimit != null && compatibleLimit == null && invalidRoadLimit != roadLimit) {
             Log.w(TAG, "carrot v2 不支持道路限速 $roadLimit，撤销该字段而不是伪造限速")
             invalidRoadLimit = roadLimit
@@ -361,11 +361,19 @@ class NaviV2StreamManager(
         if (client.sendJsonData(name, present, value, reason = if (present) null else reason,
                 sourceTimestampMs = sourceTimestampMs)) {
             sent[name] = SentState(present, text, now, sourceTimestampMs, reason.takeIf { !present })
+            if(name=="speed")Log.d("SrLimit","v2 sent="+value?.opt("road_limit_kph"))
             //route 的派生值与 lane 的转向码只能靠现场核对，加一条日志便于取证
             if (name == "route" || name == "lane_current") {
                 Log.d(TAG, "$name -> ${if (present) text else "absent:$reason"}")
             }
         }
+    }
+
+    @Synchronized
+    internal fun sentLimitKph():Int? {
+        if(!running || !client.isReady())return null
+        val item=sent["speed"]?.takeIf { it.present && clock()-it.sentAtMs in 0..staleTimeout("speed") } ?: return null
+        return item.value?.let { wireRoadLimit(JSONObject(it).optInt("road_limit_kph")) }
     }
 
     @Synchronized

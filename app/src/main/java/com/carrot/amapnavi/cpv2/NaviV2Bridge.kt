@@ -61,6 +61,7 @@ object NaviV2Bridge {
         val totalTimeSec: Int?,
         val roadType: Int?,
         val roadLimitKph: Int?,
+        val policyLimitKph: Int?,
         val sdiType: Int?,
         val sdiDistanceM: Int?,
         val sdiSpeedLimitKph: Int?,
@@ -262,6 +263,13 @@ object NaviV2Bridge {
         sdkRoutePolylineWgs = pointsWgs?.takeIf { it.size >= 2 }
     }
 
+    fun withdrawRoadLimit(){
+        if(!isNaviV2)return
+        sources.updateRoadSpeedLimit(null,routeGeneration,System.currentTimeMillis())
+        publish()
+    }
+    fun sentLimitKph()=if(isNaviV2 && started)manager.sentLimitKph() else null
+
     private fun publish() {
         if (!started || !ws.isReady()) return
         val poly = sdkRoutePolylineWgs ?: AmapWebRouteClient.polylineFor(routeGeneration)
@@ -320,7 +328,7 @@ object NaviV2Bridge {
             )
         }
         input.roadType?.let { sources.updateRoadCategory(it, gen, now) }
-        input.roadLimitKph?.let { sources.updateRoadSpeedLimit(it, gen, now) }
+        sources.updateRoadSpeedLimit(input.roadLimitKph,gen,now,input.policyLimitKph,now)
 
         // SDI：只发可判定的三段（类型/距离/限速），block 细节留空
         val sdiType = input.sdiType

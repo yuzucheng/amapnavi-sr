@@ -155,6 +155,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var btnTbtTest: Button
 
     // 全屏 SR + 高德车道级融合 WebView 宿主状态
+    internal val srSplit by lazy { SrNaviSplit(this) }
     internal var srWebView: WebView? = null
     internal var btnBackToSr: Button? = null
     internal var srVisible: Boolean = true
@@ -209,6 +210,7 @@ class MainActivity : AppCompatActivity() {
     internal var nTBTTurnTypePrev: Int = -1
     internal var nTBTTurnTypeMainPrev: Int = -1
     internal var nTBTTurnTypeMain: Int = -1
+    internal var nTBTTurnTypeNextMain: Int = -1
     internal var nTBTTurnType: Int = -1
     internal var nSdiTypeMain: Int = -1
     internal var nRoadLimitSpeedLast: Int = -1
@@ -217,6 +219,8 @@ class MainActivity : AppCompatActivity() {
     internal var nRoadLimitSpeedRampCnt: Int = 0
     internal var nTrafficCnt = -1
     internal var nTotalTrafficCnt = -1
+    @Volatile internal var srSignalTime = -10000L
+    @Volatile internal var srSignalDir = -1
     internal var nTrafficLightStatus = -1
     internal var nTrafficLightSeconds = -1
     internal var nTrafficSpeedLimit = -1
@@ -624,8 +628,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     //程序创建函数
+    private var pendingPlace: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receivePlace(intent)
+    }
+
+    private fun receivePlace(source: Intent?) {
+        if (source?.action != Intent.ACTION_SEND || source.type != "text/plain") return
+        pendingPlace = source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(2048)?.toString()?.trim()
+        deliverPlace()
+    }
+
+    internal fun deliverPlace() {
+        val place = pendingPlace?.takeIf { it.isNotEmpty() } ?: return
+        if (!srWebReady) return
+        val web = srWebView ?: return
+        pendingPlace = null
+        web.evaluateJavascript("window.receivePlace(" + JSONObject.quote(place) + ")", null)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receivePlace(intent)
         supportActionBar?.hide()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
@@ -1143,6 +1169,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        srSplit.release()
         super.onDestroy()
         stopSrPushLoops()
         pendingSrResume?.let { srWebView?.removeCallbacks(it) }
@@ -1184,6 +1211,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        srSplit.resume()
         loadUserSettings()
         OvertakeWebSettings.load(this)
         pendingSrResume?.let { srWebView?.removeCallbacks(it) }
@@ -1224,6 +1252,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        srSplit.pause()
         pendingSrResume?.let { srWebView?.removeCallbacks(it) }
         pendingSrResume = null
         stopSrPushLoops()

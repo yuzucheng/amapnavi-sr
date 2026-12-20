@@ -75,6 +75,7 @@ fun MainActivity.setupSrWebView() {
     // 绑定内置高德 Android 导航 SDK（支持内置搜地点/算路/途经点/实时+模拟导航/电子眼/车道线）
     AmapSdkNavManager.attachHost(this)
     AmapSdkNavManager.onStateChanged = { json ->
+        srSplit.sync()
         srWebView?.evaluateJavascript("window.onSdkNavState && window.onSdkNavState($json)", null)
     }
     AmapSdkNavManager.onSearchResults = { json ->
@@ -144,7 +145,9 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         override fun onPageFinished(view: WebView?, url: String?) {
             srLastNavSig = ""
             srWebReady = true
+            runOnUiThread { srSplit.pageReady() }
             syncSrThemeAndPrefs()
+            deliverPlace()
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -193,6 +196,7 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         @JavascriptInterface
         fun onNavReady() {
             srWebReady = true
+            runOnUiThread { srSplit.pageReady() }
             srLastNavSig = ""
             Log.i(SR_TAG, "SR WebView ready")
             runOnUiThread { syncSrThemeAndPrefs() }
@@ -245,8 +249,14 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         }
 
         @JavascriptInterface
+        fun syncSplitNight(dark:Boolean) {
+            runOnUiThread { srSplit.syncNight(dark) }
+        }
+
+        @JavascriptInterface
         fun setModalOpen(open: Boolean) {
             srModalOpen = open
+            runOnUiThread { srSplit.modal(open) }
             if (!open) {
                 srEvalInFlight.set(false)
                 srEvalStartMs = 0L
@@ -304,6 +314,33 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         fun sdkNavStatusJson(): String = runCatching {
             AmapSdkNavManager.buildStatusJson(this@configureSrWebView).toString()
         }.getOrDefault("{}")
+
+        @JavascriptInterface
+        fun pastePlace() {
+            runOnUiThread {
+                val manager = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val clip = manager.primaryClip
+                val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.take(2048)?.toString() else null
+                if (text.isNullOrBlank()) Toast.makeText(this@configureSrWebView, "请先复制地点名称或地址", Toast.LENGTH_SHORT).show()
+                else srWebView?.evaluateJavascript("window.receivePlace(" + JSONObject.quote(text) + ")", null)
+            }
+        }
+
+        @JavascriptInterface
+        fun sharePlace(json: String) {
+            val poi = runCatching {
+                com.carrot.amapnavi.sdk.AmapSdkPoi.fromJson(JSONObject(json))
+            }.getOrNull() ?: return
+            runOnUiThread {
+                val pin = "https://uri.amap.com/marker?position=${poi.lonGcj},${poi.latGcj}&name=" +
+                    android.net.Uri.encode(poi.name) + "&coordinate=gaode"
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, listOf(poi.name, poi.address, pin).filter { it.isNotBlank() }.joinToString("\n"))
+                }
+                startActivity(Intent.createChooser(share, "分享地点"))
+            }
+        }
 
         @JavascriptInterface
         fun sdkSearchPoi(keyword: String?, category: String?) {
@@ -469,6 +506,8 @@ fun MainActivity.loadSrHtml() {
 fun MainActivity.showSrFullscreen(show: Boolean) {
     val wv = srWebView ?: return
     srVisible = show
+    srSplit.modal(false)
+    srSplit.sync()
     btnBackToSr?.visibility = if (show) View.GONE else View.VISIBLE
     if (show) {
         srModalOpen = false

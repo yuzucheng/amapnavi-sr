@@ -54,6 +54,8 @@ fun MainActivity.travelDistProcess() {
 //   smooth_speed_limit 打开时交给爬坡逻辑逐周期下降，否则直接下发。
 //   不依赖高德广播是否到来，保证进入减速区时立刻开始限速。
 private fun MainActivity.applyRampLimit(speed: Int) {
+    if(NaviV2Bridge.isNaviV2 && com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating &&
+        com.carrot.amapnavi.sdk.AmapSdkNavManager.roadLimitKph==null)return
     if (speed <= 0) return
     if (smooth_speed_limit) {
         if (nRoadLimitSpeedRamp < 0 || nRoadLimitSpeedRamp > speed) {
@@ -1449,7 +1451,7 @@ fun MainActivity.startTimeoutChecker() {
                 NaviV2Bridge.onNavigationStopped()
                 if (lastTimeoutSendTime == 0L || now - lastTimeoutSendTime >= 1_000) { // 超时期间每1秒发送一次
                     if (!carrotManIp.isNullOrEmpty()) {
-                        if (carState.vCruise > 0 && carState.vCruise <= 140) {
+                        if (!com.carrot.amapnavi.sdk.AmapSdkNavManager.keepPanel && carState.vCruise > 0 && carState.vCruise <= 140) {
                             var limit_speed = carState.vCruise
                             //Navi v2：7706 不再发任何导航数据(与 navipilot 的 legacy 收敛一致)。
                             //  CP 的 legacy 通道是无条件赋值 nRoadLimitSpeed，

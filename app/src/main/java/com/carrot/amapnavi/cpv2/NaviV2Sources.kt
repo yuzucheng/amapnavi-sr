@@ -286,7 +286,7 @@ class NaviSourceTracker(private val clock: () -> Long = System::currentTimeMilli
         roadSpeedLimit = valid?.let {
             AmapRoadSpeedLimit(
                 limitKph = it,
-                policyLimitKph = policyLimitKph?.takeIf { p -> p in 10..200 && p % 10 == 0 },
+                policyLimitKph = wireRoadLimit(policyLimitKph),
                 policyReceivedAtMs = policyReceivedAtMs,
                 routeGeneration = routeGeneration,
                 receivedAtMs = receivedAtMs,

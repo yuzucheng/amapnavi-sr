@@ -11,6 +11,7 @@ import com.carrot.amapnavi.cpv2.isValidAmapCoordinate
 import com.carrot.amapnavi.cpv2.normalizeAmapSpeedKph
 import com.carrot.amapnavi.cpv2.normalizeRoadLimitKph
 import com.carrot.amapnavi.cpv2.normalizeSdiSpeedLimitKph
+import com.carrot.amapnavi.sdk.AmapSdkNavManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -203,7 +204,9 @@ fun MainActivity.buildGuideInput(): NaviV2Bridge.GuideInput {
         // （0/6→高速类，1..5/7..9→普通）。传已转换的 roadcate 会把高速(0)误判成普通道路。
         roadType = rawRoadType.takeIf { it >= 0 },
         // 限速：CP 的 v2 通道直接把 road_limit_kph 当 km/h 用，这里先换算好
-        roadLimitKph = normalizeRoadLimitKph(nav.nRoadLimitSpeed),
+        roadLimitKph = if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.roadLimitKph
+            else normalizeRoadLimitKph(nav.nRoadLimitSpeed),
+        policyLimitKph = if(AmapSdkNavManager.isNavigating) nav.nRoadLimitSpeed else null,
         sdiType = nSdiTypeMain.takeIf { it >= 0 },
         sdiDistanceM = sdiDist.takeIf { it >= 0 },
         sdiSpeedLimitKph = normalizeSdiSpeedLimitKph(nav.nSdiSpeedLimit),

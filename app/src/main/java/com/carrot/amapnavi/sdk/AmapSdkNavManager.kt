@@ -9,7 +9,10 @@ import com.amap.api.location.AMapLocationClient
 import com.amap.api.location.AMapLocationClientOption
 import com.amap.api.maps.MapsInitializer
 import com.amap.api.navi.AMapNavi
-import com.amap.api.navi.AMapNaviListener
+import com.amap.api.navi.SimpleNaviListener
+import com.amap.api.navi.model.AMapNaviDriveComfort
+import com.amap.api.navi.model.AMapNaviDriveEvent
+import com.carrot.amapnavi.clearSdkRoadLimit
 import com.amap.api.navi.NaviSetting
 import com.amap.api.navi.enums.NaviType
 import com.amap.api.navi.model.AMapCalcRouteResult
@@ -93,6 +96,11 @@ object AmapSdkNavManager {
     // 导航规划与运行状态
     @Volatile var isCalculating: Boolean = false
         private set
+    @Volatile var arrived=false
+        private set
+    @Volatile var arrivedInSimulation=false
+        private set
+    val keepPanel get()=isNavigating || arrived
     @Volatile var isNavigating: Boolean = false
         private set
     @Volatile var isEmulatorMode: Boolean = false
@@ -119,6 +127,25 @@ object AmapSdkNavManager {
         private set
     @Volatile var activeTrackGcj: List<Pair<Double, Double>> = emptyList()
         private set
+    data class SrStep(val generation:Long, val step:Int, val meters:Int, val icon:Int, val time:Long, val angle:Double?, val nextTurn:Pair<Int,Int>?, val roadCode:Int?, val signalMeters:Int?,
+        val maneuverStep:Int, val slip:Int, val junctionAngle:Double?)
+    @Volatile private var crossGeneration=-1L
+    @Volatile private var crossMask=0
+    fun srCrossVisible()=isNavigating && crossGeneration==activeRouteGeneration && crossMask!=0
+    private fun crossEvent(bit:Int,visible:Boolean){
+        if(crossGeneration!=activeRouteGeneration) crossMask=0
+        crossGeneration=activeRouteGeneration
+        crossMask=if(visible) crossMask or bit else crossMask and bit.inv()
+        Log.d("SrRoad","junction layer=$bit visible=$visible")
+    }
+    private data class SrLanes(val generation:Long,val declared:Boolean,val lanes:NavLane,val highlights:List<String>)
+    fun srHighlight(diagram:NavLane,i:Int)=srLanes?.takeIf { it.lanes===diagram }?.highlights?.getOrNull(i)
+    @Volatile private var srLanes:SrLanes?=null
+    fun srLaneDiagram()=srLanes?.takeIf { isNavigating && it.generation==activeRouteGeneration }?.lanes
+    @Volatile private var latestStep:SrStep?=null
+    fun srStep()=latestStep?.takeIf { isNavigating && it.generation==activeRouteGeneration &&
+        android.os.SystemClock.elapsedRealtime()-it.time in 0L..6000L }
+
     @Volatile var activeRouteGeneration: Long = 0L
         private set
     @Volatile private var curCoordIndex: Int = 0
@@ -360,6 +387,7 @@ object AmapSdkNavManager {
         if (!ensureInitialized(ctx, silent = false)) return false
         val navi = naviInstance ?: return false
 
+        arrived=false
         activeDest = dest
         AmapSdkConfig.pushHistory(ctx, dest)
         pendingStartMode = autoStartMode
@@ -546,12 +574,14 @@ object AmapSdkNavManager {
         runCatching { navi.setEmulatorNaviSpeed(prefs.emulatorSpeedKph) }
         syncSelectedPathGeometry(navi.naviPath)
 
+        arrived=false
         val mode = if (emulator) NaviType.EMULATOR else NaviType.GPS
+        activeRouteGeneration += 1L
+        resetSectionLimit()
         val started = runCatching { navi.startNavi(mode) }.getOrDefault(false)
         if (started) {
             isNavigating = true
             isEmulatorMode = emulator
-            activeRouteGeneration += 1L
             trackRing.clear()
             activeTrackGcj = emptyList()
             lastStatusMsg = if (emulator) "模拟导航进行中" else "实时导航进行中"
@@ -568,8 +598,15 @@ object AmapSdkNavManager {
     /** 退出导航并彻底撤流（同步清空 SR 导航态、车道引导、电子眼、C3 7714 导航流）。 */
     fun stopNavigation(clearPlan: Boolean = true) {
         val wasNav = isNavigating
-        runCatching { naviInstance?.stopNavi() }
+        val finished=wasNav && !clearPlan
+        arrivedInSimulation=finished && isEmulatorMode
+        arrived=finished
         isNavigating = false
+        // SDK already ended the session on arrival. Keep its view mounted.
+        // Mark explicit cancellation before stopNavi, which may call back synchronously.
+        if(!finished)runCatching { naviInstance?.stopNavi() }
+        if(finished) { currentSpeedKph=0f; Log.d("SrRoad","arrived simulation=$arrivedInSimulation") }
+        if(wasNav)resetSectionLimit()
         isEmulatorMode = false
         isCalculating = false
         pendingStartMode = 0
@@ -586,7 +623,7 @@ object AmapSdkNavManager {
             trackRing.clear()
             activeTrackGcj = emptyList()
         }
-        lastStatusMsg = "已退出导航"
+        lastStatusMsg = if(finished)"已到达目的地" else "已退出导航"
         NaviV2Bridge.setSdkRoutePolyline(null)
         hostRef?.get()?.let { act ->
             mainHandler.post {
@@ -596,11 +633,20 @@ object AmapSdkNavManager {
                     act.naviState.nGoPosDist = 0
                     act.naviState.nGoPosTime = 0
                     act.naviState.nTBTDist = -1
+                    act.naviState.nTBTTurnType = -1
+                    act.naviState.nTBTDistNext = 0
+                    act.naviState.nTBTTurnTypeNext = -1
+                    act.nTBTTurnTypeNextMain = -1
                     act.naviState.szTBTMainText = ""
+                    act.naviState.szTBTMainTextNext = ""
                     act.naviState.szNearDirName = ""
+                    act.naviState.szFarDirName = ""
                     act.naviState.szGoalName = ""
                     act.naviState.nSdiDist = -1
                     act.nSdiTypeMain = -1
+                    act.naviState.nSdiPlusType = -1
+                    act.naviState.nSdiPlusSpeedLimit = 0
+                    act.naviState.nSdiPlusDist = 0
                     navLane = NavLane(emptyArray(), 0)
                     navi_lane_cnt = 0
                     vNavLaneText = ""
@@ -609,7 +655,7 @@ object AmapSdkNavManager {
                 }
             }
         }
-        if (wasNav) notifyToast("已退出导航")
+        if (wasNav && !finished) notifyToast("已退出导航")
         emitState()
     }
 
@@ -648,6 +694,7 @@ object AmapSdkNavManager {
             put("sha1", AmapSdkConfig.signingSha1(context))
             put("calculating", isCalculating)
             put("navigating", isNavigating)
+            put("arrived",arrived)
             put("emulator", isEmulatorMode)
             put("city", currentCity)
             put("hasLocation", origin != null)
@@ -696,6 +743,7 @@ object AmapSdkNavManager {
 
     private fun syncSelectedPathGeometry(path: AMapNaviPath?) {
         if (path == null) return
+        Log.d("SrRoad","signals=${path.trafficLightCount} pins=${path.lightList?.size} flagged=${path.steps?.sumOf { step -> step.links?.count { it.trafficLights } ?: 0 }}")
         val coords = path.coordList ?: return
         if (coords.size < 2) return
         val gcj = ArrayList<Pair<Double, Double>>(coords.size)
@@ -764,6 +812,32 @@ object AmapSdkNavManager {
     }
 
     /** 从当前导航路径推算当前路段道路等级（高速/快速路/国道/主干道），供现有高速判断逻辑复用。 */
+    private fun nextLight(path:AMapNaviPath, info:NaviInfo):Int? {
+        val steps=path.steps ?: return null
+        val pins=path.lightList.orEmpty().map { it.latitude to it.longitude }
+        var start=0
+        for(i in info.curStep..minOf(steps.lastIndex,info.curStep+5)){
+            val links=steps[i].links ?: return null
+            val first=if(i==info.curStep)info.curLink else 0
+            if(first !in links.indices)return null
+            for(k in first..links.lastIndex){
+                val link=links[k]
+                val len=link.length.coerceAtLeast(0)
+                if(i==info.curStep && k==first){
+                    if(info.curLinkRetainDistance !in 0..len+10)return null
+                    start=info.curLinkRetainDistance-len
+                }
+                if(start>250)return null
+                val offset=if(pins.isNotEmpty())SrRoadContext.lightOffset(
+                    link.coords.orEmpty().map { it.latitude to it.longitude },pins,len)
+                    else if(link.trafficLights)len else null
+                if(offset!=null && start+offset in 0..250)return start+offset
+                start+=len
+            }
+        }
+        return null
+    }
+
     private fun resolveRoadClass(path: AMapNaviPath?, stepIdx: Int, linkIdx: Int): Int {
         val steps = path?.steps ?: return activeRoadClass
         val step = steps.getOrNull(stepIdx) ?: return activeRoadClass
@@ -773,7 +847,28 @@ object AmapSdkNavManager {
         return activeRoadClass
     }
 
-    private val naviListener = object : AMapNaviListener {
+    private val sectionLimit=SectionLimit()
+    val roadLimitKph:Int? get()=if(isNavigating) sectionLimit.get(activeRouteGeneration) else null
+    private fun resetSectionLimit(){
+        sectionLimit.clear()
+        hostRef?.get()?.clearSdkRoadLimit()
+    }
+
+    private val naviListener = object : SimpleNaviListener() {
+        override fun onUpdateDriveComfort(info:AMapNaviDriveComfort?) = Unit
+        override fun onUpdateDriveEvent(event:AMapNaviDriveEvent?) = Unit
+        override fun onManeuverInfoUpdate(type:Int, image:android.graphics.Bitmap?) { Log.d("SrLimit","drive maneuver=$type") }
+        override fun onNextManeuverInfoUpdate(type:Int, image:android.graphics.Bitmap?) = Unit
+        override fun onUpdateNaviSpeedLimitSection(speed:Int){
+            val gen=activeRouteGeneration
+            if(!isNavigating){Log.d("SrLimit","inactive speed=$speed");return}
+            sectionLimit.set(gen,speed)
+            Log.d("SrLimit","route=$gen sdk=$speed camera=$activeCameraSpeedKph")
+            if(sectionLimit.get(gen)==null)mainHandler.post {
+                if(isNavigating && activeRouteGeneration==gen && roadLimitKph==null)
+                    hostRef?.get()?.clearSdkRoadLimit()
+            }
+        }
         override fun onInitNaviFailure() {
             naviInited = false
             lastError = "高德导航引擎初始化失败"
@@ -794,6 +889,7 @@ object AmapSdkNavManager {
         override fun onTrafficStatusUpdate() = Unit
 
         override fun onLocationChange(location: AMapNaviLocation?) {
+            if(arrived)return
             val loc = location ?: return
             val coord = loc.coord ?: return
             val lat = coord.latitude
@@ -849,13 +945,11 @@ object AmapSdkNavManager {
         }
 
         override fun onEndEmulatorNavi() {
-            notifyToast("模拟导航已到达目的地")
-            stopNavigation(clearPlan = false)
+            if(isNavigating && isEmulatorMode)stopNavigation(clearPlan=false)
         }
 
         override fun onArriveDestination() {
-            notifyToast("已到达目的地：${activeDest?.name.orEmpty()}")
-            stopNavigation(clearPlan = false)
+            if(isNavigating)stopNavigation(clearPlan=false)
         }
 
         override fun onCalculateRouteFailure(errorInfo: Int) {
@@ -879,11 +973,13 @@ object AmapSdkNavManager {
         override fun onReCalculateRouteForYaw() {
             notifyToast("已偏航，正在为您重新规划路线")
             activeRouteGeneration += 1L
+            resetSectionLimit()
         }
 
         override fun onReCalculateRouteForTrafficJam() {
             notifyToast("前方拥堵，已为您重新规划更优路线")
             activeRouteGeneration += 1L
+            resetSectionLimit()
         }
 
         override fun onArrivedWayPoint(wayID: Int) {
@@ -900,10 +996,61 @@ object AmapSdkNavManager {
         }
 
         override fun onNaviInfoUpdate(naviInfo: NaviInfo?) {
+            if(arrived)return
             val info = naviInfo ?: return
             val navi = naviInstance
             val path = navi?.naviPath
             val broadcastIcon = AmapSdkMapper.mapSdkIconToBroadcastIcon(info.iconType)
+            val prior=latestStep
+            val generation=activeRouteGeneration
+            if (isNavigating && path!=null && info.curStep>=0 && info.curStepRetainDistance>=0 &&
+                (info.pathId<=0 || path.pathid<=0 || info.pathId==path.pathid) &&
+                (prior==null || prior.generation!=generation || info.curStep>=prior.step)) {
+                val angle=if(prior!=null && prior.generation==generation && prior.step==info.curStep) prior.angle
+                    else runCatching {
+                        val steps=path.steps
+                        val before=steps.getOrNull(info.curStep)?.coords.orEmpty().takeLast(48)
+                        val after=steps.getOrNull(info.curStep+1)?.coords.orEmpty().take(48)
+                        SrManeuver.angle(before.map { it.latitude to it.longitude },after.map { it.latitude to it.longitude })
+                    }.getOrNull()
+                val nextTurn=if(prior!=null && prior.generation==generation && prior.step==info.curStep) prior.nextTurn
+                    else runCatching {
+                        val next=path.steps.getOrNull(info.curStep+1) ?: return@runCatching null
+                        val icon=AmapSdkMapper.mapSdkIconToBroadcastIcon(next.iconType)
+                        if(icon in 2..3 && next.length in 8..105) icon to next.length else null
+                    }.getOrNull()
+                val roadCode=path.steps?.getOrNull(info.curStep)?.links?.getOrNull(info.curLink)?.roadClass
+                val light=runCatching { nextLight(path,info) }.getOrNull()
+                if(prior?.signalMeters!=light || prior?.roadCode!=roadCode)
+                    Log.d("SrRoad","step=${info.curStep} road=$roadCode light=$light")
+                val index=info.curStep
+                val same=prior?.takeIf { it.generation==generation && it.step==index }
+                var owner=same?.maneuverStep ?: index
+                var slip=same?.slip ?: 0
+                var bend=if(same!=null) same.junctionAngle else angle
+                if(same==null){
+                    val steps=path.steps
+                    for(start in listOf(index-1,index)){
+                        val incoming=steps.getOrNull(start) ?: continue
+                        val link=steps.getOrNull(start+1) ?: continue
+                        val dedicated=link.links.orEmpty().filter {
+                            it.roadType==com.amap.api.navi.enums.RoadType.TURN_RIGHT_LINE_A ||
+                            it.roadType==com.amap.api.navi.enums.RoadType.TURN_RIGHT_LINE_B
+                        }.sumOf { it.length }
+                        if(dedicated==0) continue
+                        val a=if(start==index) broadcastIcon else AmapSdkMapper.mapSdkIconToBroadcastIcon(incoming.iconType)
+                        val b=AmapSdkMapper.mapSdkIconToBroadcastIcon(link.iconType)
+                        val combined=SrManeuver.angle(incoming.coords.orEmpty().takeLast(48).map{it.latitude to it.longitude},
+                            steps.getOrNull(start+2)?.coords.orEmpty().take(48).map{it.latitude to it.longitude})
+                        val length=SrManeuver.slipLength(a,b,link.length,dedicated,link.trafficLightCount,
+                            link.isArriveWayPoint || incoming.isArriveWayPoint,combined)
+                        if(length>0){owner=start; slip=length; bend=combined; break}
+                    }
+                    Log.d("SrRoad","step=$index icon=$broadcastIcon owner=$owner slip=$slip bend=$bend")
+                }
+                latestStep=SrStep(generation,info.curStep,info.curStepRetainDistance,broadcastIcon,
+                    android.os.SystemClock.elapsedRealtime(),angle,nextTurn,roadCode,light,owner,slip,bend)
+            }
             val mainText = AmapSdkMapper.iconTypeToText(info.iconType)
             val roadType = resolveRoadClass(path, info.curStep, info.curLink)
             val dest = activeDest
@@ -911,13 +1058,29 @@ object AmapSdkNavManager {
             // 推进路线折线前瞻点
             curCoordIndex = info.curPoint.coerceAtLeast(curCoordIndex)
 
-            val extras = HashMap<String, Any?>(28).apply {
+            val nextStep = path?.steps?.getOrNull(info.curStep + 1)
+            val nextNextStep = path?.steps?.getOrNull(info.curStep + 2)
+            val nextNextRoadName = nextNextStep?.links
+                ?.firstOrNull { !it.roadName.isNullOrBlank() }?.roadName
+                ?: nextStep?.links?.lastOrNull { !it.roadName.isNullOrBlank() }?.roadName
+                ?: ""
+
+            val extras = HashMap<String, Any?>(32).apply {
                 put("TYPE", if (isEmulatorMode) 1 else 0)
                 put("CUR_ROAD_NAME", info.currentRoadName.orEmpty())
                 put("NEXT_ROAD_NAME", info.nextRoadName.orEmpty())
                 put("ICON", broadcastIcon)
                 put("SEG_REMAIN_DIS", info.curStepRetainDistance.coerceAtLeast(0))
                 put("SEG_REMAIN_TIME", info.curStepRetainTime.coerceAtLeast(0))
+                if (nextStep != null) {
+                    put("NEXT_NEXT_TURN_ICON", AmapSdkMapper.mapSdkIconToBroadcastIcon(nextStep.iconType))
+                    put("NEXT_SEG_REMAIN_DIS", nextStep.length.coerceAtLeast(0))
+                    put("NEXT_NEXT_ROAD_NAME", nextNextRoadName)
+                } else {
+                    put("NEXT_NEXT_TURN_ICON", -1)
+                    put("NEXT_SEG_REMAIN_DIS", 0)
+                    put("NEXT_NEXT_ROAD_NAME", "")
+                }
                 put("ROUTE_REMAIN_DIS", info.pathRetainDistance.coerceAtLeast(0))
                 put("ROUTE_REMAIN_TIME", info.pathRetainTime.coerceAtLeast(0))
                 put("ROUTE_ALL_DIS", path?.allLength ?: info.pathRetainDistance)
@@ -930,6 +1093,7 @@ object AmapSdkNavManager {
                 put("TRAFFIC_LIGHT_NUM", info.routeRemainLightCount)
                 put("routeRemainTrafficLightNum", info.routeRemainLightCount)
                 put("arrivePOIName", dest?.name.orEmpty())
+                put("endPOIName", dest?.name.orEmpty())
                 if (dest != null) {
                     put("arrivePOILatitude", dest.latGcj)
                     put("arrivePOILongitude", dest.lonGcj)
@@ -939,7 +1103,6 @@ object AmapSdkNavManager {
                     put("CAMERA_DIST", activeCameraDistM)
                     if (activeCameraSpeedKph > 0) {
                         put("CAMERA_SPEED", activeCameraSpeedKph)
-                        put("LIMITED_SPEED", activeCameraSpeedKph)
                     }
                 }
                 // 把高德主转向文本同步写入
@@ -949,6 +1112,9 @@ object AmapSdkNavManager {
             hostRef?.get()?.let { act ->
                 mainHandler.post {
                     runCatching {
+                        if(!isNavigating || generation!=activeRouteGeneration)return@post
+                        extras["SDK_SECTION"]=true
+                        extras["LIMITED_SPEED"]=roadLimitKph
                         act.dispatchSdkGuideUpdate(extras, mainText, dest?.name.orEmpty())
                     }
                 }
@@ -966,6 +1132,7 @@ object AmapSdkNavManager {
                     mainHandler.post {
                         runCatching {
                             act.updateCameraInfoState(mapOf("CAMERA_TYPE" to 0, "CAMERA_DISTANCE" to 0))
+                            act.updateSdiPlusState(mapOf("SDI_PLUS_TYPE" to 0, "SDI_PLUS_DISTANCE" to 0))
                         }
                     }
                 }
@@ -994,6 +1161,8 @@ object AmapSdkNavManager {
                                     "SDI_PLUS_SPEED_LIMIT" to second.cameraSpeed.coerceAtLeast(0),
                                 )
                             )
+                        } else {
+                            act.updateSdiPlusState(mapOf("SDI_PLUS_TYPE" to 0, "SDI_PLUS_DISTANCE" to 0))
                         }
                     }
                 }
@@ -1026,25 +1195,28 @@ object AmapSdkNavManager {
         }
 
         override fun onServiceAreaUpdate(infoArray: Array<AMapServiceAreaInfo>?) = Unit
-        override fun showCross(cross: AMapNaviCross?) = Unit
-        override fun hideCross() = Unit
-        override fun showModeCross(cross: AMapModelCross?) = Unit
-        override fun hideModeCross() = Unit
+        override fun showCross(cross: AMapNaviCross?) = crossEvent(1,cross!=null)
+        override fun hideCross() = crossEvent(1,false)
+        override fun showModeCross(cross: AMapModelCross?) = crossEvent(2,cross!=null)
+        override fun hideModeCross() = crossEvent(2,false)
 
         override fun showLaneInfo(laneInfos: Array<AMapLaneInfo>?, bg: ByteArray?, fg: ByteArray?) {
             val bgArr = bg?.map { it.toInt() and 0xFF }?.toIntArray() ?: return
             val fgArr = fg?.map { it.toInt() and 0xFF }?.toIntArray()
-            publishSdkLanes(bgArr, fgArr)
+            recordSrLanes(bgArr,fgArr,null)
+            publishSdkLanes(bgArr, fgArr, null)
         }
 
         override fun showLaneInfo(laneInfo: AMapLaneInfo?) {
             val info = laneInfo ?: return
+            recordSrLanes(info.backgroundLane ?: intArrayOf(),info.frontLane,info.laneCount)
             val bg = info.backgroundLane ?: return
             if (bg.isEmpty()) return
-            publishSdkLanes(bg, info.frontLane)
+            publishSdkLanes(bg, info.frontLane, info.laneCount)
         }
 
         override fun hideLaneInfo() {
+            srLanes=null
             hostRef?.get()?.let {
                 mainHandler.post {
                     runCatching {
@@ -1077,8 +1249,36 @@ object AmapSdkNavManager {
         }
     }
 
-    private fun publishSdkLanes(bg: IntArray, fg: IntArray?) {
-        val conv = AmapSdkMapper.convertSdkLanes(bg, fg)
+    private fun recordSrLanes(bg:IntArray,fg:IntArray?,count:Int?){
+        val existing=srLanes
+        val explicit=count!=null && count in 1..16
+        val n=SrRoadContext.lanes(count,bg)
+        if(n==0 || !SrRoadContext.acceptDiagram(existing?.generation==activeRouteGeneration && existing.declared,explicit))return
+        val arrows=if(bg.size>=n)AmapSdkMapper.convertSdkLanes(bg.copyOf(n),fg).laneStrings else emptyArray()
+        srLanes=SrLanes(activeRouteGeneration,explicit,NavLane(arrows,n),List(n){ i ->
+            fg?.getOrNull(i)?.let { AmapSdkMapper.laneActionToSemantics(it).joinToString("") }.orEmpty()
+        })
+        Log.d("SrRoad","lanes=$n declared=$count slots=${bg.size} bg=${bg.take(n)} fg=${fg?.take(n)}")
+    }
+
+    private fun publishSdkLanes(bg: IntArray, fg: IntArray?, declaredCount: Int? = null) {
+        val n = SrRoadContext.lanes(declaredCount, bg)
+        if (n <= 0 || bg.size < n) {
+            hostRef?.get()?.let {
+                mainHandler.post {
+                    runCatching {
+                        navLane = NavLane(emptyArray(), 0)
+                        navi_lane_cnt = 0
+                        vNavLaneText = ""
+                        NaviV2Bridge.onLane(null)
+                    }
+                }
+            }
+            return
+        }
+        val trimmedBg = bg.copyOf(n)
+        val trimmedFg = fg?.copyOf(minOf(fg.size, n))
+        val conv = AmapSdkMapper.convertSdkLanes(trimmedBg, trimmedFg)
         hostRef?.get()?.let {
             mainHandler.post {
                 runCatching {
@@ -1127,6 +1327,23 @@ object AmapSdkNavManager {
         }
         routeOptions = opts
         activeRouteGeneration += 1L
+        if (isNavigating) {
+            resetSectionLimit()
+            navi.naviPath?.let { p ->
+                hostRef?.get()?.let { act ->
+                    mainHandler.post {
+                        runCatching {
+                            act.updateRouteInfoState(
+                                mapOf(
+                                    "ROUTE_DISTANCE" to p.allLength,
+                                    "ROUTE_TIME" to p.allTime,
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
         syncSelectedPathGeometry(navi.naviPath)
         lastError = ""
         lastStatusMsg = "已规划 ${opts.size} 条路线"

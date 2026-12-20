@@ -45,6 +45,8 @@ object SrLaneStabilizer {
         val laneChangeState: String,   // "off" | "preLaneChange" | "laneChangeStarting" | "laneChangeFinishing"
         val laneChangeDir: String,     // "none" | "left" | "right"
         val neighbors: List<NeighborCar>,
+        val generation:Long=-1L,
+        val manual:Boolean=false,
     )
 
     data class Output(
@@ -70,6 +72,10 @@ object SrLaneStabilizer {
 
     // 高德导航总车道数防抖
     private var lockedNavCnt = 0
+    private var generation=Long.MIN_VALUE
+    private var lastNavAt=0L
+    private var hint:Int?=null
+    private var hintSince=0L
     private var candNavCnt = 0
     private var candNavSince = 0L
 
@@ -92,6 +98,9 @@ object SrLaneStabilizer {
 
     @Synchronized
     fun reset() {
+        lastNavAt=0L
+        hint=null
+        hintSince=0L
         initialized = false
         initAtMs = 0L
         leftLanes = 1
@@ -120,6 +129,13 @@ object SrLaneStabilizer {
     @Synchronized
     fun update(inp: Input): Output {
         val now = inp.nowMs
+        if(generation!=inp.generation){
+            generation=inp.generation
+            lockedNavCnt=0
+            candNavCnt=0
+            lastNavAt=0L
+            hint=null
+        }
         if (!initialized) {
             initialized = true
             initAtMs = now
@@ -307,40 +323,33 @@ object SrLaneStabilizer {
         }
 
         // 若左侧真实增减了车道，平移 egoIdx 保持物理车道不变
-        if (leftLanes != prevLeft) {
+        if (leftLanes != prevLeft && lockedNavCnt==0 && inp.navCnt==0) {
             egoIdx += (leftLanes - prevLeft)
         }
 
-        // 6. 高德导航车道数权威融合（1.0s 确认防单帧毛刺）
-        if (inp.navCnt in 1..6) {
-            if (lockedNavCnt == 0) {
-                lockedNavCnt = inp.navCnt
-                candNavCnt = inp.navCnt
-                candNavSince = now
-            } else if (inp.navCnt == lockedNavCnt) {
-                candNavCnt = inp.navCnt
-                candNavSince = now
-            } else {
-                if (candNavCnt != inp.navCnt) {
-                    candNavCnt = inp.navCnt
-                    candNavSince = now
-                } else if (now - candNavSince >= 1000L) {
-                    lockedNavCnt = inp.navCnt
-                }
+        // Brief loss of a guidance diagram does not indicate a lane drop.
+        if(inp.navCnt in 1..16){
+            lastNavAt=now
+            if(candNavCnt!=inp.navCnt){
+                candNavCnt=inp.navCnt
+                candNavSince=now
             }
-        } else {
-            lockedNavCnt = 0
-            candNavCnt = 0
+            if(inp.manual || now-candNavSince>=if(lockedNavCnt==0)450L else 900L)
+                lockedNavCnt=candNavCnt
+        }else{
+            candNavCnt=0
+            if(now-lastNavAt>3200L)lockedNavCnt=0
         }
+        val totalLanes=if(lockedNavCnt>0)lockedNavCnt else (1+leftLanes+rightLanes).coerceIn(1,7)
 
-        val totalLanes = when {
-            lockedNavCnt in 1..6 -> lockedNavCnt
-            else -> (1 + leftLanes + rightLanes).coerceIn(1, 6)
+        // Decision indexes are zero-based. Require persistence; never use
+        // recommended lane arrows to move the ego vehicle.
+        val fresh=inp.navEgoIdxHint?.takeIf {
+            it in 0 until totalLanes && inp.navCnt==totalLanes && inp.laneChangeState=="off"
         }
-
-        // 7. 边界缓慢校对（仅当外侧明确 6 秒贴路沿且无邻车，或有权威 navEgoIdxHint 时对齐）
-        if (inp.navEgoIdxHint != null && inp.navEgoIdxHint in 0 until totalLanes && (now - lastCrossAtMs) > 2500L) {
-            egoIdx = inp.navEgoIdxHint
+        if(hint!=fresh){hint=fresh;hintSince=now}
+        if(fresh!=null && now-hintSince>=750L && now-lastCrossAtMs>2500L){
+            egoIdx=fresh
         } else if (lockedNavCnt == 0) {
             if (leftLanes == 0 && leftDecAllowed && rawEdgeL == 0) {
                 if (edgeSnapLStart == 0L) edgeSnapLStart = now

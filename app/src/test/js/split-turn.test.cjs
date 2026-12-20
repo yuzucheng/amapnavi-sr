@@ -1,0 +1,384 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const html=require('node:fs').readFileSync(__dirname+'/../../main/assets/sr_fusion.html','utf8');
+const code=html.slice(html.indexOf('    var stepKey='),html.indexOf('    var didReset = explicitSnap'));
+function rig(){
+ const nav={srTripKey:'1',active:true,sdkActive:true,srStepKey:'1/1'};
+ const c={followRampTurn:()=>null,target:{nav,ego:{}},smooth:{interDist:3,rampDist:null},vMps:12,nowMs:10,dt:.05,
+   clamp:(v,a,b)=>Math.min(Math.max(v,a),b),isTurningType:()=>true,
+   getIntersectionInfo:()=>({distM:3,turnType:'left'}),getRampInfo:()=>null};
+ const run=new vm.Script(code);
+ c.frame=()=>{c.nowMs+=50;run.runInNewContext(c);return c.smooth.liveTurn};
+ return c;
+}
+test('late repeat of one turn ignored, following left turn accepted',()=>{
+ const c=rig();
+ assert.ok(c.frame());
+ c.smooth.liveTurn.turnDist=50;c.smooth.exitP=1;
+ assert.equal(c.frame(),null);
+ for(let i=0;i<120;i++)assert.equal(c.frame(),null);
+ c.target.nav.srStepKey='1/2';
+ assert.equal(c.frame().key,'1/2');
+});
+test('no creeping through a junction while stopped, no stale turn after reroute',()=>{
+ const c=rig();c.vMps=0;
+ assert.ok(!c.frame());
+ c.vMps=12;const d=c.frame().turnDist;
+ c.vMps=0;assert.equal(c.frame().turnDist,d);
+ c.target.nav.srTripKey='2';c.target.nav.srStepKey='';
+ assert.equal(c.frame(),null);
+});
+test('renderer parses, no snapshot transition or rainbow rails',()=>{
+ new vm.Script(html.split('<script>').at(-1).split('</script>')[0]);
+ assert.doesNotMatch(html,/snapForFade|startTurnFade|fadeCanvas|strokePathEdgeRails\(rLeftPts/);
+ assert.equal(html.match(/drawC3MainChevrons\(/g)?.length,1);
+});
+test('fixed exit point stays on same pavement as camera follows a left or right turn',()=>{
+ const env={};vm.runInNewContext(html.slice(html.indexOf('  function exitTangent('),html.indexOf('  function drawExitLeg(')),env);
+ for(const side of [-1,1]){
+   const arc={arc:[{ts:1,tl:0,d:0},{ts:0,tl:side,d:30},{ts:0,tl:side,d:330}],
+     sample:d=>({s:15,l:side*(d-15),ts:0,tl:side})};
+   const road={pt:(s,l)=>({x:l,z:s,th:0}),turnArc:arc};
+   for(const d of [0,10,29.9,30,30.1,50]){
+     const frame=env.exitFrame({}, {x:side*(d-15),z:-15,yaw:side*Math.PI/2},road,d,null);
+     assert.ok(Math.abs(frame.originX+frame.s*frame.join-15*side)<.001);
+     assert.ok(Math.abs(frame.originZ+frame.c*frame.join-15)<.001);
+   }
+ }
+});
+
+function renderRig(){
+ const env={target:{nav:{active:true,isExit:true,turnType:'right',distM:66},signal:null},
+   clamp:(x,l,h)=>Math.min(h,Math.max(x,l)),lerp:(a,b,t)=>a+(b-a)*t};
+ vm.runInNewContext(html.slice(html.indexOf('  function isTurningType('),html.indexOf('  function drawPoly(')),env);
+ return env;
+}
+test('left, right and ramp start in occupied lane for 1–6 lanes, even during lateral motion',()=>{
+ const e=renderRig();
+ for(let n=1;n<=6;n++)for(let lane=0;lane<n;lane++)for(const shift of [-.55,0,.55]){
+   const road={lw:3.55,leftOff:-(lane+.5)*3.55,rightOff:(n-lane-.5)*3.55,a0:shift};
+   for(const side of [-1,1]){
+     const tt=side<0?'left':'right';
+     e.target.nav.turnType=tt;
+     const start=e.maneuverStart(road,0);
+     const ramp=e.getRampInfo(null);
+     const turn=e.buildTurnArc(road,{turnType:tt,stopZ:.2,cwEnd:4.6,crossW:18},start,false);
+     const branch=e.buildRampArc(road,ramp,start);
+     for(const arc of [turn,branch]){
+       assert.ok(Math.abs(arc.sample(0).l+shift)<.0001);
+       assert.ok(arc.sample(50).l*side>0);
+       for(let d=1;d<100;d++){
+         const a=arc.sample(d-1),b=arc.sample(d);
+         assert.ok(Math.hypot(a.l-b.l,a.s-b.s)<1.001);
+         assert.ok(a.ts*b.ts+a.tl*b.tl>.82);
+       }
+     }
+   }
+ }
+});
+test('exit remains visible inside 60m, signed SDK deflection changes branch curvature',()=>{
+ const e=renderRig();
+ for(const distM of [200,66,59,21,4,0]) {
+   e.target.nav.distM=distM;
+   assert.ok(e.getRampInfo(null));
+ }
+ e.target.nav.srAngle=.2;
+ const shallow=e.getRampInfo(null).sampleBranch(170,0);
+ e.target.nav.srAngle=.8;
+ assert.ok(e.getRampInfo(null).sampleBranch(170,0).dl>shallow.dl);
+});
+test('moving ramp projection stays on car from entry through the new road, without replacing the frame',()=>{
+ const e=renderRig();
+ e.smoothstep=x=>{const u=e.clamp(x,0,1);return u*u*(3-2*u)};
+ vm.runInNewContext(html.slice(html.indexOf('  function rampRoad('),html.indexOf('  function exitTangent(')),e);
+ for(const side of [-1,1])for(const angle of [.15,.56,1.15]){
+   e.target.nav.srAngle=side*angle;
+   const ramp=e.getRampInfo(null,66,side);
+   const road={leftOff:-5.325,rightOff:5.325,pt:(s,l)=>({x:l,z:s,th:0})};
+   const arc=road.turnArc=e.buildRampArc(road,ramp,0);
+   const end=arc.mouth+105;
+   let last;
+   for(let d=.1;d<=end;d+=.5){
+     const q=arc.sample(d), pose={x:q.l,z:-q.s,yaw:Math.atan2(q.tl,q.ts)};
+     const out=e.rampRoad(road,road,pose,d,arc.mouth);
+     const centre=out.pt(0,0);
+     assert.ok(Math.hypot(centre.x,centre.z)<.001);
+     const ahead=out.pt(20,0);
+     if(last)assert.ok(Math.hypot(last.x-ahead.x,last.z-ahead.z)<1);
+     if(d>arc.mouth+90)assert.ok(Math.abs(ahead.x)<.001 && Math.abs(ahead.z-20)<.001);
+     last=ahead;
+   }
+ }
+ const fn=html.slice(html.indexOf('  function drawRampLeg('),html.indexOf('  function exitTangent('));
+ assert.doesNotMatch(fn,/clearRect|drawMapTerrain|drawImage|fadeCanvas/);
+});
+test('a close right turn survives advancing SDK steps before the ramp finishes',()=>{
+ const e=renderRig();
+ e.smoothstep=x=>e.clamp(x,0,1);
+ vm.runInNewContext(html.slice(html.indexOf('  function followRampTurn('),html.indexOf('  function tick(nowMs)')),e);
+ const lt={kind:'ramp',key:'1/4',turnDist:62};
+ const right={turnType:'right',distM:37};
+ assert.equal(e.followRampTurn(lt,'1/5',right,.05,20),null);
+ for(let i=0;i<12;i++){lt.turnDist++;assert.equal(e.followRampTurn(lt,'1/5',right,.05,20),null)}
+ let turn;
+ for(let i=0;i<30 && !turn;i++){
+   const prev=lt.next.remaining;
+   lt.turnDist++;
+   turn=e.followRampTurn(lt,'1/6',null,.05,20);
+   assert.ok(prev-lt.next.remaining<1.4);
+ }
+ assert.ok(lt.next.remaining<=5.5);
+ assert.equal(turn.turnType,'right');assert.equal(turn.key,'1/5');
+ assert.equal(e.followRampTurn(turn,'1/6',null,.05,20),null);
+});
+test('corner camera follows the car from entry and finishes in the outgoing frame',()=>{
+ const e={W:720,H:586,glCam:null,lerp:(a,b,t)=>a+(b-a)*t,smoothstep:t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)}};
+ vm.runInNewContext(html.slice(html.indexOf('  function getCamera('),html.indexOf('  function project(')),e);
+ for(const side of [-1,1]){
+   let last=0;
+   for(let d=0;d<=68;d+=.5){
+     e.smooth={turnDist:d,interCam:1,exitP:Math.min(1,d/53),camX:0};
+     const car={x:d*side,z:-Math.min(d,9),yaw:side*Math.PI/2*Math.min(d/19,1)};
+     const cam=e.getCamera({turnType:side<0?'left':'right'},car,null);
+     const x=car.x-cam.camX,z=cam.camZ-car.z;
+     assert.ok(Math.abs(Math.hypot(x,z)-cam.camBack)<1e-5);
+     const yaw=Math.atan2(x,z);
+     assert.ok(Math.abs(yaw-last)<.05);
+     last=yaw;
+   }
+   assert.ok(Math.abs(last-side*Math.PI/2)<.001);
+ }
+});
+test('shared pin order, bounds, host and coordinate system',()=>{
+ const e={URL};
+ vm.runInNewContext(html.slice(html.indexOf('  function sharedPin('),html.indexOf('  window.receivePlace=')),e);
+ const a=e.sharedPin('SR\nhttps://uri.amap.com/marker?position=113.75,23.02&name=SR&coordinate=gaode');
+ const t=e.sharedPin('https://apis.map.qq.com/uri/v1/marker?marker=coord:23.02,113.75;title:SR');
+ for(const p of [a,t])assert.deepEqual([p.name,p.lat,p.lon],['SR',23.02,113.75]);
+ for(const v of ['https://uri.amap.com/marker?position=23,113','https://uri.amap.com/marker?position=113,23&coordinate=gps','https://uri.amap.com.fake/marker?position=113,23','深圳北站'])assert.equal(e.sharedPin(v),null);
+});
+test('saved shortcuts survive reload, plan only, allow removal',()=>{
+ const src=html.slice(html.indexOf('  var places ='),html.indexOf('  function sharedPin('));
+ const store=new Map(),calls=[],el={};
+ const env={document:{getElementById:()=>el},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+   escHtml:String,window:{NavBridge:{sdkPlanRoute:(s,mode)=>calls.push([JSON.parse(s).name,mode])}},
+   sdkSearchMode:'dest',renderSdkPoiList(){},showHint(){}};
+ const click=place=>el.onclick({target:{closest:()=>({dataset:{place}})}});
+ const poi={name:'test',lat:23,lon:113};
+ vm.runInNewContext(src,env);
+ for(const k of ['home','work','fav']){env.placeMenu=poi;click(k)}
+ vm.runInNewContext(src,env);
+ for(const k of ['go-home','go-work','fav-0'])click(k);
+ assert.deepEqual(calls,[['test',0],['test',0],['test',0]]);
+ for(const k of ['home','work','fav']){env.placeMenu=poi;click(k)}
+ vm.runInNewContext(src,env);
+ assert.equal(env.places.home,null);assert.equal(env.places.work,null);assert.equal(env.places.fav.length,0);
+});
+test('exit markings fixed relative to seam and directional arrows limited to overhead turns',()=>{
+ const e=renderRig(), shapes=[];
+ e.ctx={save(){},restore(){}};e.drawPoly=pts=>shapes.push(pts);
+ e.smoothstep=x=>{x=e.clamp(x,0,1);return x*x*(3-2*x)};
+ vm.runInNewContext(html.slice(html.indexOf('  function exitTangent('),html.indexOf('  function drawExitLeg(')),e);
+ vm.runInNewContext(html.slice(html.indexOf('  function lanePaintDistance('),html.indexOf('  function drawViaductAndLanes(')),e);
+ const road={lw:3.55,leftOff:-5.325,rightOff:5.325,a0:0,pt:(s,l)=>({x:l,z:s,th:0}),proj:(s,l)=>({x:l,y:s,s:4})};
+ for(const turnType of ['left','right']){
+   e.target.nav.turnType=turnType;
+   const turn={turnType,stopZ:.2,cwEnd:4.6,crossW:18};
+   road.turnArc=e.buildTurnArc(road,turn,0,false);
+   for(let d=0;d<65;d+=.5){
+     const f=e.exitFrame({}, {x:0,z:0,yaw:0},road,d,null);
+     for(const scroll of [0,21,37,94])assert.ok(Math.abs(e.lanePaintDistance(f,scroll,8)+f.join)<1e-7);
+   }
+   for(const ramp of [null,e.getRampInfo(null)]){
+     if(ramp)road.turnArc=e.buildRampArc(road,ramp,0);
+     shapes.length=0;
+     for(const cam of [{pano:0,exitP:0},{pano:1,exitP:1}])e.drawManeuverGuide(cam,road,turn,ramp,0,1);
+     assert.equal(shapes.length,0);
+     e.drawManeuverGuide({pano:.54,exitP:0},road,turn,ramp,0,1);
+     assert.ok(shapes.length>=3);
+     assert.ok(shapes.flat().every(p=>Number.isFinite(p.x+p.y)));
+     assert.ok((turnType==='left'?-1:1)*shapes[0][0].x>0);
+   }
+ }
+});
+function fixturesRig(){
+ const e=renderRig();
+ e.smoothstep=x=>{x=e.clamp(x,0,1);return x*x*(3-2*x)};
+ vm.runInNewContext(html.slice(html.indexOf('  function advanceFixtures('),html.indexOf('  function drawTrackedCameras(')),e);
+ return e;
+}
+test('gantry passes behind ego after SDK drops the pin, stops with car, no repeated stale pin',()=>{
+ const e=fixturesRig(),nav={active:true,srTripKey:'T',srStepKey:'T/2'},cam={kind:'monitor',distM:21};
+ let state;
+ const tick=(c,v)=>state=e.advanceFixtures(state,nav,c,null,v,.05,false);
+ tick(cam,10);
+ for(let i=0;i<20;i++)tick(cam,10);
+ assert.equal(state.items[0].d,11);
+ for(let i=0;i<60;i++)tick(null,0);
+ assert.equal(state.items[0].d,11);
+ nav.srStepKey='T/3';
+ for(let i=0;i<32;i++)tick(null,10);
+ assert.equal(state.items[0].d,-5);assert.equal(e.fixtureOpacity(state.items[0]),1);
+ for(let i=0;i<120;i++)tick(cam,10);
+ assert.equal(state.items.length,0);
+});
+test('near camera survives next pin, route reset discards both',()=>{
+ const e=fixturesRig(),nav={active:true,srTripKey:'1'};
+ let state=e.advanceFixtures(null,nav,{kind:'speed',distM:12},null,12,.05);
+ state=e.advanceFixtures(state,nav,{kind:'speed',distM:95},null,12,.05);
+ assert.equal(state.items.length,2);assert.ok(!state.items[1].retired);
+ nav.srTripKey='2';
+ assert.equal(e.advanceFixtures(state,nav,null,null,12,.05).items.length,0);
+});
+test('toll, tunnel and signal structures retain motion without stale signal phase',()=>{
+ const e=fixturesRig();
+ for(const kind of ['toll','tunnel','signal']){
+   const nav={active:true,turnType:kind,distM:16,inTunnel:kind==='tunnel'};
+   let state=e.advanceFixtures(null,nav,null,kind==='signal'?{distM:16,green:3}:null,10,.1);
+   nav.turnType='straight';nav.inTunnel=false;
+   for(let i=0;i<20;i++)state=e.advanceFixtures(state,nav,null,null,10,.1);
+   assert.equal(state.items[0].d,-4);
+   if(kind==='tunnel')assert.equal(state.exitDistance,-20);
+   if(kind==='signal')assert.ok(!html.includes('sig:crossing.data'));
+ }
+});
+test('road shoulders interpolate on both sides across lane count changes',()=>{
+ const e=renderRig();
+ vm.runInNewContext(html.slice(html.indexOf('  function laneEnvelope('),html.indexOf('  function buildRoadGeometry(')),e);
+ let prev=e.laneEnvelope(null,3,1,0);
+ for(const [n,idx] of [[7,4],[1,0],[4,1]]){
+   for(let i=0;i<180;i++){
+     const old={...prev};prev=e.laneEnvelope(prev,n,idx,1/30);
+     for(const k of ['left','right'])assert.ok(Math.abs(prev[k]-old[k])<.05);
+   }
+   assert.equal(prev.left,idx);assert.equal(prev.right,n-idx-1);
+ }
+});
+test('signals do not invent phases or turn early at a separate crossing',()=>{
+ const e=renderRig();
+ vm.runInNewContext(html.slice(html.indexOf('  function signalHeads('),html.indexOf('  function drawSignalBar(')),e);
+ assert.equal(e.signalHeads({mapped:true}).length,0);
+ assert.equal(e.signalHeads({leftRed:7,leftGreen:1}).length,0);
+ assert.deepEqual(Array.from(e.signalHeads({uturnYellow:3,leftRed:4,green:6,rightYellow:2}),h=>h.index),[1,0,2,1]);
+ e.target.nav={active:true,turnType:'right',distM:100,srStepKey:'2/4'};
+ e.target.signal={mapped:true,distM:26,stepKey:'2/4'};
+ assert.equal(e.getIntersectionInfo().turnType,'straight');
+ e.target.signal.stepKey='1/4';assert.equal(e.getIntersectionInfo().sig,null);
+ e.target.signal={mapped:true,distM:101,stepKey:'2/4'};assert.equal(e.getIntersectionInfo().turnType,'right');
+});
+test('stop line never borrows a colour from a different direction',()=>{
+ const e=renderRig();
+ vm.runInNewContext(html.slice(html.indexOf('  function signalHeads('),html.indexOf('  function drawSignalBar(')),e);
+ const phase=(turnType,sig)=>e.signalPhase({turnType,sig});
+ assert.equal(phase('right',{green:15}),-1);
+ assert.equal(phase('uturn',{leftRed:3}),-1);
+ assert.equal(phase('sharp_left',{leftYellow:2,red:9}),1);
+ assert.equal(phase('straight',{green:4,rightRed:7}),2);
+ assert.equal(phase('right',{rightRed:5}),0);
+});
+test('a mapped crossing comes before a later exit without initiating a turn',()=>{
+ const e=renderRig();
+ e.target.nav={active:true,isExit:true,turnType:'slight_right',distM:389,srStepKey:'1/4'};
+ e.target.signal={mapped:true,distM:113,stepKey:'1/4'};
+ const cross=e.getIntersectionInfo();
+ assert.equal(cross.turnType,'straight');assert.equal(cross.distM,113);assert.equal(e.getRampInfo(cross),null);
+ e.target.nav.distM=84;
+ assert.equal(e.getIntersectionInfo(),null);assert.ok(e.getRampInfo(null));
+});
+test('paint stays under car across diagram hide and modulo boundary',()=>{
+ const e={},cache=new Map(), arrows=[{advised:true},{advised:false}];
+ vm.runInNewContext(html.slice(html.indexOf('  function pavementRows('),html.indexOf('  function drawPavement(')),e);
+ for(let z=0;z<43;z++){
+   let rows=e.pavementRows(cache,z,z===0?arrows:[]);
+   assert.ok(rows.some(r=>r.z===14-z && r.arrows===arrows));
+ }
+ assert.equal(e.pavementRows(cache,300,[]).length,0);
+});
+test('animated path reaches from before turn to far exit on a skewed right',()=>{
+ const e=renderRig(),shapes=[];
+ e.ctx={save(){},restore(){}};e.drawPoly=pts=>shapes.push(pts[0]);
+ e.smoothstep=x=>e.clamp(x,0,1);
+ vm.runInNewContext(html.slice(html.indexOf('  function lanePaintDistance('),html.indexOf('  function drawViaductAndLanes(')),e);
+ const road={lw:3.55,leftOff:-5.325,rightOff:5.325,a0:0,pt:(s,l)=>({x:l,z:s,th:0}),proj:(s,l)=>({x:l,y:s,s:4})};
+ const turn={turnType:'right',stopZ:50,cwEnd:54.4,crossW:18,skew:.3};
+ road.turnArc=e.buildTurnArc(road,turn,0,false);
+ function draw(t){
+   shapes.length=0;e.drawManeuverGuide({pano:1},road,turn,null,0,1,t);
+   assert.ok(shapes.some(p=>p.x>160 && p.y>95));
+   return shapes.filter(p=>p.y<42).at(-1).y;
+ }
+ assert.ok(Math.abs(draw(.2)-draw(.1)-.75)<1e-6);
+});
+test('arrival holds the last lanes and refreshes speed and warnings; moving telemetry wins',()=>{
+ let refresh=0;
+ const target={ego:{vKph:75,limitKph:60},nav:{active:true,sdkActive:true},laneCount:5,overtake:{}};
+ const env={window:{},demoLcState:null,demoStickyLane:null,target,srPaused:false,modalPaused:false,scheduleTick(){},updateHudDom(){refresh++},clamp:(x,a,b)=>Math.min(b,Math.max(a,x))};
+ const start=html.indexOf('  window.updateSr = function');
+ vm.runInNewContext(html.slice(start,html.indexOf('\n  };',start)+5),env);
+ env.window.updateSr({ego:{vKph:0},nav:{arrived:true},laneCount:3,overtake:{state:'warn'}});
+ assert.equal(refresh,1);
+ assert.equal(target.ego.vKph,0);
+ assert.equal(target.ego.limitKph,0);
+ assert.equal(target.nav.active,false);
+ assert.equal(target.laneCount,5);
+ assert.equal(target.overtake.state,'warn');
+ env.window.updateSr({ego:{vKph:19},nav:{arrived:true}});
+ assert.equal(target.ego.vKph,19);
+ env.window.updateSr({nav:{arrived:false,active:true}});
+ assert.equal(target.nav.arrived,false);
+});
+test('curved ribbon keeps advancing through the apex and across the exit seam',()=>{
+ const e=renderRig();
+ vm.runInNewContext(html.slice(html.indexOf('  function flowHue('),html.indexOf('  function flowStrip(')),e);
+ for(let z=0;z<300;z++){
+   assert.ok(e.flowHue(z+1,42)>e.flowHue(z,42));
+   assert.equal(Math.round(e.flowHue(z,44)-e.flowHue(z,34)),10);
+ }
+ for(const side of [-1,1]){
+   const road={leftOff:-5.325,rightOff:5.325,lw:3.55};
+   const turn={turnType:side<0?'uturn':'right_uturn',stopZ:12,cwEnd:16.4,crossW:18};
+   const path=e.buildTurnArc(road,turn,0,false);
+   for(let d=1;d<45;d++){
+     const a=path.sample(d-1),b=path.sample(d);
+     assert.ok(a.ts*b.ts+a.tl*b.tl>.94);
+     assert.ok(Math.hypot(b.l-a.l,b.s-a.s)>.97);
+   }
+   assert.ok(path.sample(40).ts<-.99 && path.sample(40).l*side>road.rightOff);
+ }
+ assert.doesNotMatch(html,/hueBaseFast|srSlip|channelEdge/);
+});
+test('uturn camera tracks car continuously and rampRoad never hooks back before turning',()=>{
+ const e={W:360,H:480,glCam:null,lerp:(a,b,t)=>a+(b-a)*t,clamp:(x,l,h)=>Math.min(h,Math.max(x,l)),
+   smoothstep:t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)}};
+ vm.runInNewContext(html.slice(html.indexOf('  function getCamera('),html.indexOf('  function project(')),e);
+ for(const tt of ['uturn','right_uturn']){
+   const sign=tt==='right_uturn'?1:-1;
+   let prevYaw=0;
+   for(let d=0.5;d<=48;d+=1){
+     e.smooth={turnDist:d,interCam:1,exitP:Math.min(1,d/42),camX:0};
+     const car={x:sign*8,z:-8,yaw:sign*Math.PI*Math.min(d/24,1)};
+     const cam=e.getCamera({turnType:tt},car,null);
+     assert.ok(Math.abs(cam.viewYaw-prevYaw)<0.22);
+     prevYaw=cam.viewYaw;
+   }
+   assert.ok(Math.abs(prevYaw-sign*Math.PI)<0.01);
+ }
+ const r=renderRig();
+ r.smoothstep=x=>{const u=r.clamp(x,0,1);return u*u*(3-2*u)};
+ vm.runInNewContext(html.slice(html.indexOf('  function rampRoad('),html.indexOf('  function exitTangent(')),r);
+ r.target.nav.srAngle=0.45;
+ const ramp=r.getRampInfo(null,66,1);
+ const road={leftOff:-5.325,rightOff:5.325,pt:(s,l)=>({x:l,z:s,th:0})};
+ const arc=road.turnArc=r.buildRampArc(road,ramp,0);
+ const q=arc.sample(5), pose={x:q.l,z:-q.s,yaw:Math.atan2(q.tl,q.ts)};
+ const out=r.rampRoad(road,road,pose,5,arc.mouth);
+ // 140m ahead on a right-curving ramp must curve right, never hook back left to x=0
+ assert.ok(out.pt(140,0).x > 10);
+ const lbl={};
+ vm.runInNewContext(html.slice(html.indexOf('  function validRoadLabel('),html.indexOf('  function drawPavementRoadName(')),lbl);
+ assert.equal(lbl.validRoadLabel('京港澳高速'),'京港澳高速');
+ assert.equal(lbl.validRoadLabel('当前道路'),'');
+ assert.equal(lbl.validRoadLabel('左转'),'');
+ assert.equal(lbl.validRoadLabel('中州大道南三环立交桥东向西匝道'),'中州大道南三环立交桥东…');
+});

@@ -73,4 +73,18 @@ class AmapSdkSupportTest {
         val d = AmapSdkMapper.distanceM(34.7466, 113.6253, 34.7566, 113.6253)
         assertTrue(d in 1050.0..1180.0)
     }
+
+    @Test
+    fun paddedSdkLanesTrimToDeclaredLaneCount() {
+        val rawBg = intArrayOf(1, 0, 3, 255, 255, 255, 255, 255)
+        val rawFg = intArrayOf(255, 0, 255, 255, 255, 255, 255, 255)
+        val n = SrRoadContext.lanes(3, rawBg)
+        assertEquals(3, n)
+        val conv = AmapSdkMapper.convertSdkLanes(rawBg.copyOf(n), rawFg.copyOf(n))
+        assertEquals(3, conv.laneStrings.size)
+        assertEquals(3, conv.laneInfos.size)
+        assertEquals("L", conv.laneStrings[0])
+        assertEquals("S*", conv.laneStrings[1])
+        assertEquals("R", conv.laneStrings[2])
+    }
 }

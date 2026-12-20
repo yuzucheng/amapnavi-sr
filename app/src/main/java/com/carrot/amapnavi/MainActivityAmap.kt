@@ -24,8 +24,10 @@ import org.json.JSONObject
  * ========================================================= */
 
 fun MainActivity.updateTrafficState(extras: Map<String, Any?>) {
+    srSignalDir=extras["dir"]?.toString()?.toIntOrNull() ?: -1
     nTrafficLightStatus = extras["trafficLightStatus"]?.toString()?.toIntOrNull()?:-1
     nTrafficLightSeconds = extras["redLightCountDownSeconds"]?.toString()?.toIntOrNull()?:-1
+    srSignalTime=android.os.SystemClock.elapsedRealtime()
 }
 
 /**
@@ -140,10 +142,22 @@ fun MainActivity.updateCameraInfoState(extras: Map<String, Any?>) {
  * 高德 10007 SDI Plus：次级 SDI（第二个摄像头/电子眼）。
  */
 fun MainActivity.updateSdiPlusState(extras: Map<String, Any?>) {
+    val rawType = extras["SDI_PLUS_TYPE"]?.toString()?.toIntOrNull()
+    val dist = extras["SDI_PLUS_DISTANCE"]?.toString()?.toIntOrNull()
+    val speed = extras["SDI_PLUS_SPEED_LIMIT"]?.toString()?.toIntOrNull()
+    if (rawType == null || rawType < 0 || dist == null || dist <= 20) {
+        naviState.nSdiPlusType = -1
+        naviState.nSdiPlusDist = 0
+        naviState.nSdiPlusSpeedLimit = 0
+    } else {
+        naviState.nSdiPlusType = convert_sdi_type(rawType) ?: -1
+        naviState.nSdiPlusDist = dist
+        naviState.nSdiPlusSpeedLimit = speed?.takeIf { it > 0 } ?: 0
+    }
     NaviV2Bridge.onSdiPlusInfo(
-        type = extras["SDI_PLUS_TYPE"]?.toString()?.toIntOrNull(),
-        distanceM = extras["SDI_PLUS_DISTANCE"]?.toString()?.toIntOrNull(),
-        speedLimitKph = extras["SDI_PLUS_SPEED_LIMIT"]?.toString()?.toIntOrNull(),
+        type = rawType,
+        distanceM = dist,
+        speedLimitKph = speed,
     )
 }
 
@@ -219,6 +233,12 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
 
     fun updateSpeedField(extras: Map<String, Any?>) {
         val limitedSpeed = extras["LIMITED_SPEED"]?.toString()?.toIntOrNull()
+        // Legacy receiver gates ALL guidance on the presence of nRoadLimitSpeed.
+        // Keep its historical control fallback isolated from SR and V2.
+        if(extras["SDK_SECTION"]==true && limitedSpeed==null && NaviV2Bridge.isNaviV2){
+            if(naviState.nRoadLimitSpeed!=null || nRoadLimitSpeedRamp>0)clearSdkRoadLimit()
+            return
+        }
         var icon = extras["ICON"]?.toString()?.toIntOrNull()
         var dist = extras["SEG_REMAIN_DIS"]?.toString()?.toIntOrNull()
 
@@ -361,7 +381,7 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
         val highway = isHighway(naviState.roadcate?:-1)
 
         //摄像头限速融合道路限速
-        if(sdi_speed_limit > 60 && !bHighWay && !bLimitFromVCruise) { //有摄像头限速并且限速大于60(限速来自定速时不用摄像头值改写定速)
+        if(extras["SDK_SECTION"]!=true && sdi_speed_limit > 60 && !bHighWay && !bLimitFromVCruise) { //有摄像头限速并且限速大于60(限速来自定速时不用摄像头值改写定速)
             if (limitedSpeed == null || limitedSpeed <= 0) { //无道路限速
                 if((computedSpeed < sdi_speed_limit*0.8) //计算后的限速比摄像头小
                         && (nRoadLimitSpeedLast > 0)) {  //上次获取过道路限速
@@ -465,7 +485,12 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
         updateField("szNearDirName", extras["NEXT_ROAD_NAME"]?.toString(), { szNearDirName = it }, { szNearDirName })
         updateField("szFarDirName", extras["NEXT_NEXT_ROAD_NAME"]?.toString(), { szFarDirName = it }, { szFarDirName })
         updateField("nTBTDistNext", extras["NEXT_SEG_REMAIN_DIS"]?.toString()?.toIntOrNull(), { nTBTDistNext = it }, { nTBTDistNext })
-        updateField("nTBTTurnTypeNext", extras["NEXT_NEXT_TURN_ICON"]?.toString()?.toIntOrNull(), { nTBTTurnTypeNext = it }, { nTBTTurnTypeNext })
+        if (extras.containsKey("NEXT_NEXT_TURN_ICON")) {
+            val rawNextIcon = extras["NEXT_NEXT_TURN_ICON"]?.toString()?.toIntOrNull() ?: -1
+            nTBTTurnTypeNextMain = rawNextIcon
+            val cpNextTurn = if (rawNextIcon >= 0) convert_tbt_type(rawNextIcon) else -1
+            updateField("nTBTTurnTypeNext", cpNextTurn, { nTBTTurnTypeNext = it }, { nTBTTurnTypeNext })
+        }
         updateField("szTBTMainTextNext", extras["NEXT_NEXT_ROAD_NAME"]?.toString(), { szTBTMainTextNext = it }, { szTBTMainTextNext })
         updateField("nGoPosDist", extras["ROUTE_REMAIN_DIS"]?.toString()?.toIntOrNull(), { nGoPosDist = it }, { nGoPosDist })
         updateField("nGoPosTime", extras["ROUTE_REMAIN_TIME"]?.toString()?.toIntOrNull(), { nGoPosTime = it }, { nGoPosTime })
@@ -519,7 +544,7 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
     //只要有限速的摄像头类型，都转换成限速摄像头
     if(sdi_speed_limit > 0 && sdi_type_org > 0) {
         sdi_type = 1 //类型转为固定式测速摄像头
-        if(sdi_speed_limit < 60) sdi_speed_limit = 60 //摄像头限速小于60则强制为60
+        if(extras["SDK_SECTION"]!=true && sdi_speed_limit < 60) sdi_speed_limit = 60 //摄像头限速小于60则强制为60
     }
     //有导航红灯辅助降速，有红灯摄像头并且有距离
     if(nTrafficSpeedLimit > 0 && sdi_type_org == 6 && sdi_dist >= 0){
@@ -963,4 +988,19 @@ fun MainActivity.formatAmapData(rawData: Map<String, Any?>): String {
 
     sb.append("📋 原始数据:\n" + rawData.toString())
     return sb.toString()
+}
+
+
+// Missing SDK limit must not trigger the legacy cruise/60 fallback or a pending speed ramp.
+internal fun MainActivity.clearSdkRoadLimit(){
+    naviState.nRoadLimitSpeed=null
+    nRoadLimitSpeed=null
+    nAmapLimitSpeedLast=-1
+    nRoadLimitSpeedLast=-1
+    nRoadLimitSpeedRamp=-1
+    nRoadLimitSpeedRampCnt=0
+    tunnelEnterTime=null
+    tunnelSpeed=-1
+    enable_speed_limit_up=false
+    NaviV2Bridge.withdrawRoadLimit()
 }

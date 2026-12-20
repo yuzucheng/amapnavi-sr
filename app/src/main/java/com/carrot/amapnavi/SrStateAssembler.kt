@@ -108,7 +108,8 @@ object SrStateAssembler {
                 AmapSdkNavManager.currentSpeedKph
             else -> null
         }
-        val vEgoKph = c3OrUdpKph ?: sdkSpeedKph ?: carStateFallbackKph()
+        val vEgoKph = c3OrUdpKph ?: if(AmapSdkNavManager.arrived && AmapSdkNavManager.arrivedInSimulation)0f
+            else sdkSpeedKph ?: carStateFallbackKph()
 
         // openpilot vCruiseCluster 为 km/h，未激活/未设定哨兵值为 255（需过滤 >= 250）
         val rawCruiseKph = controls?.num("vCruiseCluster")?.takeIf { it in 1f..249f }
@@ -117,7 +118,9 @@ object SrStateAssembler {
             ?: com.carrot.amapnavi.carState.vCruise.takeIf { it in 1..249 }?.toFloat()
             ?: 0f
 
-        val limitKph = act.naviState.nRoadLimitSpeed?.takeIf { it in 10..150 }?.toFloat()
+        val sdkActive=AmapSdkNavManager.isNavigating
+        val limitKph = if(AmapSdkNavManager.keepPanel) (AmapSdkNavManager.roadLimitKph ?: 0).toFloat()
+            else act.naviState.nRoadLimitSpeed?.takeIf { it in 10..150 }?.toFloat()
             ?: carrotMan?.int("nRoadLimitSpeed")?.takeIf { it in 20..150 }?.toFloat()
             ?: 0f
 
@@ -221,6 +224,7 @@ object SrStateAssembler {
         }
 
         val holdText = when {
+            AmapSdkNavManager.arrived -> "已到达目的地"
             carState?.bool("brakeHoldActive") == true -> "驻车保持"
             (carState?.int("softHoldActive") ?: 0) > 0 -> "柔停保持"
             carState?.str("gearShifter") == "park" -> "P 挡驻车"
@@ -264,18 +268,18 @@ object SrStateAssembler {
         val pathMap = latPlan?.map("position") ?: modelV2?.map("position")
         val pathJson = if (pathMap != null) xyzToPairs(pathMap) else JSONArray()
 
-        val nl = navLane
+        val nl = if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.srLaneDiagram() ?: NavLane(emptyArray(),0) else navLane
         val navCnt = nl.validCount.coerceAtLeast(0)
         val carrotLaneCount = (carrotNavi?.map("laneCurrent")?.get("count") as? Number)?.toInt() ?: 0
         val manualCnt = webManualLaneCount ?: 0
         val effectiveNavCnt: Int = when {
             manualCnt in 1..6 -> manualCnt
-            navCnt in 1..6 -> navCnt
-            carrotLaneCount in 1..6 -> carrotLaneCount
+            navCnt in 1..16 -> navCnt
+            carrotLaneCount in 1..16 -> carrotLaneCount
             else -> 0
         }
-        val decFresh = decisionEgoIdx > 0 && (now - decisionEgoIdxTs) in 0..4000L
-        val navEgoHint = if (effectiveNavCnt > 0 && decFresh) (decisionEgoIdx - 1) else null
+        val decFresh = decisionEgoIdx >= 0 && (!AmapSdkNavManager.isNavigating || navLane.validCount==navCnt) && (now - decisionEgoIdxTs) in 0..4000L
+        val navEgoHint = if (effectiveNavCnt > 0 && decFresh) decisionEgoIdx else null
 
         val p0 = modelLaneProbs?.getOrNull(0) ?: 0f
         val p1 = modelLaneProbs?.getOrNull(1) ?: 0f
@@ -296,7 +300,9 @@ object SrStateAssembler {
                 nowMs = now,
                 navCnt = effectiveNavCnt,
                 navEgoIdxHint = navEgoHint,
-                isHighway = act.bHighWay || vEgoKph > 72f,
+                isHighway = act.rawRoadType==0 || act.rawRoadType==6,
+                generation=if(AmapSdkNavManager.isNavigating)AmapSdkNavManager.activeRouteGeneration else -1L,
+                manual=manualCnt in 1..6,
                 vEgoKph = vEgoKph,
                 yL1 = yL1,
                 yR1 = yR1,
@@ -313,24 +319,19 @@ object SrStateAssembler {
         )
         val resolvedLaneCount = stab.laneCount
         val resolvedEgoIdx = stab.egoLaneIdx
-        val laneArrows = buildLaneArrows(nl, resolvedLaneCount)
+        val laneArrows = if(navCnt==resolvedLaneCount)buildLaneArrows(nl, resolvedLaneCount) else JSONArray()
 
         // ── 5. 导航 TBT + 分叉再分叉 + 电子眼/区间测速 + 多相位红绿灯 ──
         val navJson = buildNavInfoJson(act, carrotMan, carrotNavi, op)
-        val signalJson = buildSignalJson(act, carrotNavi, longPlan, op)
+        val signalJson = buildSignalJson(act, carrotNavi)
         val cameraJson = buildCameraJson(act, now)
 
         // ── 6. 超车 / 返回 / 预警状态 ─────────────────────────────
         val overtakeJson = buildOvertakeJson(act, selfdrive, leftBlinker, rightBlinker, leftBlind, rightBlind, aEgo)
 
-        val rawRt = act.rawRoadType
-        val convRt = act.naviState.roadcate
         val curRoadName = act.naviState.szPosRoadName.orEmpty()
-        val roadClass = when {
-            rawRt == 0 || convRt == 1 -> "highway"      // 高速公路（有应急车道 + 对向车道）
-            rawRt == 6 || convRt == 0 || act.bHighWay -> "expressway" // 城市快速路/高架（无应急车道）
-            else -> "urban"                              // 普通城市道路/国道
-        }
+        val code=if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.srStep()?.roadCode else act.rawRoadType
+        val roadClass=com.carrot.amapnavi.sdk.SrRoadContext.category(code)
         val hasEmergencyLane = (roadClass == "highway")
         val isElevated = (roadClass == "expressway") ||
             curRoadName.contains("高架") || curRoadName.contains("立交") ||
@@ -359,6 +360,16 @@ object SrStateAssembler {
                 put("vKph", round1(vEgoKph))
                 put("cruiseKph", round1(cruiseKph))
                 put("limitKph", round1(limitKph))
+                val speed=carrotNavi?.map("speed")
+                val legacyOnline=(carrotMan?.int("activeCarrot") ?: 0)>1
+                val rx=if(!NaviV2Bridge.isNaviV2 && legacyOnline)carrotMan?.int("nRoadLimitSpeed")
+                    else if(NaviV2Bridge.isNaviV2 && carrotNavi?.bool("connected")==true && speed?.get("roadLimitValid")==true)
+                    (speed["roadLimitKph"] as? Number)?.toInt() else null
+                val tx=if(NaviV2Bridge.isNaviV2)NaviV2Bridge.sentLimitKph() else UdpService.recentLimit()
+                put("limitTx",if(sdkActive)tx ?: 0 else 0)
+                put("limitRx",rx ?: 0)
+                put("limitV2",NaviV2Bridge.isNaviV2)
+                put("limitOnline",if(NaviV2Bridge.isNaviV2)carrotNavi?.bool("connected")==true else legacyOnline)
                 put("engaged", engaged)
                 put("latActive", latActive)
                 put("longActive", longActive)
@@ -537,6 +548,7 @@ object SrStateAssembler {
                     put("kind", kind)
                     put("ok", !blocked)
                     put("advised", advised)
+                    if(advised) put("white",AmapSdkNavManager.srHighlight(nl,i).orEmpty())
                 })
             }
         }
@@ -817,7 +829,11 @@ object SrStateAssembler {
                 (cGuide?.get("present") as? Boolean) == true
             ))
 
+        val sdkStep=AmapSdkNavManager.srStep()
+        val slip=(sdkStep?.slip ?: 0)>0
         val distM = when {
+            sdkStep!=null && sdkStep.maneuverStep!=sdkStep.step -> 0
+            sdkStep!=null -> sdkStep.meters
             ns.nTBTDist > 0 -> ns.nTBTDist
             (cGuide?.get("distanceM") as? Number)?.toInt()?.let { it > 0 } == true ->
                 (cGuide["distanceM"] as Number).toInt()
@@ -825,7 +841,7 @@ object SrStateAssembler {
             else -> 0
         }
 
-        val turnType = mapTurnType(act.nTBTTurnTypeMain, op.xTurnInfo, act.bHighWay)
+        val turnType = if(slip) "right" else if(sdkStep!=null) mapTurnType(sdkStep.icon,0,act.bHighWay) else mapTurnType(act.nTBTTurnTypeMain, op.xTurnInfo, act.bHighWay)
         val isExit = turnType == "slight_right" || turnType == "fork_right" ||
             turnType == "slight_left" || turnType == "fork_left" ||
             op.xTurnInfo == TurnInfo_ForkRight || op.xTurnInfo == TurnInfo_ForkLeft ||
@@ -856,14 +872,15 @@ object SrStateAssembler {
 
         // 次级连续引导（分叉中再分叉 / 连续转弯预告）
         val nextDist = ns.nTBTDistNext ?: -1
-        val nextIcon = ns.nTBTTurnTypeNext ?: -1
+        val nextRawIcon = act.nTBTTurnTypeNextMain.takeIf { it > 0 } ?: -1
+        val nextCpXTurn = convert_x_tbt_type(ns.nTBTTurnTypeNext ?: -1)
         val nextRoad = cleanRoadName(ns.szFarDirName) ?: cleanRoadName(ns.szTBTMainTextNext)
-        val nextTurnJson: JSONObject? = if (active && nextIcon > 0 && nextDist in 1..800) {
-            val nextType = mapTurnType(nextIcon, -1, act.bHighWay)
+        val nextTurnJson: JSONObject? = if (active && (nextRawIcon > 0 || nextCpXTurn > 0) && nextDist in 1..800) {
+            val nextType = mapTurnType(nextRawIcon.takeIf { it > 0 }, nextCpXTurn, act.bHighWay)
             if (nextType != "straight") {
                 JSONObject().apply {
                     put("turnType", nextType)
-                    put("amapIcon", nextIcon)
+                    put("amapIcon", nextRawIcon)
                     put("distM", nextDist)
                     put("road", nextRoad ?: "")
                 }
@@ -899,7 +916,15 @@ object SrStateAssembler {
 
         return JSONObject().apply {
             put("active", active)
+            put("srTripKey", if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.activeRouteGeneration.toString() else "")
+            put("srNextTurn",sdkStep?.nextTurn?.let { (icon,length) ->
+                JSONObject().put("turnType",if(icon==2) "left" else "right").put("meters",length)
+            } ?: JSONObject.NULL)
+            put("srCross",AmapSdkNavManager.srCrossVisible())
+            put("srAngle",sdkStep?.junctionAngle ?: JSONObject.NULL)
+            put("srStepKey",sdkStep?.let { "${it.generation}/${it.maneuverStep}" }.orEmpty())
             put("sdkActive", AmapSdkNavManager.isNavigating)
+            put("arrived",AmapSdkNavManager.arrived)
             put("sdkEmulator", AmapSdkNavManager.isEmulatorMode)
             put("destName", AmapSdkNavManager.activeDest?.name ?: ns.szGoalName.orEmpty())
             put("waypointCount", AmapSdkNavManager.waypoints.size)
@@ -913,9 +938,9 @@ object SrStateAssembler {
             put("remainTimeSec", if (active) remainTimeSec else 0)
             put("etaText", etaText)
             put("lights", if (active) maxOf(act.nTotalTrafficCnt, act.nTrafficCnt, 0) else 0)
-            put("isExit", isExit)
+            put("isExit", isExit && !slip)
             put("inTunnel", inTunnel)
-            put("nextTurn", nextTurnJson ?: JSONObject.NULL)
+            put("nextTurn", if(slip) JSONObject.NULL else nextTurnJson ?: JSONObject.NULL)
         }
     }
 
@@ -1006,60 +1031,35 @@ object SrStateAssembler {
         }
     }
 
-    private fun buildSignalJson(
-        act: MainActivity,
-        carrotNavi: CompactFrame?,
-        longPlan: CompactFrame?,
-        op: OpState,
-    ): JSONObject? {
-        val now = System.currentTimeMillis()
-        // 1. 优先读取高德 60073 全相位（支持左转/直行/右转/掉头 + 红/黄/绿倒计时）
-        val amapSigSrc = NaviV2Bridge.sourceSnapshot().navigationSignal
-            ?.takeIf { now - it.receivedAtMs in 0..8_000L }
-        if (amapSigSrc != null && amapSigSrc.countdownSec in 1..300) {
-            val sec = amapSigSrc.countdownSec
-            val isRed = amapSigSrc.status == red_light
-            val isGreen = amapSigSrc.status == green_light
-            val isYellow = amapSigSrc.status == yellow_light
-            if (isRed || isGreen || isYellow) {
-                return JSONObject().apply {
-                    when (amapSigSrc.direction) {
-                        1 -> { // 左转相位
-                            put("leftRed", if (isRed) sec else 0)
-                            put("leftGreen", if (isGreen) sec else 0)
-                            put("leftYellow", if (isYellow) sec else 0)
-                        }
-                        2 -> { // 右转相位
-                            put("rightRed", if (isRed) sec else 0)
-                            put("rightGreen", if (isGreen) sec else 0)
-                        }
-                        3 -> { // 掉头相位
-                            put("uturnRed", if (isRed) sec else 0)
-                            put("uturnGreen", if (isGreen) sec else 0)
-                        }
-                        else -> { // 直行主相位
-                            put("red", if (isRed) sec else 0)
-                            put("green", if (isGreen) sec else 0)
-                            put("yellow", if (isYellow) sec else 0)
-                        }
-                    }
-                    put("distM", act.naviState.nTBTDist.coerceIn(0, 300))
-                }
-            }
+    private fun buildSignalJson(act: MainActivity, carrotNavi: CompactFrame?): JSONObject? {
+        if(AmapSdkNavManager.isNavigating){
+            val step=AmapSdkNavManager.srStep() ?: return null
+            val metres=step.signalMeters ?: return null
+            return JSONObject().put("distM",metres).put("mapped",true)
+                .put("stepKey","${step.generation}/${step.maneuverStep}")
         }
-
+        // 60073 uses its own status codes. Do not mix these with CP signal codes.
+        val age=android.os.SystemClock.elapsedRealtime()-act.srSignalTime
+        val remaining=act.nTrafficLightSeconds-(age/1000).toInt()
+        if(age in 0..2500 && remaining in 1..300 && act.naviState.nTBTDist in 0..250){
+            val prefix=when(act.srSignalDir){1->"left";2->"right";3->"uturn";4->"";else->null}
+            val color=when(act.nTrafficLightStatus){red_light->"Red";yellow_light->"Yellow";green_light->"Green";else->null}
+            if(prefix!=null && color!=null)return JSONObject()
+                .put(if(prefix.isEmpty())color.lowercase() else prefix+color,remaining)
+                .put("distM",act.naviState.nTBTDist)
+        }
         val cSig = carrotNavi?.map("trafficSignal")
         if (cSig != null && (cSig["visible"] as? Boolean) == true) {
             val redSec = if ((cSig["redOn"] as? Boolean) == true)
-                ((cSig["redRemainSec"] as? Number)?.toInt() ?: 0).coerceAtLeast(1) else 0
+                ((cSig["redRemainSec"] as? Number)?.toInt() ?: 0).coerceIn(0,300) else 0
             val greenSec = if ((cSig["greenOn"] as? Boolean) == true)
-                ((cSig["greenRemainSec"] as? Number)?.toInt() ?: 0).coerceAtLeast(1) else 0
+                ((cSig["greenRemainSec"] as? Number)?.toInt() ?: 0).coerceIn(0,300) else 0
             val leftSec = if ((cSig["leftOn"] as? Boolean) == true)
-                ((cSig["leftRemainSec"] as? Number)?.toInt() ?: 0).coerceAtLeast(1) else 0
+                ((cSig["leftRemainSec"] as? Number)?.toInt() ?: 0).coerceIn(0,300) else 0
             val rightSec = if ((cSig["rightOn"] as? Boolean) == true)
-                ((cSig["rightRemainSec"] as? Number)?.toInt() ?: 0).coerceAtLeast(1) else 0
+                ((cSig["rightRemainSec"] as? Number)?.toInt() ?: 0).coerceIn(0,300) else 0
             val uturnSec = if ((cSig["uturnOn"] as? Boolean) == true)
-                ((cSig["uturnRemainSec"] as? Number)?.toInt() ?: 0).coerceAtLeast(1) else 0
+                ((cSig["uturnRemainSec"] as? Number)?.toInt() ?: 0).coerceIn(0,300) else 0
             val distM = (cSig["distanceM"] as? Number)?.toInt() ?: 0
             if (redSec > 0 || greenSec > 0 || leftSec > 0 || rightSec > 0 || uturnSec > 0) {
                 return JSONObject().apply {
@@ -1070,27 +1070,6 @@ object SrStateAssembler {
                     put("uturnGreen", uturnSec)
                     put("distM", distM.coerceAtLeast(0))
                 }
-            }
-        }
-        val status = act.nTrafficLightStatus
-        val sec = act.nTrafficLightSeconds
-        if (sec > 0 && (status == red_light || status == green_light || status == yellow_light)) {
-            return JSONObject().apply {
-                put("red", if (status == red_light) sec else 0)
-                put("yellow", if (status == yellow_light) sec else 0)
-                put("green", if (status == green_light) sec else 0)
-                put("leftGreen", 0)
-                put("distM", act.naviState.nTBTDist.coerceIn(0, 300))
-            }
-        }
-        // C3 端到端红灯状态兜底
-        val lpTraffic = longPlan?.int("trafficState") ?: 0
-        if (lpTraffic == traffic_red && op.vEgo != null && op.vEgo!! < 60) {
-            return JSONObject().apply {
-                put("red", 15)
-                put("green", 0)
-                put("leftGreen", 0)
-                put("distM", act.naviState.nTBTDist.coerceIn(25, 180))
             }
         }
         return null
