@@ -2,7 +2,9 @@ package com.carrot.amapnavi.sdk
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import java.security.MessageDigest
+import java.util.Locale
 import com.carrot.amapnavi.cpv2.AmapLaneInfo
 import org.json.JSONArray
 import org.json.JSONObject
@@ -127,13 +129,29 @@ object AmapSdkConfig {
     fun signingSha1(context: Context): String {
         cachedSha1?.let { return it }
         return runCatching {
-            val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-            val cert = info.signatures?.firstOrNull() ?: return ""
-            MessageDigest.getInstance("SHA-1").digest(cert.toByteArray())
-                .joinToString(":") { "%02X".format(it.toInt() and 255) }
-                .also { cachedSha1 = it }
+            val pm = context.packageManager
+            val pkg = context.packageName
+            val raw: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+                val si = info.signingInfo
+                val sig = if (si != null) {
+                    (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory)?.firstOrNull()
+                } else null
+                sig?.toByteArray()
+            } else {
+                null
+            } ?: run {
+                val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+                info.signatures?.firstOrNull()?.toByteArray()
+            }
+            if (raw == null || raw.isEmpty()) return ""
+            formatSha1(raw).also { cachedSha1 = it }
         }.getOrDefault("")
     }
+
+    internal fun formatSha1(certDer: ByteArray): String =
+        MessageDigest.getInstance("SHA-1").digest(certDer)
+            .joinToString(":") { "%02X".format(Locale.US, it.toInt() and 0xFF) }
 
     fun readApiKey(context: Context): String =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

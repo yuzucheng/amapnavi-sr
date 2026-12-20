@@ -959,7 +959,7 @@
       </div>
       <div class="set-nav-scroll" id="setNav"></div>
       <div class="set-side-foot">
-        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.08</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
+        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.09</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
         <button class="set-nav-item" id="btnLegacyUi"><span class="set-nav-l"><span class="set-nav-ico">↩</span><span>经典主界面</span></span></button>
       </div>
     </div>
@@ -6524,14 +6524,14 @@
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
     amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
-    app_version: '1.5.08', app_version_code: 49,
+    app_version: '1.5.09', app_version_code: 50,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
   };
 
   var otaState = {
     status: 'idle',
-    localVersion: '1.5.08',
-    localCode: 49,
+    localVersion: '1.5.09',
+    localCode: 50,
     remoteVersion: '',
     remoteCode: 0,
     apkUrl: '',
@@ -6794,7 +6794,7 @@
   }
 
   function getCurrentVersionName() {
-    return (otaState.localVersion || cfgState.app_version || '1.5.08').replace(/^[vV]/, '');
+    return (otaState.localVersion || cfgState.app_version || '1.5.09').replace(/^[vV]/, '');
   }
 
   function formatOtaBytes(n) {
@@ -7322,13 +7322,20 @@
           showHint(enteredKey ? '已保存，请搜索地点验证 Key' : '已清除，请重启应用', 2600);
         } catch (e) { showHint('保存失败，请重试', 2200); }
       } else if (act === 'copy_pkg') {
-        var pkg = cfgState.amap_android_pkg || 'com.carrot.amapnavi.community';
-        if (hasBridge && window.NavBridge.copyText) window.NavBridge.copyText('包名', pkg);
-        showHint('已复制包名：' + pkg, 2000);
+        pullSettings();
+        var isIosCopy = (cfgState.platform === 'ios');
+        var pkg = (cfgState.amap_android_pkg || '').trim() || (isIosCopy ? 'com.carrot.amapnavi' : 'com.carrot.amapnavi.community');
+        if (hasBridge && window.NavBridge.copyText) window.NavBridge.copyText(isIosCopy ? 'Bundle ID' : '包名', pkg);
+        showHint('已复制' + (isIosCopy ? ' Bundle ID：' : '包名：') + pkg, 2200);
       } else if (act === 'copy_sha1') {
-        var s1 = cfgState.amap_android_sha1 || '';
-        if (s1 && hasBridge && window.NavBridge.copyText) window.NavBridge.copyText('SHA1', s1);
-        showHint('已复制 SHA1', 2000);
+        pullSettings();
+        var s1 = (cfgState.amap_android_sha1 || '').trim();
+        if (!s1) {
+          showHint('未读取到签名 SHA1，请重试', 2400);
+          return;
+        }
+        if (hasBridge && window.NavBridge.copyText) window.NavBridge.copyText('SHA1', s1);
+        showHint('已复制 SHA1：' + s1, 2400);
       } else if (act === 'open_native_nav') {
         closeModal('menuModal');
         if (hasBridge && window.NavBridge.sdkOpenNativeView) window.NavBridge.sdkOpenNativeView();
