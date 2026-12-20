@@ -668,13 +668,55 @@
     </LinearLayout>
 </LinearLayout>
 
-    <!-- 全屏 SR + 高德车道级融合渲染主视图（启动直接进入，覆盖经典主界面但保留底层全部服务） -->
-    <WebView
-        android:id="@+id/srWebView"
+    <!-- 车机桌面外壳 + 全屏 SR 主舞台（手机端/全屏时左右栏 GONE，SR 舞台铺满 100% 屏幕） -->
+    <LinearLayout
+        android:id="@+id/carDesktopShell"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:background="#000000"
         android:visibility="visible"
-        android:elevation="4dp" />
+        android:elevation="4dp">
+
+        <!-- 左侧窄快捷栏（仅车机桌面模式显示） -->
+        <LinearLayout
+            android:id="@+id/carDockBar"
+            android:layout_width="68dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <!-- 中左 SR + 高德分屏原生主舞台（桌面模式约占 70~74%，全屏/手机占 100%） -->
+        <FrameLayout
+            android:id="@+id/srStageContainer"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+
+            <!-- 全屏 SR + 高德车道级融合渲染主视图（启动直接进入，覆盖经典主界面但保留底层全部服务） -->
+            <WebView
+                android:id="@+id/srWebView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="visible" />
+        </FrameLayout>
+
+        <!-- 右侧单栏：上方时间日期卡片 + 下方音乐卡片（仅车机桌面模式显示） -->
+        <LinearLayout
+            android:id="@+id/carRightSidebar"
+            android:layout_width="280dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 车机桌面全部应用抽屉弹层 -->
+    <FrameLayout
+        android:id="@+id/carAppDrawerOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:elevation="14dp" />
 
     <!-- 从经典主界面一键回到 SR 融合主视图的悬浮按钮（仅切换经典主界面后显示） -->
     <Button

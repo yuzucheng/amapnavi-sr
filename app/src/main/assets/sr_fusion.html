@@ -1020,7 +1020,7 @@
       </div>
       <div class="set-nav-scroll" id="setNav"></div>
       <div class="set-side-foot">
-        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.11</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
+        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.12</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
         <button class="set-nav-item" id="btnLegacyUi"><span class="set-nav-l"><span class="set-nav-ico">↩</span><span>经典主界面</span></span></button>
       </div>
     </div>
@@ -5979,10 +5979,18 @@
     h.btnOvtSq.classList.toggle('on', overtakeEnabled);
     hudHtml(h.btnOvtSq, '<b>⚡</b>' + (overtakeEnabled ? '超车开' : '超车关'));
     if (h.btnRainbow) h.btnRainbow.classList.toggle('on', rainbowPath);
-    if (hasBridge && window.NavBridge.isHomeWidget) {
-      var inHw = !!window.NavBridge.isHomeWidget();
-      if (document.body.classList.contains('in-home-widget') !== inHw) {
-        document.body.classList.toggle('in-home-widget', inHw);
+    var inHw = !!(hasBridge && window.NavBridge.isHomeWidget && window.NavBridge.isHomeWidget());
+    var cdInfo = getCarDesktopInfoSafe();
+    var showDockSwitch = inHw || (cdInfo && (cdInfo.active || (cdInfo.canUseDesktop && (cdInfo.enabledPref || cdInfo.isDefaultHome))));
+    if (document.body.classList.contains('in-home-widget') !== showDockSwitch) {
+      document.body.classList.toggle('in-home-widget', showDockSwitch);
+    }
+    var btnFull = document.getElementById('btnHomeFull');
+    if (btnFull && showDockSwitch) {
+      if (inHw || (cdInfo && cdInfo.active)) {
+        hudHtml(btnFull, '<i>⛶</i>全屏');
+      } else {
+        hudHtml(btnFull, '<i>◫</i>桌面');
       }
     }
   }
@@ -6859,14 +6867,14 @@
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
     amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
-    app_version: '1.5.11', app_version_code: 52,
+    app_version: '1.5.12', app_version_code: 53,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
   };
 
   var otaState = {
     status: 'idle',
-    localVersion: '1.5.11',
-    localCode: 50,
+    localVersion: '1.5.12',
+    localCode: 53,
     remoteVersion: '',
     remoteCode: 0,
     apkUrl: '',
@@ -6919,6 +6927,7 @@
     ]},
     { grp: '画面与连接', items: [
       { id: 'display', ico: '🎨', label: '外观与画面' },
+      { id: 'car_desktop', ico: '🖥️', label: '车机桌面' },
       { id: 'connect', ico: '📡', label: '设备与密钥' },
       { id: 'diag', ico: '📊', label: '实时诊断' },
       { id: 'about', ico: '⬆️', label: '版本与更新' }
@@ -7053,9 +7062,60 @@
       ]}
     ]},
     connect: { title: '设备与密钥', custom: 'connect' },
+    car_desktop: { title: '车机主桌面模式', custom: 'car_desktop' },
     diag: { title: '实时诊断与日志', custom: 'diag' },
     about: { title: '版本与更新', custom: 'about' }
   };
+
+  var cachedCarDesktopInfo = null;
+  function getCarDesktopInfoSafe() {
+    if (cachedCarDesktopInfo) return cachedCarDesktopInfo;
+    if (hasBridge && window.NavBridge && window.NavBridge.getCarDesktopInfo) {
+      try {
+        cachedCarDesktopInfo = JSON.parse(window.NavBridge.getCarDesktopInfo());
+        return cachedCarDesktopInfo;
+      } catch (e) {}
+    }
+    return null;
+  }
+  window.onCarDesktopState = function (info) {
+    if (info && typeof info === 'object') {
+      cachedCarDesktopInfo = info;
+    } else {
+      cachedCarDesktopInfo = null;
+    }
+    updateHudDom(true);
+    if (document.getElementById('menuModal').classList.contains('open') && activePage === 'car_desktop') {
+      renderRightPane();
+    }
+  };
+
+  function renderCarDesktopPage() {
+    if (hasBridge && window.NavBridge && window.NavBridge.getCarDesktopInfo) {
+      try { cachedCarDesktopInfo = JSON.parse(window.NavBridge.getCarDesktopInfo()); } catch (e) {}
+    }
+    var info = cachedCarDesktopInfo;
+    if (!info) {
+      return '<div class="set-sec">车机主桌面</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name">仅支持安卓横屏车机</div><div class="set-desc">在安卓车机上安装本应用后，可开启通用零 Root 车机主桌面（左侧快捷栏 + 超大宽幅 SR/高德导航 + 右侧时间与实时音乐卡片）。</div></div></div></div>';
+    }
+    var statusTxt = info.active ? '桌面分栏运行中' : (info.enabledPref ? '已开启（当前为全屏视图）' : '未开启');
+    var defTxt = info.isDefaultHome ? '已是系统默认桌面' : '当前非系统默认桌面';
+    var mediaTxt = info.hasMediaPermission ? '已授权（实时同步封面与歌名）' : '未授权（可控制上下曲，授权后显示封面与歌名）';
+    var stockLbl = info.stockLauncherLabel || '原厂桌面';
+    var html = '<div class="set-sec">运行状态</div><div class="set-group">';
+    html += '<div class="set-row"><div class="set-txt"><div class="set-name">启用车机主桌面布局</div><div class="set-desc">左侧常用 App 快捷栏 + 中间约 72% 原生 SR/高德导航 + 右侧大号时间与实时音乐卡片，横屏车机通用</div></div><div class="set-row-r"><button class="sw' + (info.enabledPref ? ' on' : '') + '" data-custom="cd_toggle_pref"></button></div></div>';
+    html += '<div class="set-row"><div class="set-txt"><div class="set-name">当前布局状态</div><div class="set-desc">' + escHtml(statusTxt) + ' · ' + escHtml(defTxt) + '</div></div><div class="set-row-r"><button class="set-btn sec" data-custom="cd_toggle_now">' + (info.active ? '⛶ 切至全屏' : '◫ 切至桌面') + '</button></div></div>';
+    html += '<div class="set-row"><div class="set-txt"><div class="set-name">音乐封面与歌名同步</div><div class="set-desc">' + escHtml(mediaTxt) + '</div></div><div class="set-row-r">' +
+      (info.hasMediaPermission ? '<span class="set-nav-badge">已就绪</span>' : '<button class="set-btn" data-custom="cd_media_perm">去授权</button>') +
+      '</div></div>';
+    html += '</div>';
+    html += '<div class="set-sec">系统默认桌面切换（零 Root，随时可逆）</div><div class="set-btn-row">' +
+      '<button class="set-btn" data-custom="cd_set_home">' + (info.isDefaultHome ? '✓ 切换系统默认桌面' : '🏠 设为系统默认桌面') + '</button>' +
+      '<button class="set-btn sec" data-custom="cd_open_stock">↩ 一键打开' + escHtml(stockLbl) + '</button>' +
+      '</div>';
+    html += '<div class="set-sec">使用技巧</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name">自定义左侧快捷图标</div><div class="set-desc">长按左侧快捷栏第 2~4 个图标，或在全部应用抽屉中长按任意应用图标，即可替换为常用 App；按车机 Home 键随时无缝返回导航且不断路线。</div></div></div></div>';
+    return html;
+  }
 
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -7129,7 +7189,7 @@
   }
 
   function getCurrentVersionName() {
-    return (otaState.localVersion || cfgState.app_version || '1.5.11').replace(/^[vV]/, '');
+    return (otaState.localVersion || cfgState.app_version || '1.5.12').replace(/^[vV]/, '');
   }
 
   function formatOtaBytes(n) {
@@ -7416,6 +7476,7 @@
     titleEl.textContent = meta.title;
     subEl.textContent = '';
     if (meta.custom === 'connect') { body.innerHTML = renderConnectPage(); return; }
+    if (meta.custom === 'car_desktop') { body.innerHTML = renderCarDesktopPage(); return; }
     if (meta.custom === 'diag') { body.innerHTML = renderDiagPage(); return; }
     if (meta.custom === 'about') { body.innerHTML = renderAboutPage(); return; }
 
@@ -7563,7 +7624,14 @@
     var b = ev.target.closest('[data-act]'); if (!b) return;
     var act = b.dataset.act;
     if (act === 'stop_route' && hasBridge) { window.NavBridge.sdkStopNav(); return; }
-    if (act === 'open_fullscreen' && hasBridge && window.NavBridge.openFullscreen) { window.NavBridge.openFullscreen(); return; }
+    if (act === 'open_fullscreen' && hasBridge) {
+      if (window.NavBridge.isHomeWidget && window.NavBridge.isHomeWidget() && window.NavBridge.openFullscreen) {
+        window.NavBridge.openFullscreen();
+      } else if (window.NavBridge.toggleCarDesktopMode) {
+        window.NavBridge.toggleCarDesktopMode();
+      }
+      return;
+    }
     if (act === 'toggle_theme') { toggleTheme(); return; }
     if (act === 'toggle_rainbow') { rainbowPath = !rainbowPath; updateHudDom(true); return; }
     if (act === 'toggle_mode') { window.setSrMode(viewMode === 'map' ? 'fusion' : 'map'); return; }
@@ -7739,6 +7807,32 @@
       } else if (act === 'open_c3_web') {
         closeModal('menuModal');
         dispatch('open_c3_web', 'C3 网页端');
+      } else if (act === 'cd_toggle_pref') {
+        if (hasBridge && window.NavBridge && window.NavBridge.setCarDesktopEnabled) {
+          var curInfo = getCarDesktopInfoSafe();
+          var nextEn = !(curInfo && curInfo.enabledPref);
+          window.NavBridge.setCarDesktopEnabled(nextEn);
+          cachedCarDesktopInfo = null;
+          setTimeout(function () { renderRightPane(); updateHudDom(true); }, 120);
+        }
+      } else if (act === 'cd_toggle_now') {
+        if (hasBridge && window.NavBridge && window.NavBridge.toggleCarDesktopMode) {
+          closeModal('menuModal');
+          window.NavBridge.toggleCarDesktopMode();
+        }
+      } else if (act === 'cd_set_home') {
+        if (hasBridge && window.NavBridge && window.NavBridge.openHomeLauncherSettings) {
+          window.NavBridge.openHomeLauncherSettings();
+        }
+      } else if (act === 'cd_open_stock') {
+        if (hasBridge && window.NavBridge && window.NavBridge.openStockLauncher) {
+          closeModal('menuModal');
+          window.NavBridge.openStockLauncher();
+        }
+      } else if (act === 'cd_media_perm') {
+        if (hasBridge && window.NavBridge && window.NavBridge.openMediaPermissionSettings) {
+          window.NavBridge.openMediaPermissionSettings();
+        }
       } else if (act === 'ota_check') {
         if (hasBridge && window.NavBridge && window.NavBridge.otaCheck) {
           window.NavBridge.otaCheck(true);
