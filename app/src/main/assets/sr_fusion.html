@@ -2033,7 +2033,19 @@
       root.add(bsR);
     }
 
-    return { root: root, bodyMat: bodyMat, trimBodyMat: trimBodyMat, tlMat: tlMat, tlIndMat: tlIndMat, chmslMat: chmslMat, brkGlowMat: brkGlowMat, blLMat: blLMat, blRMat: blRMat, blGlowLMat: blGlowLMat, blGlowRMat: blGlowRMat, hlMat: hlMat, beamMat: beamMat, breathMat: breathMat, breathRing: breathRing, bsLMat: bsLMat, bsRMat: bsRMat, wheels: wheels, h: 1.62 * sy };
+    var fadeMats = [];
+    if (!isSuv) {
+      var seenMat = new Set();
+      root.traverse(function (obj) {
+        if (obj.isMesh && obj.material && obj.material !== shMat && obj.material !== beamMat &&
+            obj.material !== brkGlowMat && obj.material !== blGlowLMat && obj.material !== blGlowRMat &&
+            !seenMat.has(obj.material)) {
+          seenMat.add(obj.material);
+          fadeMats.push({ mat: obj.material, baseTransparent: !!obj.material.transparent, baseOpacity: obj.material.opacity != null ? obj.material.opacity : 1 });
+        }
+      });
+    }
+    return { root: root, bodyMat: bodyMat, trimBodyMat: trimBodyMat, shMat: shMat, fadeMats: fadeMats, tlMat: tlMat, tlIndMat: tlIndMat, chmslMat: chmslMat, brkGlowMat: brkGlowMat, blLMat: blLMat, blRMat: blRMat, blGlowLMat: blGlowLMat, blGlowRMat: blGlowRMat, hlMat: hlMat, beamMat: beamMat, breathMat: breathMat, breathRing: breathRing, bsLMat: bsLMat, bsRMat: bsRMat, wheels: wheels, h: 1.62 * sy };
   }
 
   function initThree() {
@@ -2579,7 +2591,10 @@
     if (typeof overrideDist === 'number' && isFinite(overrideDist)) dist = overrideDist;
     // Allow stopZ to pass smoothly beneath and behind ego (-52m..190m) when driving through the intersection!
     var stopZ = clamp(dist - 4, -52, 190);
-    var cwStart = stopZ + 1.2, cwEnd = stopZ + 4.4, crossW = isRoundabout ? 32.0 : 18.0;
+    var lwRef = (typeof smooth !== 'undefined' && smooth && smooth.laneW) ? smooth.laneW : 3.55;
+    var nRef = (typeof smooth !== 'undefined' && smooth && smooth.laneCount >= 1) ? smooth.laneCount : ((target && target.laneCount >= 1) ? target.laneCount : 3);
+    var halfCrossW = clamp(Math.max(9.0, nRef * lwRef), 9.0, 22.0);
+    var cwStart = stopZ + 1.2, cwEnd = stopZ + 4.4, crossW = isRoundabout ? 32.0 : (halfCrossW * 2.0);
     return {
       stopZ: stopZ, cwStart: cwStart, cwEnd: cwEnd, crossW: crossW, farZ: cwEnd + crossW,
       skew:isTurn && /^(left|right)$/.test(nav.turnType) && Number.isFinite(nav.srAngle) &&
@@ -2613,19 +2628,22 @@
       }
     }
     if (tt === 'left') {
-      var laneRank=clamp((startLat-lOff)/road.lw-.5,0,1);
-      var exitS = inter.cwEnd + inter.crossW * (.625+.25*laneRank);
+      var halfCW = inter.crossW * 0.5;
+      var egoFromLeft = clamp(-lOff, road.lw * 0.5, Math.max(road.lw * 0.5, halfCW - road.lw * 0.5));
+      var exitS = inter.cwEnd + halfCW + egoFromLeft;
       var exitL = lOff - 8.5;
-      var radius=Math.min(exitS-s0,startLat-exitL);
-      pushBezier([s0,startLat],[exitS-radius*.448,startLat],[exitS,exitL+radius*.448],[exitS,exitL],54);
+      var radius = Math.max(2.6, Math.min(exitS - s0, startLat - exitL));
+      pushBezier([s0, startLat], [exitS - radius * 0.448, startLat], [exitS, exitL + radius * 0.448], [exitS, exitL], 54);
       pushLine([exitS, exitL], [exitS, exitL - 480.0], 42);
     } else if (tt === 'right') {
-      var laneRank=clamp((rOff-startLat)/road.lw-.5,0,1);
-      var exitS=inter.cwEnd+inter.crossW*(.125+.25*laneRank);
-      var exitL=rOff+8.5;
-      var reach=clamp(Math.min(exitS-s0,exitL-startLat)*.448,2.6,6);
-      // Tangents align with the selected inbound lane and the outbound carriageway.
-      pushBezier([s0,startLat],[exitS-reach,startLat],[exitS,exitL-reach],[exitS,exitL],54);
+      var halfCWR = inter.crossW * 0.5;
+      var egoFromLeftR = clamp(-lOff, road.lw * 0.5, Math.max(road.lw * 0.5, halfCWR - road.lw * 0.5));
+      var exitS = inter.cwEnd + halfCWR - egoFromLeftR;
+      var exitL = rOff + 8.5;
+      var minSpanR = Math.max(3.2, Math.min(exitS - s0, exitL - startLat));
+      var reach = clamp(minSpanR * 0.448, 2.6, Math.max(2.6, minSpanR * 0.62));
+      // Tangents align with the selected inbound lane and the outbound carriageway (0m seam offset for all lanes).
+      pushBezier([s0, startLat], [exitS - reach, startLat], [exitS, exitL - reach], [exitS, exitL], 54);
       pushLine([exitS, exitL], [exitS, exitL + 480.0], 42);
     } else if (tt === 'sharp_left') {
       var exitS = inter.cwEnd + inter.crossW * 0.62;
@@ -3317,8 +3335,8 @@
       if(begin>-72) {
         var left=[],right=[];
         for(var z=Math.max(-21,begin);z<=320;z+=z<90?2:8){
-          var w=smoothstep((z-begin)/46);
-          var spread=smoothstep((z-begin-36)/46)*42;
+          var w=smoothstep((z-begin)/64);
+          var spread=smoothstep((z-begin-44)/52)*42;
           var a=connected.proj(z,lerp(-2.28,connected.leftOff,w)-spread,0,frame);
           var b=connected.proj(z,lerp(2.28,connected.rightOff,w)+spread,0,frame);
           if(a && b){left.push(a);right.push(b)}
@@ -3385,19 +3403,21 @@
       } else if(seam>0) return;
       smooth.turnDist=0;
       var outgoing=buildRoadGeometry(nextInter);
-      // Limit the joined pavement to its own corridor until the car clears
-      // the junction. The incoming street and its crosswalk remain visible.
-      if(seam>-20){
-        var width=14+Math.max(0,-seam)*4;
-        var corners=[project(-width,seam,0,frame),project(width,seam,0,frame),
-                     project(width,280,0,frame),project(-width,280,0,frame)];
+      // Clip strictly to the outgoing carriageway corridor while the junction is visible
+      // so the oncoming cross-street half is NEVER sliced by terrain or misaligned edges.
+      if(seam>-22){
+        var pad=0.55+smoothstep((-seam-6)/16)*34;
+        var clL=outgoing.leftOff-pad, clR=outgoing.rightOff+pad;
+        var corners=[project(clL,seam,0,frame),project(clR,seam,0,frame),
+                     project(clR,280,0,frame),project(clL,280,0,frame)];
         if(corners.every(Boolean)){
           ctx.beginPath();
           for(var i=0;i<4;i++)ctx.lineTo(corners[i].x,corners[i].y);
           ctx.closePath();ctx.clip();
         }
+      } else {
+        drawMapTerrain(cam.ground || cam,road);
       }
-      drawMapTerrain(cam.ground || cam,road);
       cam.guideExit={start:seam+oldD,road:outgoing,frame:frame};
       drawViaductAndLanes(frame,outgoing,nextRamp,nextInter,t);
     } finally {
@@ -3429,6 +3449,7 @@
     for(var i=Math.floor(300/gap);i>=0;i--){
       var ahead=i*gap+phase,d=origin+ahead;
       if(ahead<3 || ahead>=300 || d>arc.totalL-2)continue;
+      if(cam.leadArcCut != null && d > cam.leadArcCut - 1.2)continue;
       var pts=shape.map(function(v){
         var z=d+v[0],off=v[1];
         if(link && z>=link.start)return link.road.proj(z-travel,off,.065,link.frame);
@@ -3935,11 +3956,19 @@
         emitCrossRibbon(midS + ds, boxR + cwGap, boxR + csExt - 10, 0.095, pal.crossYellow, 0.022);
       });
 
-      // Cross-street dashed lane dividers (midS +/- 4.5m -> two crisp equal 4.5m lanes per direction!)
+      // Cross-street dashed lane dividers aligned 1:1 with outgoing lane width
       ctx.strokeStyle = pal.lineDim; ctx.lineWidth = 1.4;
       ctx.beginPath();
       var csDashStep = hasBridge ? 18 : 10.5;
-      [-4.5, 4.5].forEach(function (ds) {
+      var csHalfW = (inter.farZ - inter.cwEnd) * 0.5;
+      var csLaneCnt = Math.max(2, Math.round(csHalfW / (road.lw || 3.55)));
+      var csLaneW = csHalfW / csLaneCnt;
+      var csOffs = [];
+      for (var cli = 1; cli < csLaneCnt; cli++) {
+        csOffs.push(-cli * csLaneW);
+        csOffs.push(cli * csLaneW);
+      }
+      csOffs.forEach(function (ds) {
         for (var lx = cwGap + 2; lx < csExt - 12; lx += csDashStep) {
           var la = crossPoint(midS + ds, boxL - lx - 4.5, 0.02, cam), lb = crossPoint(midS + ds, boxL - lx, 0.02, cam);
           var ra = crossPoint(midS + ds, boxR + lx, 0.02, cam), rb = crossPoint(midS + ds, boxR + lx + 4.5, 0.02, cam);
@@ -5191,11 +5220,16 @@
     if ((isTurningInter || isRampBranch) && branchJoinS < maxS) maxS = branchJoinS + 0.2;
     if (egoTurnDist > 0) maxS = 0;
     var hasCloseLead = false;
+    var leadCarZ = 9999;
+    var inExitSubFrame = (cam.originX !== undefined);
     smooth.cars.forEach(function (sc) {
-      if (sc.z > 3.5 && sc.z < maxS && sc.alpha > 0.25) {
-        var carLat = sc.x - road.c3CenterX(sc.z);
-        if (Math.abs(carLat - evalPathLat(sc.z)) < 1.55) {
-          maxS = Math.min(maxS, sc.z - 2.3);
+      if (sc.z > 2.5 && sc.alpha > 0.25) {
+        var carLat = inExitSubFrame ? sc.x : (sc.x - road.c3CenterX(sc.z));
+        if (Math.abs(carLat - evalPathLat(sc.z)) < 1.60) {
+          if (sc.z < leadCarZ) leadCarZ = sc.z;
+          // Rainbow path extends cleanly right underneath the lead car's chassis (sc.z - 0.35), never stopping short or piercing past!
+          var cutZ = rainbowPath ? (sc.z - 0.35) : (sc.z - 1.65);
+          if (cutZ < maxS) maxS = cutZ;
           if (sc.z < 36) hasCloseLead = true;
         }
       }
@@ -5228,7 +5262,8 @@
         var join=road.turnArc && !interRedStop ? road.turnArc.arc[0].s : maxS;
         flowStrip(function(s,w){return road.proj(s,evalPathLat(s)+w,.036,cam)},
           sStart,Math.min(maxS,join+.035),cam.ribbonBase||0,pd.huePhase,1,0);
-        drawC3StopBar(road, cam, evalPathLat, maxS, hw, pd, t, interRedStop, hasCloseLead);
+        var stopBarS = (hasCloseLead && leadCarZ < 999) ? Math.min(maxS, leadCarZ - 2.45) : maxS;
+        drawC3StopBar(road, cam, evalPathLat, stopBarS, hw, pd, t, interRedStop, hasCloseLead);
       } else {
         if (!target.ego.engaged) {
           grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.08, 'rgba(255,255,255,0.34)'); grad.addColorStop(0.70, 'rgba(255,255,255,0.20)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
@@ -5291,9 +5326,40 @@
           drawPoly(hPts, haloCol);
         }
 
-        // Layer 2: Crisp guidance ribbon core (single ultra-smooth full-DPR polygon clipped over an opaque offscreen curve-rainbow -> ZERO "一格一格" double-alpha seams & ZERO sharp corners!)
+        // Layer 2: Crisp guidance ribbon core clipped cleanly under any lead car on the turn/ramp!
         var coreW = isRb ? lerp(1.05, 1.08, turnGuideFade) : lerp(0.94, 0.98, turnGuideFade);
         var maxRibbonDist = startCut + lerp(260, 480, turnGuideFade);
+        var leadArcCut = 1e9;
+        smooth.cars.forEach(function (sc) {
+          if (sc.alpha <= 0.25 || sc.z <= 2.5) return;
+          if (egoTurnDist > 0) {
+            if (Math.abs(sc.x) < 1.65) {
+              var cCut = egoTurnDist + sc.z - (isRb ? 0.35 : 1.65);
+              if (cCut < leadArcCut) leadArcCut = cCut;
+            }
+          } else {
+            var carLat = sc.x - road.c3CenterX(Math.max(0, sc.z));
+            // Check if a lead car is directly blocking before or right on the turn/ramp curve
+            if (Math.abs(carLat - evalPathLat(sc.z)) < 1.60 && sc.z < branchJoinS + 1.5) {
+              leadArcCut = Math.min(leadArcCut, 0);
+              return;
+            }
+            for (var ai = 0; ai < arc.length; ai++) {
+              var a = arc[ai];
+              if (a.d > maxRibbonDist) break;
+              var ds = sc.z - a.s, dl = carLat - a.l;
+              if (ds * ds + dl * dl < 3.6) {
+                var cCut2 = Math.max(0, a.d - (isRb ? 0.35 : 1.65));
+                if (cCut2 < leadArcCut) leadArcCut = cCut2;
+                break;
+              }
+            }
+          }
+        });
+        if (leadArcCut < 1e8) {
+          maxRibbonDist = Math.min(maxRibbonDist, leadArcCut);
+          cam.leadArcCut = leadArcCut;
+        }
         var rPts = [], rLeftPts = [], rRightPts = [];
         for (var i = 0; i < arc.length; i++) {
           if (arc[i].d > maxRibbonDist) break;
@@ -5322,19 +5388,22 @@
           rPts.push(piR); rRightPts.push(piR);
         }
         var qStart = sampleArc(startCut);
-        var qEnd = sampleArc(Math.min(totalL, maxRibbonDist));
+        var qEnd = sampleArc(Math.min(totalL, Math.max(startCut, maxRibbonDist)));
         var pa = road.proj(qStart.s, qStart.l, 0.036, cam);
         var pb = road.proj(qEnd.s, qEnd.l, 0.036, cam);
 
+        if (maxRibbonDist > startCut + 0.35) {
         if(isRb){
           var base=(cam.ribbonBase||0)+(egoTurnDist>0?-egoTurnDist:Math.max(0,arc[0].s));
           var rbEnd=Math.min(totalL,maxRibbonDist);
           if(isRampBranch && egoTurnDist>0) rbEnd=Math.min(rbEnd,builtArc.mouth+(ramp && ramp.subFork ? ramp.subFork.startU+23.5 : 22.5));
-          flowStrip(function(d,w){
-            var q=sampleArc(d);
-            return road.proj(q.s-q.tl*w,q.l+q.ts*w,.036,cam);
-          },startCut,rbEnd,base,rbHs,visAlpha,
-            isRampBranch?builtArc.mouth+ramp.bendLength:exitTangent(builtArc));
+          if (rbEnd > startCut + 0.35) {
+            flowStrip(function(d,w){
+              var q=sampleArc(d);
+              return road.proj(q.s-q.tl*w,q.l+q.ts*w,.036,cam);
+            },startCut,rbEnd,base,rbHs,visAlpha,
+              isRampBranch?builtArc.mouth+ramp.bendLength:exitTangent(builtArc));
+          }
         } else {
           var rg = (pa && pb) ? ctx.createLinearGradient(pa.x, pa.y, pb.x, pb.y) : null;
           if (rg) {
@@ -5349,6 +5418,7 @@
           } else {
             drawPoly(rPts, 'rgba(56, 224, 210, ' + (0.42 * visAlpha).toFixed(3) + ')');
           }
+        }
         }
 
         // Layer 3: Animated forward 3D chevron arrowheads (ALWAYS forward ∧; color encodes driving state!)
@@ -6185,6 +6255,11 @@
 
     _seenCars.clear();
     var seen = _seenCars;
+    // Collect incoming IDs first so unseen tracks can be spatially handed off when radar/vision IDs churn
+    var incomingIds = new Set();
+    for (var ci0 = 0; ci0 < target.cars.length; ci0++) {
+      incomingIds.add(String(target.cars[ci0].id || ('c' + ci0)));
+    }
     for (var ci = 0; ci < target.cars.length; ci++) {
       var tc = target.cars[ci], id = String(tc.id || ('c' + ci)); seen.add(id);
       var sc = smooth.cars.get(id);
@@ -6193,27 +6268,53 @@
       // 60ms pipeline lead compensation so side cars align directly with C3's live camera view
       var leadZ = tc.z + clamp(tVrel, -25, 25) * 0.06;
       if (!sc) {
-        smooth.cars.set(id, { id: id, x: tc.x, z: leadZ, dRel: tDrel, vRel: tVrel, vx: 0, vKph: tc.vKph || 0, aRel: tc.aRel || 0, alpha: 0.65, role: tc.role || 'other', src: tc.src || 'c3', fcw: !!tc.fcw, cutIn: !!tc.cutIn, danger: !!tc.danger, brakeLights: !!tc.brakeLights, leftBlinker: !!tc.leftBlinker, rightBlinker: !!tc.rightBlinker });
+        // Spatial nearest-neighbor handoff: if an unseen track is at the same physical spot, inherit it seamlessly (zero jump/flicker!)
+        var bestOldId = null, bestScore = 1e9;
+        smooth.cars.forEach(function (osc, oid) {
+          if (incomingIds.has(oid) || seen.has(oid)) return;
+          var dx = Math.abs(osc.x - tc.x), dz = Math.abs(osc.z - leadZ);
+          if (dx < 1.65 && dz < 5.5) {
+            var score = dx * 2.4 + dz;
+            if (score < bestScore) { bestScore = score; bestOldId = oid; }
+          }
+        });
+        if (bestOldId !== null) {
+          sc = smooth.cars.get(bestOldId);
+          smooth.cars.delete(bestOldId);
+          sc.id = id;
+          smooth.cars.set(id, sc);
+        }
+      }
+      if (!sc) {
+        smooth.cars.set(id, { id: id, x: tc.x, z: leadZ, dRel: tDrel, vRel: tVrel, vx: 0, vKph: tc.vKph || 0, aRel: tc.aRel || 0, alpha: 0.08, missT: 0, role: tc.role || 'other', src: tc.src || 'c3', fcw: !!tc.fcw, cutIn: !!tc.cutIn, danger: !!tc.danger, brakeLights: !!tc.brakeLights, leftBlinker: !!tc.leftBlinker, rightBlinker: !!tc.rightBlinker });
       } else {
         var px = sc.x;
-        sc.x = oeSmooth(sc.x, tc.x, dt, 6.0, 18.0, 0.45, 0.03);
+        // Calm One-Euro lateral damping prevents jittery lane-straddle hopping
+        sc.x = oeSmooth(sc.x, tc.x, dt, 2.8, 8.0, 0.35, 0.04);
         var predZ = sc.z + (sc.vRel || 0) * dt;
-        sc.z = oeSmooth(predZ, leadZ, dt, 16.0, 32.0, 1.2, 0.015);
-        sc.dRel = lerp(sc.dRel != null ? sc.dRel : tDrel, tDrel, 1 - Math.exp(-16 * dt));
-        sc.vRel = lerp(sc.vRel || 0, tVrel, 1 - Math.exp(-12 * dt));
-        sc.vx = lerp(sc.vx || 0, clamp((sc.x - px) / Math.max(0.01, dt), -6, 6), 1 - Math.exp(-6.5 * dt));
+        sc.z = oeSmooth(predZ, leadZ, dt, 10.0, 22.0, 1.0, 0.02);
+        sc.dRel = lerp(sc.dRel != null ? sc.dRel : tDrel, tDrel, 1 - Math.exp(-12 * dt));
+        sc.vRel = lerp(sc.vRel || 0, tVrel, 1 - Math.exp(-9 * dt));
+        sc.vx = lerp(sc.vx || 0, clamp((sc.x - px) / Math.max(0.01, dt), -6, 6), 1 - Math.exp(-5.5 * dt));
         sc.vKph = lerp(sc.vKph || 0, tc.vKph || sc.vKph || 0, kFast);
-        sc.aRel = tc.aRel || 0; sc.alpha = lerp(sc.alpha, 1, kFast);
+        sc.aRel = tc.aRel || 0;
+        sc.missT = 0;
+        sc.alpha = Math.min(1, sc.alpha + dt * 4.5);
         sc.role = tc.role || sc.role; sc.src = tc.src || sc.src; sc.fcw = !!tc.fcw; sc.cutIn = !!tc.cutIn; sc.danger = !!tc.danger;
         sc.brakeLights = !!tc.brakeLights; sc.leftBlinker = !!tc.leftBlinker; sc.rightBlinker = !!tc.rightBlinker;
       }
     }
-    // 消失的侧车按相对速度顺滑滑离并快速淡出（100ms），绝不“钉死”在车旁！
+    // 消失车辆：先按相对速度平滑惯性滑行 380ms（防雷达/视觉 1-3 帧闪烁突消），再 420ms 柔和淡出！
     smooth.cars.forEach(function (sc, id) {
       if (!seen.has(id)) {
+        sc.missT = (sc.missT || 0) + dt;
         sc.z += clamp(sc.vRel || 0, -25, 25) * dt;
-        sc.alpha -= dt * 10.0;
-        if (sc.alpha <= 0.02) smooth.cars.delete(id);
+        sc.vx = (sc.vx || 0) * Math.exp(-5.0 * dt);
+        sc.x += sc.vx * dt * 0.35;
+        if (sc.missT > 0.38) {
+          sc.alpha -= dt * 2.4;
+          if (sc.alpha <= 0.02) smooth.cars.delete(id);
+        }
       }
     });
 
@@ -6284,31 +6385,65 @@
       drawRoadLabels(cam,road,inter,ramp);
       drawManeuverGuide(cam,road,inter,ramp,smooth.turnDist,following?1-following.settle:1,t);
       drawTrackedCameras(cam,road,ramp,inter,t);
-      // Strict road-edge filter + true 1:1 Frenet lane alignment + non-overlap deduplication
+      // Strict road-edge filter + true 1:1 Frenet lane alignment + turn/ramp ego-frame placement + non-overlap deduplication
       var cands = [];
+      var inTurnArc = !!(smooth.turnDist > 0 && road.turnArc);
       smooth.cars.forEach(function (sc) {
         if (sc.z <= -10 || sc.z >= 175) return;
         var sCar = sc.z;
-        // Map C3 physical (x, z) to lane-relative lateral offset, then place orthogonally on the Frenet clothoid spine
-        var lat = sc.x - road.c3CenterX(Math.max(0, sCar));
-        // Gently align steady non-cutIn cars toward nearest lane center when close, preventing straddling/crowding
-        if (!sc.cutIn && sc.src !== 'lidar' && road.lines.length >= 2) {
-          var bestDist = 99, bestLat = lat;
-          for (var li = 0; li < road.lines.length - 1; li++) {
-            var lcx = (road.lines[li].off + road.lines[li + 1].off) * 0.5;
-            var d = Math.abs(lat - lcx);
-            if (d < bestDist) { bestDist = d; bestLat = lcx; }
+        var wx, wz, wth, lat;
+        if (inTurnArc) {
+          // During a turn or ramp exit, place every surrounding car relative to ego along the turn/ramp arc so NO car ever gets left behind or vanishes!
+          if (Math.abs(sc.x) > 14.0) return;
+          if (Math.abs(sc.x) < 1.9 && sc.z > -4.8 && sc.z < 4.8) return;
+          var dCar = smooth.turnDist + sCar;
+          var arcTot = road.turnArc.totalL;
+          var qCar, ptCar, thCar, extra = 0;
+          if (dCar < 0) {
+            qCar = road.turnArc.sample(0);
+            extra = dCar;
+          } else if (dCar > arcTot) {
+            qCar = road.turnArc.sample(arcTot);
+            extra = dCar - arcTot;
+          } else {
+            qCar = road.turnArc.sample(dCar);
           }
-          if (bestDist < 0.72) lat = lerp(lat, bestLat, 0.62);
+          ptCar = road.pt(qCar.s, qCar.l);
+          thCar = ptCar.th + Math.atan2(qCar.tl, qCar.ts);
+          var fSin = Math.sin(thCar), fCos = Math.cos(thCar);
+          wx = ptCar.x + fSin * extra + fCos * sc.x;
+          wz = ptCar.z + fCos * extra - fSin * sc.x;
+          wth = thCar;
+          lat = sc.x;
+        } else {
+          // Map C3 physical (x, z) to lane-relative lateral offset, then place orthogonally on the Frenet clothoid spine
+          lat = sc.x - road.c3CenterX(Math.max(0, sCar));
+          // Smooth C1 lane-center attraction (zero step discontinuity -> no lateral hopping!)
+          if (!sc.cutIn && sc.src !== 'lidar' && road.lines.length >= 2) {
+            var bestDist = 99, bestLat = lat;
+            for (var li = 0; li < road.lines.length - 1; li++) {
+              var lcx = (road.lines[li].off + road.lines[li + 1].off) * 0.5;
+              var d = Math.abs(lat - lcx);
+              if (d < bestDist) { bestDist = d; bestLat = lcx; }
+            }
+            var snapW = 0.52 * (1 - smoothstep(bestDist / 0.95));
+            if (snapW > 0.005) lat = lerp(lat, bestLat, snapW);
+          }
+          var lLim = road.leftOff + 0.65 - (ramp && ramp.side < 0 ? ramp.outerOffset(sCar) : 0);
+          var rLim = road.rightOff - 0.65 + (ramp && ramp.side > 0 ? ramp.outerOffset(sCar) : 0);
+          if (lat < lLim || lat > rLim) return;
+          var wp = road.pt(sCar, lat);
+          if (Math.abs(wp.x) < 2.2 && wp.z > -5.2 && wp.z < 5.6) return;
+          wx = wp.x; wz = wp.z; wth = wp.th;
         }
-        var lLim = road.leftOff + 0.65 - (ramp && ramp.side < 0 ? ramp.outerOffset(sCar) : 0);
-        var rLim = road.rightOff - 0.65 + (ramp && ramp.side > 0 ? ramp.outerOffset(sCar) : 0);
-        if (lat < lLim || lat > rLim) return;
-        var wp = road.pt(sCar, lat);
-        if (Math.abs(wp.x) < 2.2 && wp.z > -5.2 && wp.z < 5.6) return;
-        sc.renderX = wp.x;
-        sc.renderZ = wp.z;
-        sc.renderTh = wp.th;
+        var kRender = 1 - Math.exp(-14 * dt);
+        if (sc.renderX == null || Math.hypot(wx - sc.renderX, wz - sc.renderZ) > 12) {
+          sc.renderX = wx; sc.renderZ = wz; sc.renderTh = wth;
+        } else {
+          sc.renderX = lerp(sc.renderX, wx, kRender);
+          sc.renderZ = lerp(sc.renderZ, wz, kRender);
+          sc.renderTh = lerpAngle(sc.renderTh || 0, wth, kRender);
+        }
         sc.renderLat = lat;
         cands.push(sc);
       });
@@ -6401,8 +6536,21 @@
           var slopeAng = (typeof ac.renderTh === 'number') ? ac.renderTh : 0;
           var cutAng = ac.cutIn ? clamp(Math.atan2(ac.vx || 0, Math.max(10, (ac.vKph || 50) / 3.6)), -0.35, 0.35) : 0;
           mesh.root.visible = true;
+          var carAlpha = clamp(ac.alpha != null ? ac.alpha : 1, 0, 1);
+          var carScale = lerp(0.90, 1.0, smoothstep(carAlpha));
+          mesh.root.scale.setScalar(carScale);
           mesh.root.position.set(acX, 0, -acZ);
           mesh.root.rotation.y = -(slopeAng + cutAng);
+          if (mesh.shMat) mesh.shMat.opacity = 0.96 * carAlpha;
+          if (mesh.fadeMats) {
+            var isFading = carAlpha < 0.985;
+            for (var fmi = 0; fmi < mesh.fadeMats.length; fmi++) {
+              var fm = mesh.fadeMats[fmi];
+              var wantTrans = fm.baseTransparent || isFading;
+              if (fm.mat.transparent !== wantTrans) { fm.mat.transparent = wantTrans; fm.mat.needsUpdate = true; }
+              fm.mat.opacity = fm.baseOpacity * carAlpha;
+            }
+          }
           var acCol = (ac.fcw || ac.danger) ? 0xc81e1e
             : ac.cutIn ? 0xd97706
             : (ac.role === 'lead1' && target.ego.engaged) ? 0x0284c7

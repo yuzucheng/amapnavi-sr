@@ -95,6 +95,8 @@ object SrLaneStabilizer {
     // 边界强校对计时（防止长时间漂移）
     private var edgeSnapLStart = 0L
     private var edgeSnapRStart = 0L
+    private var edgeFullTarget = -1
+    private var edgeFullSince = 0L
 
     @Synchronized
     fun reset() {
@@ -124,6 +126,8 @@ object SrLaneStabilizer {
         symShiftSince = 0L
         edgeSnapLStart = 0L
         edgeSnapRStart = 0L
+        edgeFullTarget = -1
+        edgeFullSince = 0L
     }
 
     @Synchronized
@@ -245,10 +249,10 @@ object SrLaneStabilizer {
         val edgeValidL = inp.yEdgeL != null && inp.edgeStdL < 2.2f
         val edgeValidR = inp.yEdgeR != null && inp.edgeStdR < 2.2f
         val rawEdgeL = if (edgeValidL) {
-            (((egoC - inp.yEdgeL!!) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 3)
+            (((egoC - inp.yEdgeL!!) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 5)
         } else null
         val rawEdgeR = if (edgeValidR) {
-            (((inp.yEdgeR!! - egoC) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 3)
+            (((inp.yEdgeR!! - egoC) - 0.5f * laneW).coerceAtLeast(0f) / laneW).roundToInt().coerceIn(0, 5)
         } else null
 
         // 4b. 双侧路沿对称平移快速确认：若左减1且右加1（或反之），总车道数守恒 → 真实变道（0.65s 确认，无需等 5s！）
@@ -342,29 +346,83 @@ object SrLaneStabilizer {
         }
         val totalLanes=if(lockedNavCnt>0)lockedNavCnt else (1+leftLanes+rightLanes).coerceIn(1,7)
 
-        // Decision indexes are zero-based. Require persistence; never use
-        // recommended lane arrows to move the ego vehicle.
+        // Decision / vision ego lane indexes are zero-based. Require persistence;
+        // never use recommended lane arrows to move the ego vehicle.
         val fresh=inp.navEgoIdxHint?.takeIf {
-            it in 0 until totalLanes && inp.navCnt==totalLanes && inp.laneChangeState=="off"
+            it in 0 until totalLanes && inp.laneChangeState=="off"
         }
         if(hint!=fresh){hint=fresh;hintSince=now}
-        if(fresh!=null && now-hintSince>=750L && now-lastCrossAtMs>2500L){
+        if(fresh!=null && now-hintSince>=750L && now-lastCrossAtMs>1800L){
             egoIdx=fresh
-        } else if (lockedNavCnt == 0) {
+            edgeSnapLStart = 0L
+            edgeSnapRStart = 0L
+            edgeFullTarget = -1
+            edgeFullSince = 0L
+        } else {
+            // Even during active navigation (lockedNavCnt > 0), honor clear road-edge
+            // evidence (bilateral or non-contradicted single-side) so ego tracks its real lane.
+            val leftClear = edgeValidL && inp.edgeStdL <= 1.2f && !leftOccluded && rawEdgeL != null
+            val rightClear = edgeValidR && inp.edgeStdR <= 1.2f && !rightOccluded && rawEdgeR != null
+            val bilateralMatch = edgeValidL && edgeValidR && !leftOccluded && !rightOccluded &&
+                rawEdgeL != null && rawEdgeR != null && (1 + rawEdgeL + rawEdgeR) == totalLanes
+            val candidateEdgeEgo: Int? = if (inp.laneChangeState == "off" && (now - lastCrossAtMs) > 1400L) {
+                when {
+                    bilateralMatch ->
+                        rawEdgeL
+                    edgeValidL && inp.edgeStdL < 1.15f && !leftOccluded && rawEdgeL == 0 && inp.p0 < 0.25f &&
+                        (!rightClear || rawEdgeR!! >= totalLanes - 1 || (lockedNavCnt > 0 && rawEdgeR >= 2)) ->
+                        0
+                    edgeValidR && inp.edgeStdR < 1.15f && !rightOccluded && rawEdgeR == 0 && inp.p3 < 0.25f &&
+                        (!leftClear || rawEdgeL!! >= totalLanes - 1 || (lockedNavCnt > 0 && rawEdgeL >= 2)) ->
+                        totalLanes - 1
+                    edgeValidL && inp.edgeStdL < 1.05f && !leftOccluded && rawEdgeL == 1 && inp.p0 >= 0.45f && totalLanes >= 3 &&
+                        (!rightClear || rawEdgeR!! >= totalLanes - 2 || (lockedNavCnt > 0 && rawEdgeR >= 2)) ->
+                        1
+                    edgeValidR && inp.edgeStdR < 1.05f && !rightOccluded && rawEdgeR == 1 && inp.p3 >= 0.45f && totalLanes >= 3 &&
+                        (!leftClear || rawEdgeL!! >= totalLanes - 2 || (lockedNavCnt > 0 && rawEdgeL >= 2)) ->
+                        totalLanes - 2
+                    else -> null
+                }
+            } else null
+
+            if (candidateEdgeEgo != null && candidateEdgeEgo != egoIdx) {
+                val needEdgeMs = when {
+                    bilateralMatch -> 900L
+                    lockedNavCnt > 0 -> 1350L
+                    else -> 2800L
+                }
+                if (edgeFullTarget != candidateEdgeEgo) {
+                    edgeFullTarget = candidateEdgeEgo
+                    edgeFullSince = now
+                } else if (now - edgeFullSince >= needEdgeMs) {
+                    egoIdx = candidateEdgeEgo
+                    edgeFullTarget = -1
+                    edgeFullSince = 0L
+                }
+            } else {
+                edgeFullTarget = -1
+                edgeFullSince = 0L
+            }
+
             if (leftLanes == 0 && leftDecAllowed && rawEdgeL == 0) {
                 if (edgeSnapLStart == 0L) edgeSnapLStart = now
-                if (now - edgeSnapLStart >= 1800L) egoIdx = 0
+                if (now - edgeSnapLStart >= 1200L) egoIdx = 0
             } else {
                 edgeSnapLStart = 0L
             }
             if (rightLanes == 0 && rightDecAllowed && rawEdgeR == 0) {
                 if (edgeSnapRStart == 0L) edgeSnapRStart = now
-                if (now - edgeSnapRStart >= 1800L) egoIdx = totalLanes - 1
+                if (now - edgeSnapRStart >= 1200L) egoIdx = totalLanes - 1
             } else {
                 edgeSnapRStart = 0L
             }
         }
 
+        // Physical neighbor-car lower/upper bounds: a same-direction car beside us proves a lane exists on that side
+        if (carMinLeft + carMinRight < totalLanes) {
+            if (egoIdx < carMinLeft) egoIdx = carMinLeft
+            if (egoIdx > totalLanes - 1 - carMinRight) egoIdx = totalLanes - 1 - carMinRight
+        }
         egoIdx = egoIdx.coerceIn(0, totalLanes - 1)
         return Output(
             laneCount = totalLanes,

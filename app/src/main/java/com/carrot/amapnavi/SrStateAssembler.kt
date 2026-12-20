@@ -278,8 +278,25 @@ object SrStateAssembler {
             carrotLaneCount in 1..16 -> carrotLaneCount
             else -> 0
         }
-        val decFresh = decisionEgoIdx >= 0 && (!AmapSdkNavManager.isNavigating || navLane.validCount==navCnt) && (now - decisionEgoIdxTs) in 0..4000L
-        val navEgoHint = if (effectiveNavCnt > 0 && decFresh) decisionEgoIdx else null
+        val decFresh = decisionEgoIdx >= 0 && (now - decisionEgoIdxTs) in 0..4000L
+        val visionEgoHint: Int? = if (hasFreshUdp) {
+            val vc = vLaneResult.laneCnt
+            val lid = vLaneResult.leftLaneId
+            val rid = vLaneResult.rightLaneId
+            if (vc in 1..7 && lid in 1..vc) {
+                when {
+                    effectiveNavCnt <= 0 || vc == effectiveNavCnt -> (lid - 1)
+                    lid == 1 && vLaneResult.leftLaneCnt <= 0 -> 0
+                    rid == 1 && vLaneResult.rightLaneCnt <= 0 -> (effectiveNavCnt - 1)
+                    else -> null
+                }
+            } else null
+        } else null
+        val navEgoHint = when {
+            effectiveNavCnt > 0 && decFresh && decisionEgoIdx in 0 until effectiveNavCnt -> decisionEgoIdx
+            visionEgoHint != null -> visionEgoHint
+            else -> null
+        }
 
         val p0 = modelLaneProbs?.getOrNull(0) ?: 0f
         val p1 = modelLaneProbs?.getOrNull(1) ?: 0f

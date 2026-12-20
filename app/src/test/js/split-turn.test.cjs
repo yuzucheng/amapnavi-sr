@@ -430,3 +430,48 @@ test('SR total-route progress bar handles SDK, mid-trip, fallback, degraded tota
  assert.equal(env.trafficStatusColor(2),'#f59e0b');
  assert.equal(env.trafficStatusColor(3),'#ef4444');
 });
+test('multi-lane turns align outgoing road with cross-street curb from every lane, cars track turn arc and rainbow clips under lead car',()=>{
+ const r=renderRig();
+ const lw=3.55;
+ r.smooth={laneCount:3,egoIdx:1,laneW:lw};
+ for(const tt of ['left','right']){
+   for(const n of [2,3,4,5]){
+     r.smooth.laneCount=n;
+     r.target.nav={active:true,isExit:false,turnType:tt,distM:25};
+     for(let ego=0;ego<n;ego++){
+       r.smooth.egoIdx=ego;
+       const leftOff=-(ego+0.5)*lw, rightOff=(n-ego-0.5)*lw;
+       const road={lw,leftOff,rightOff,pt:(s,l)=>({x:l,z:s,th:0})};
+       const inter=r.getIntersectionInfo(25);
+       const arc=r.buildTurnArc(road,inter,0);
+       const exitS=arc.arc[arc.arc.length-1].s;
+       const halfCW=inter.crossW*0.5;
+       const midS=inter.cwEnd+halfCW;
+       if(tt==='left'){
+         // On 2 lanes (width 7.1m < min halfCrossW 9.0m), outgoing sits cleanly inside [midS, farZ]
+         if(n*lw>=9.0){
+           assert.ok(Math.abs((exitS+leftOff)-midS)<0.05,`left n=${n} ego=${ego} leftEdge=${exitS+leftOff} vs midS=${midS}`);
+           assert.ok(Math.abs((exitS+rightOff)-inter.farZ)<0.05,`left n=${n} ego=${ego} rightEdge=${exitS+rightOff} vs farZ=${inter.farZ}`);
+         }else{
+           assert.ok(Math.abs((exitS+leftOff)-midS)<0.05,`left n=${n} ego=${ego} leftEdge=${exitS+leftOff} vs midS=${midS}`);
+           assert.ok((exitS+rightOff)<=inter.farZ+0.05);
+         }
+       }else{
+         if(n*lw>=9.0){
+           assert.ok(Math.abs((exitS-leftOff)-midS)<0.05,`right n=${n} ego=${ego} leftEdge=${exitS-leftOff} vs midS=${midS}`);
+           assert.ok(Math.abs((exitS-rightOff)-inter.cwEnd)<0.05,`right n=${n} ego=${ego} rightEdge=${exitS-rightOff} vs cwEnd=${inter.cwEnd}`);
+         }else{
+           assert.ok(Math.abs((exitS-leftOff)-midS)<0.05,`right n=${n} ego=${ego} leftEdge=${exitS-leftOff} vs midS=${midS}`);
+           assert.ok((exitS-rightOff)>=inter.cwEnd-0.05);
+         }
+       }
+     }
+   }
+ }
+ assert.ok(html.includes('var inTurnArc = !!(smooth.turnDist > 0 && road.turnArc);'));
+ assert.ok(html.includes('if (sc.missT > 0.38)'));
+ assert.ok(html.includes('var cutZ = rainbowPath ? (sc.z - 0.35) : (sc.z - 1.65);'));
+ assert.ok(html.includes('var leadArcCut = 1e9;'));
+ assert.ok(html.includes('cam.leadArcCut = leadArcCut;'));
+ assert.ok(html.includes('if(seam>-22){'));
+});

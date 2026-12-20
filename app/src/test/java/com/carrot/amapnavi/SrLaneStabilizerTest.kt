@@ -47,8 +47,8 @@ class SrLaneStabilizerTest {
     @Test
     fun ignoresBriefVisionGlitchesAndKeepsLaneLocked() {
         // 稳定 3 车道居中
-        var out = SrLaneStabilizer.update(baseInput(0))
-        out = SrLaneStabilizer.update(baseInput(2000))
+        SrLaneStabilizer.update(baseInput(0))
+        var out = SrLaneStabilizer.update(baseInput(2000))
         assertEquals(3, out.laneCount)
         assertEquals(1, out.egoLaneIdx)
 
@@ -141,5 +141,34 @@ class SrLaneStabilizerTest {
         out = SrLaneStabilizer.update(baseInput(2900, p0 = 0.1f, yEdgeL = -1.9f, yEdgeR = 8.9f))
         assertEquals(0, out.egoLaneIdx)
         assertEquals(3, out.laneCount)
+    }
+
+    @Test
+    fun tracksEgoLaneDuringActiveNavigationViaEdgesAndNeighborBounds() {
+        // 导航激活(4车道)：初始在第2道(idx=1)
+        SrLaneStabilizer.update(baseInput(0, navCnt = 4))
+        var out = SrLaneStabilizer.update(baseInput(1200, navCnt = 4))
+        assertEquals(4, out.laneCount)
+        assertEquals(1, out.egoLaneIdx)
+
+        // 双侧路沿明确指示自车位于第3道(左2右1, idx=2) -> 持续1.0s应精准跟踪到idx=2
+        for (t in 2000L..3200L step 200L) {
+            out = SrLaneStabilizer.update(baseInput(t, navCnt = 4, p0 = 0.8f, p3 = 0.8f, yEdgeL = -8.88f, yEdgeR = 5.33f, edgeStdL = 0.6f, edgeStdR = 0.6f))
+        }
+        assertEquals(4, out.laneCount)
+        assertEquals(2, out.egoLaneIdx)
+
+        // 右侧贴边(右0道, p3<0.2) -> 持续1.5s应校准到最右道(idx=3)
+        for (t in 3600L..5400L step 200L) {
+            out = SrLaneStabilizer.update(baseInput(t, navCnt = 4, p0 = 0.8f, p3 = 0.05f, yEdgeL = -12.4f, yEdgeR = 1.85f, edgeStdL = 0.8f, edgeStdR = 0.6f))
+        }
+        assertEquals(3, out.egoLaneIdx)
+
+        // 左侧强贴边(左0道) + 右侧邻车约束 -> 应回到最左道(idx=0)
+        val rightCar = listOf(SrLaneStabilizer.NeighborCar(xRight = 3.5f, zM = 10f, vKph = 85f))
+        for (t in 5800L..7600L step 200L) {
+            out = SrLaneStabilizer.update(baseInput(t, navCnt = 4, p0 = 0.05f, p3 = 0.8f, yEdgeL = -1.85f, yEdgeR = 12.4f, edgeStdL = 0.6f, edgeStdR = 0.8f, neighbors = rightCar))
+        }
+        assertEquals(0, out.egoLaneIdx)
     }
 }
