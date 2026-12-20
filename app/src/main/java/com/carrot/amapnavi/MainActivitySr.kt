@@ -70,7 +70,6 @@ fun MainActivity.setupSrWebView() {
     }
 
     configureSrWebView(wv)
-    carDesktop.attach()
     loadSrHtml()
     showSrFullscreen(true)
 
@@ -249,10 +248,7 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
 
         @JavascriptInterface
         fun syncSplitNight(dark:Boolean) {
-            runOnUiThread {
-                srSplit.syncNight(dark)
-                carDesktop.setNightMode(dark)
-            }
+            runOnUiThread { srSplit.syncNight(dark) }
         }
 
         @JavascriptInterface
@@ -524,58 +520,7 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         fun openFullscreen() {
             runOnUiThread { openFullscreenOnMainDisplay() }
         }
-
-        @JavascriptInterface
-        fun isCarDesktopMode(): Boolean {
-            return carDesktop.isDesktopActive()
-        }
-
-        @JavascriptInterface
-        fun getCarDesktopInfo(): String {
-            return carDesktop.buildStatusJson().toString()
-        }
-
-        @JavascriptInterface
-        fun toggleCarDesktopMode() {
-            runOnUiThread { carDesktop.toggleFullscreenVsDesktop() }
-        }
-
-        @JavascriptInterface
-        fun setCarDesktopEnabled(enabled: Boolean) {
-            runOnUiThread { carDesktop.setDesktopPreferenceFromMenu(enabled) }
-        }
-
-        @JavascriptInterface
-        fun openHomeLauncherSettings() {
-            runOnUiThread {
-                com.carrot.amapnavi.launcher.CarLauncherHelper.openHomeSettings(this@configureSrWebView)
-            }
-        }
-
-        @JavascriptInterface
-        fun openStockLauncher() {
-            runOnUiThread {
-                com.carrot.amapnavi.launcher.CarLauncherHelper.launchStockLauncher(this@configureSrWebView)
-            }
-        }
-
-        @JavascriptInterface
-        fun openMediaPermissionSettings() {
-            runOnUiThread {
-                com.carrot.amapnavi.launcher.CarLauncherHelper.openNotificationAccessSettings(this@configureSrWebView)
-            }
-        }
     }, "NavBridge")
-}
-
-internal fun MainActivity.srStageResizeNotify() {
-    srSplit.sync()
-    srWebView?.postDelayed({
-        srWebView?.evaluateJavascript(
-            "window.dispatchEvent(new Event('resize'));",
-            null
-        )
-    }, 60L)
 }
 
 internal fun MainActivity.isEmbeddedHomeDisplay(): Boolean {
@@ -646,15 +591,14 @@ fun MainActivity.showSrFullscreen(show: Boolean) {
     srSplit.modal(false)
     srSplit.sync()
     btnBackToSr?.visibility = if (show) View.GONE else View.VISIBLE
-    carDesktop.setShellVisible(show)
     if (show) {
         srModalOpen = false
         srEvalInFlight.set(false)
         srEvalStartMs = 0L
         // 仅当经典主界面里的 OP 参数 WebView 处于可见时才暂停它，避免无谓触发 Chromium 共享渲染进程节流
         runCatching { if (webView.visibility == View.VISIBLE) webView.onPause() }
-        findViewById<View>(R.id.carDesktopShell)?.bringToFront()
         wv.visibility = View.VISIBLE
+        wv.bringToFront()
         runCatching {
             wv.onResume()
             wv.resumeTimers()

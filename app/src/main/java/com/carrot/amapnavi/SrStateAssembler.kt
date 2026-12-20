@@ -251,6 +251,7 @@ object SrStateAssembler {
                     xRight = c.optDouble("x", 0.0).toFloat(),
                     zM = c.optDouble("z", 0.0).toFloat(),
                     vKph = c.optDouble("vKph", 0.0).toFloat(),
+                    isLidar = c.optString("src") == "lidar",
                 )
             )
         }
@@ -316,8 +317,8 @@ object SrStateAssembler {
         val yL1 = if (p1 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(1), 6f) else null
         val yR1 = if (p2 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(2), 6f) else null
         val yR3 = if (p3 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(3), 6f) else null
-        val yEdgeL = sampleXyzYAt(edges?.getOrNull(0), 10f)
-        val yEdgeR = sampleXyzYAt(edges?.getOrNull(1), 10f)
+        val yEdgeL = sampleXyzYAt(edges?.getOrNull(0), 6f) ?: sampleXyzYAt(edges?.getOrNull(0), 10f)
+        val yEdgeR = sampleXyzYAt(edges?.getOrNull(1), 6f) ?: sampleXyzYAt(edges?.getOrNull(1), 10f)
         val edgeStdL = edgeStds?.getOrNull(0) ?: 9f
         val edgeStdR = edgeStds?.getOrNull(1) ?: 9f
 
@@ -810,7 +811,20 @@ object SrStateAssembler {
             }
         }
 
-        // 四角激光雷达目标（mm → m，左右符号按角位强制对齐，杜绝路外漂移）
+        // 四角激光雷达目标（mm → m，左右符号按角位强制对齐，并按路沿边缘宽度过滤高速护栏/隔离带误报）
+        val modelLinesForLidar = modelV2?.listOfMaps("laneLines")
+        val modelProbsForLidar = modelV2?.floatList("laneLineProbs")
+        val lidarLeftBorder = if ((modelProbsForLidar?.getOrNull(1) ?: 0f) > 0.25f) {
+            sampleXyzYAt(modelLinesForLidar?.getOrNull(1), 6f) ?: -1.78f
+        } else -1.78f
+        val lidarRightBorder = if ((modelProbsForLidar?.getOrNull(2) ?: 0f) > 0.25f) {
+            sampleXyzYAt(modelLinesForLidar?.getOrNull(2), 6f) ?: 1.78f
+        } else 1.78f
+        val lidarEdgeL6 = if (edgeStdL < 1.55f) sampleXyzYAt(modelEdges?.getOrNull(0), 6f) else null
+        val lidarEdgeR6 = if (edgeStdR < 1.55f) sampleXyzYAt(modelEdges?.getOrNull(1), 6f) else null
+        val lidarGapL = lidarEdgeL6?.let { (lidarLeftBorder - it).coerceAtLeast(0f) }
+        val lidarGapR = lidarEdgeR6?.let { (it - lidarRightBorder).coerceAtLeast(0f) }
+
         fun addLidarCorner(
             id: String,
             online: Boolean,
@@ -827,10 +841,17 @@ object SrStateAssembler {
             if (!isRear && (zM <= 0f || zM > 52f)) return
             val rawLat = xrelMm?.let { abs(it) / 1000f }
             if (rawLat != null && rawLat > 5.5f) return
+            // 边缘宽度 < 2.25m 说明该侧已贴护栏/路沿、物理上没有行车道 → 丢弃护栏激光误报幽灵车
+            if (isLeft && lidarGapL != null && lidarGapL < 2.25f) return
+            if (!isLeft && lidarGapR != null && lidarGapR < 2.25f) return
+            if (isLeft && lidarEdgeL6 != null && rawLat != null && -rawLat < lidarEdgeL6 - 0.10f) return
+            if (!isLeft && lidarEdgeR6 != null && rawLat != null && rawLat > lidarEdgeR6 + 0.10f) return
+            val targetVKph = (vEgoKph + (vrelKph ?: 0)).coerceAtLeast(0f)
+            // 高速巡航时过滤相对地速接近静止的护栏柱/路牌激光点
+            if (vEgoKph > 40f && vrelKph != null && targetVKph < 10f) return
             val latMag = if (rawLat != null && rawLat >= 1.6f) rawLat else 3.55f
             val xM = if (isLeft) -latMag else latMag
             val danger = blind || abs(zM) < 10f
-            val targetVKph = (vEgoKph + (vrelKph ?: 0)).coerceAtLeast(0f)
             out.put(JSONObject().apply {
                 put("id", id)
                 put("x", round2(xM))

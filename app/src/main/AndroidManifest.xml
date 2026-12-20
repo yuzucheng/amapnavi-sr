@@ -22,8 +22,6 @@
          未授予时自动回退 app 私有目录 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <!-- 车机桌面模式：应用抽屉与快捷图标扫描已安装应用 -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -51,22 +49,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-
-        <!-- 可选通用车机主桌面入口（零 Root、手机端默认不激活，车机端可随时设为默认桌面或切回原厂桌面） -->
-        <activity-alias
-            android:name=".CarHomeLauncher"
-            android:targetActivity=".MainActivity"
-            android:label="AmapNavi SR 车机桌面"
-            android:icon="@mipmap/ic_launcher"
-            android:roundIcon="@mipmap/ic_launcher_round"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
 
         <!--
         <activity
@@ -152,17 +134,6 @@
             android:name=".KeepAliveService"
             android:enabled="true"
             android:exported="false"/>
-
-        <!-- 车机桌面音乐卡片 MediaSession 监听（仅用于同步歌名/歌手/封面/播放状态） -->
-        <service
-            android:name=".launcher.CarMediaListenerService"
-            android:label="AmapNavi SR 音乐同步"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <!-- 高德定位 SDK 后台定位服务 -->
         <service android:name="com.amap.api.location.APSService" />

@@ -207,4 +207,70 @@ class SrLaneStabilizerTest {
         out = SrLaneStabilizer.update(baseInput(35_000, navCnt = 0).copy(roadName = "南海大道"))
         assertEquals(3, out.laneCount)
     }
+
+    @Test
+    fun leftmostLaneNeverOscillatesFromGuardrailLidarOrNoisyHint() {
+        // 复现真实高速最左侧车道痛点：
+        // solid=-1(leftSolid=false)，左路沿距左车道线仅 0.8~1.5m (yEdgeL = -2.6..-3.3)，
+        // 但左侧盲区激光雷达反复误打护栏(isLidar=true)、对向车道线 p0 偶发误检、且 navEgoIdxHint 反复抖动 0/1
+        val guardrailLidar = listOf(
+            SrLaneStabilizer.NeighborCar(xRight = -3.55f, zM = 0.4f, vKph = 100f, isLidar = true)
+        )
+        var out = SrLaneStabilizer.update(
+            baseInput(0, p0 = 0.12f, p3 = 0.78f, yEdgeL = -2.8f, yEdgeR = 8.9f, edgeStdL = 0.65f, edgeStdR = 0.8f)
+        )
+        for (t in 200L..15_000L step 200L) {
+            val lidarOn = ((t / 400L) % 2L) == 0L
+            val p0Noise = if (((t / 600L) % 3L) == 0L) 0.62f else 0.10f
+            val hintNoise: Int? = if (((t / 600L) % 2L) == 0L) 1 else 0
+            val edgeL = if (((t / 400L) % 2L) == 0L) -2.6f else -3.3f
+            out = SrLaneStabilizer.update(
+                baseInput(
+                    t,
+                    p0 = p0Noise,
+                    p3 = 0.78f,
+                    yEdgeL = edgeL,
+                    yEdgeR = 8.9f,
+                    edgeStdL = 0.75f,
+                    edgeStdR = 0.85f,
+                    neighbors = if (lidarOn) guardrailLidar else emptyList(),
+                ).copy(
+                    navEgoIdxHint = hintNoise,
+                    yL0 = -5.2f, // 路沿外的对向车道线
+                    leftSolid = false,
+                )
+            )
+            if (t >= 1800L) {
+                assertEquals("At t=$t ego must stay rock-solid in leftmost lane 0", 0, out.egoLaneIdx)
+                assertEquals("At t=$t guardrail lidar must NOT invent a left lane", 0, out.leftLanes)
+            }
+        }
+        assertEquals(3, out.laneCount)
+        assertEquals(0, out.egoLaneIdx)
+    }
+
+    @Test
+    fun hardEdgeWidthAnchorsLeftmostAndRightmostWithoutSolidFlag() {
+        // 无实线标志(leftSolid=false)，纯靠左侧边缘宽度 (<2.25m) 即可快速锚定最左道(idx=0)
+        SrLaneStabilizer.update(baseInput(0, navCnt = 4, yEdgeL = -5.3f, yEdgeR = 8.9f))
+        var out = SrLaneStabilizer.update(baseInput(800, navCnt = 4, yEdgeL = -5.3f, yEdgeR = 8.9f))
+        assertEquals(4, out.laneCount)
+
+        for (t in 2200L..3400L step 200L) {
+            out = SrLaneStabilizer.update(
+                baseInput(t, navCnt = 4, p0 = 0.35f, p3 = 0.75f, yEdgeL = -2.9f, yEdgeR = 9.0f, edgeStdL = 0.7f, edgeStdR = 0.9f)
+                    .copy(leftSolid = false)
+            )
+        }
+        assertEquals(0, out.egoLaneIdx)
+
+        // 右侧边缘宽度 < 2.25m 同样无需实线标志即可快速锚定最右道(idx=3)
+        for (t in 5800L..7000L step 200L) {
+            out = SrLaneStabilizer.update(
+                baseInput(t, navCnt = 4, p0 = 0.75f, p3 = 0.35f, yEdgeL = -9.0f, yEdgeR = 2.9f, edgeStdL = 0.9f, edgeStdR = 0.7f)
+                    .copy(rightSolid = false)
+            )
+        }
+        assertEquals(3, out.egoLaneIdx)
+    }
 }

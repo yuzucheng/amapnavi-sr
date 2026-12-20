@@ -156,7 +156,6 @@ class MainActivity : AppCompatActivity() {
 
     // 全屏 SR + 高德车道级融合 WebView 宿主状态
     internal val srSplit by lazy { SrNaviSplit(this) }
-    internal val carDesktop by lazy { com.carrot.amapnavi.launcher.CarDesktopController(this) }
     internal var srWebView: WebView? = null
     internal var btnBackToSr: Button? = null
     internal var srVisible: Boolean = true
@@ -637,18 +636,8 @@ class MainActivity : AppCompatActivity() {
         instance = this
         overtakeUiActivityRef = java.lang.ref.WeakReference(this)
         bindSrSdkCallbacks()
-        if (intent.hasCategory(Intent.CATEGORY_HOME) && srWebView != null && !srVisible) {
-            showSrFullscreen(true)
-        }
-        carDesktop.onNewIntent(intent)
         srSplit.sync()
         receivePlace(intent)
-    }
-
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        carDesktop.onConfigurationChanged()
-        srSplit.sync()
     }
 
     private fun receivePlace(source: Intent?) {
@@ -1190,7 +1179,6 @@ class MainActivity : AppCompatActivity() {
             com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating ||
             com.carrot.amapnavi.sdk.AmapSdkNavManager.keepPanel
         srSplit.release()
-        carDesktop.onDestroy()
         super.onDestroy()
         stopSrPushLoops()
         pendingSrResume?.let { srWebView?.removeCallbacks(it) }
@@ -1240,7 +1228,6 @@ class MainActivity : AppCompatActivity() {
         instance = this
         overtakeUiActivityRef = java.lang.ref.WeakReference(this)
         bindSrSdkCallbacks()
-        carDesktop.onResume()
         srSplit.resume()
         loadUserSettings()
         OvertakeWebSettings.load(this)
@@ -1282,7 +1269,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        carDesktop.onPause()
         srSplit.pause()
         pendingSrResume?.let { srWebView?.removeCallbacks(it) }
         pendingSrResume = null
@@ -1295,10 +1281,6 @@ class MainActivity : AppCompatActivity() {
     // 返回键：超车诊断页显示时先关掉诊断页；经典主界面时一键返回 SR；否则退出 App
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (carDesktop.isDrawerOpen()) {
-            carDesktop.closeDrawer()
-            return
-        }
         if (overtakeDebugEnable) {
             setOvertakeDebugPanelVisible(false)
             btnOvertakeDebug.text = "超车"
@@ -1306,12 +1288,6 @@ class MainActivity : AppCompatActivity() {
         }
         if (srWebView != null && !srVisible) {
             showSrFullscreen(true)
-            return
-        }
-        if (carDesktop.isDesktopActive() || com.carrot.amapnavi.launcher.CarLauncherHelper.isDefaultHomeLauncher(this)) {
-            if (!carDesktop.isDesktopActive()) {
-                carDesktop.toggleFullscreenVsDesktop()
-            }
             return
         }
         if (com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating || isEmbeddedHomeDisplay()) {
