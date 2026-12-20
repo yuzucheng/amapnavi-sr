@@ -891,6 +891,10 @@ object SrStateAssembler {
             ?: (cRoute?.get("remainingDistanceM") as? Number)?.toInt()?.takeIf { it > 0 }
             ?: carrotMan?.int("nGoPosDist")?.takeIf { it > 0 }
             ?: 0
+        val totalDistM = act.nRouteAllDist.takeIf { it > 0 }
+            ?: AmapSdkNavManager.routeOptions.firstOrNull { it.selected }?.lengthM?.takeIf { it > 0 }
+            ?: (cRoute?.get("totalDistanceM") as? Number)?.toInt()?.takeIf { it > 0 }
+            ?: remainDistM
         val remainTimeSec = ns.nGoPosTime?.takeIf { it > 0 }
             ?: (cRoute?.get("remainingTimeSec") as? Number)?.toInt()?.takeIf { it > 0 }
             ?: carrotMan?.int("nGoPosTime")?.takeIf { it > 0 }
@@ -935,6 +939,7 @@ object SrStateAssembler {
             put("curRoad", curRoad)
             put("remainText", remainText)
             put("remainDistM", if (active) remainDistM else 0)
+            put("totalDistM", if (active) maxOf(totalDistM, remainDistM) else 0)
             put("remainTimeSec", if (active) remainTimeSec else 0)
             put("etaText", etaText)
             put("lights", if (active) maxOf(act.nTotalTrafficCnt, act.nTrafficCnt, 0) else 0)

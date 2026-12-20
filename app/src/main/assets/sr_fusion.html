@@ -262,9 +262,14 @@
   }
   body.theme-night .traffic-bar { background: rgba(20, 32, 52, 0.92); border: 1px solid var(--border); }
   .tb-seg { width: 100%; border-radius: 999px; }
-  .tb-inner { width: 100%; height: 100%; border-radius: 999px; overflow: hidden; display: flex; flex-direction: column; }
+  .tb-inner { width: 100%; height: 100%; border-radius: 999px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+  .tb-done {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+    background: rgba(148, 163, 184, 0.85); pointer-events: none; transition: height .25s linear;
+  }
+  body.theme-night .tb-done { background: rgba(71, 85, 105, 0.88); }
   .tb-cursor {
-    position: absolute; left: 50%; bottom: 26%; transform: translate(-50%, 50%);
+    position: absolute; left: 50%; bottom: 3%; transform: translate(-50%, 50%);
     width: 16px; height: 16px; border-radius: 50%;
     background: #fff; border: 2px solid var(--blue);
     box-shadow: 0 2px 6px rgba(37, 112, 235, .45);
@@ -828,6 +833,7 @@
         <div class="tb-seg" style="flex:3; background:#16b978;"></div>
         <div class="tb-seg" style="flex:1; background:#f59e0b;"></div>
         <div class="tb-seg" style="flex:6; background:#16b978;"></div>
+        <div class="tb-done" id="tbDone"></div>
       </div>
       <div class="tb-cursor" id="tbCursor"></div>
     </div>
@@ -2425,14 +2431,20 @@
         var sRs = new Float64Array(subN), sDrl = new Float64Array(subN), sPhi = new Float64Array(subN);
         var basePt = sampleBranch(subStartU, 0);
         var basePhi = basePt.phi;
-        var subDelta = subSide * 0.48;
+        // Keep the secondary fork diverging cleanly away from the mainline (NEVER curving back across it!)
+        var rawDelta = subSide * (subSide === side ? 0.44 : 0.28);
+        var minSafePhi = side * 0.16;
+        var targetPhi = basePhi + rawDelta;
+        if (side > 0 ? (targetPhi < minSafePhi) : (targetPhi > minSafePhi)) targetPhi = minSafePhi;
+        var subDelta = targetPhi - basePhi;
+        if (Math.abs(subDelta) < 0.16) subDelta = subSide * 0.16;
         sRs[0] = basePt.s; sDrl[0] = basePt.dl; sPhi[0] = basePhi;
         for (var si = 0; si < subN - 1; si++) {
           var suMid = si * subDu + subDu * 0.5, su1 = (si + 1) * subDu;
-          var spm = basePhi + subDelta * s5(suMid / 108);
+          var spm = basePhi + subDelta * s5(suMid / 88);
           sRs[si + 1] = sRs[si] + subDu * Math.cos(spm);
           sDrl[si + 1] = sDrl[si] + subDu * Math.sin(spm);
-          sPhi[si + 1] = basePhi + subDelta * s5(su1 / 108);
+          sPhi[si + 1] = basePhi + subDelta * s5(su1 / 88);
         }
         subFork = {
           side: subSide, startU: subStartU, uMax: subLen, rampW: 4.1, turnType: ntType, road: nt.road || '', distM: nt.distM,
@@ -3042,9 +3054,12 @@
     }
     function tree(x,z,size,seed){
       var p=proj(x,z,0),c=proj(x,z,size*1.8);
-      if(!p||!c||p.x< -40||p.x>W+40||p.y>H+65||p.y< -40)return;
+      if(!p||!c||p.x< -95||p.x>W+95||p.y>H+150||c.y< -95)return;
       var r=c.s*size*.94;
       if(r<1)return;
+      var ta=smoothstep((z+24)/8);
+      if(ta<.02)return;
+      ctx.save();ctx.globalAlpha*=ta;
       ctx.fillStyle=isNight?'#081322':'rgba(55,107,96,.14)';
       ctx.beginPath();ctx.ellipse(p.x+r*.34,p.y,r*1.08,r*.38,-.12,0,Math.PI*2);ctx.fill();
       ctx.strokeStyle=isNight?'#39404b':'#968f80';ctx.lineWidth=Math.max(1,r*.21);
@@ -3053,26 +3068,35 @@
       ctx.beginPath();ctx.ellipse(c.x,c.y,r,r*1.17,0,0,Math.PI*2);ctx.fill();
       ctx.fillStyle=isNight?'#225150':seed?'#99cbb0':'#afd3ab';
       ctx.beginPath();ctx.ellipse(c.x-r*.18,c.y-r*.31,r*.76,r*.78,0,0,Math.PI*2);ctx.fill();
+      ctx.restore();
     }
     function house(x,z,side,seed){
       var w=(8+seed*4)*side,h=5+Math.floor(seed*4)*2.8,depth=11;
-      var a=proj(x,z,0),b=proj(x+w,z,0),c=proj(x+w,z,h),d=proj(x,z,h);
+      var zNear=Math.max(z,-22);
+      if(z+depth<=zNear+0.5)return;
+      var ha=smoothstep((z+24)/9);
+      if(ha<.02)return;
+      var a=proj(x,zNear,0),b=proj(x+w,zNear,0),c=proj(x+w,zNear,h),d=proj(x,zNear,h);
       var e=proj(x,z+depth,h),f=proj(x+w,z+depth,h),g=proj(x,z+depth,0);
-      if(!a||!e||Math.min(a.x,e.x)>W+22||Math.max(a.x,e.x)<-22)return;
+      if(!a||!e||Math.min(a.x,e.x)>W+80||Math.max(a.x,e.x)<-80)return;
+      ctx.save();ctx.globalAlpha*=ha;
       area([a,b,c,d],pal.blockSide,pal.blockStroke);
       area([a,d,e,g],isNight?'#172b43':'#b8cbd9',pal.blockStroke);
       area([d,c,f,e],isNight?'#283f58':'#f6f9fa',pal.blockStroke);
-      if(a.s<1.8)return;
-      for(var floor=1.2;floor<h-1;floor+=2.8){
-        var light=isNight?((floor+seed*7)%4<2?'#ceac73':'#37516b'):'#91afc3';
-        area([proj(x,z+2,floor),proj(x,z+9,floor),proj(x,z+9,floor+1),proj(x,z+2,floor+1)],light);
-        area([proj(x+w*.15,z,floor),proj(x+w*.78,z,floor),proj(x+w*.78,z,floor+1),proj(x+w*.15,z,floor+1)],light);
+      if(a.s>=1.8){
+        for(var floor=1.2;floor<h-1;floor+=2.8){
+          var light=isNight?((floor+seed*7)%4<2?'#ceac73':'#37516b'):'#91afc3';
+          if(z+2>zNear)area([proj(x,z+2,floor),proj(x,z+9,floor),proj(x,z+9,floor+1),proj(x,z+2,floor+1)],light);
+          area([proj(x+w*.15,zNear,floor),proj(x+w*.78,zNear,floor),proj(x+w*.78,zNear,floor+1),proj(x+w*.15,zNear,floor+1)],light);
+        }
       }
+      ctx.restore();
     }
     function strip(a,b,side,x,w,col){
-      area([proj(side*x,a,-.5),proj(side*(x+w),a,-.5),proj(side*(x+w),b,-.5),proj(side*x,b,-.5)],col);
+      var aa=Math.max(a,-24);if(b<=aa+0.2)return;
+      area([proj(side*x,aa,-.5),proj(side*(x+w),aa,-.5),proj(side*(x+w),b,-.5),proj(side*x,b,-.5)],col);
     }
-    for(var i=6;i>=-1;i--){
+    for(var i=6;i>=-2;i--){
       var id=base+i,z=id*period-scroll;
       for(var side=-1;side<=1;side+=2){
         var edge=side<0?-extent.leftOff+(fast?13:0):extent.rightOff+(target.roadClass==='highway'?3:0);
@@ -3196,7 +3220,7 @@
   }
 
   function drawRampLeg(cam,road,ego,ramp,t,nextInter,nextRamp) {
-    var d=smooth.turnDist, merge=road.turnArc.mouth;
+    var d=smooth.turnDist, merge=road.turnArc.mouth+(ramp && ramp.subFork ? ramp.subFork.startU+22 : 0);
     var chain=smooth.liveTurn && smooth.liveTurn.next;
     var preview=smooth.liveTurn && smooth.liveTurn.preview;
     var approaching=chain || (preview && {remaining:Math.max(5.5,merge+preview.meters-d),
@@ -3399,7 +3423,7 @@
     return state;
   }
   function fixtureOpacity(f){
-    return f.alpha*smoothstep((230-f.d)/35)*smoothstep((f.d+32)/17);
+    return f.alpha*smoothstep((230-f.d)/35)*smoothstep((f.d+25)/10);
   }
   function validRoadLabel(raw){
     if(typeof raw!=='string')return '';
@@ -3413,21 +3437,21 @@
   // perspective scaling and foreshortening so the text lies on the road instead of floating.
   function drawAsphaltChar(p,pR,pF,ch,alpha,isExit){
     if(!p || !pR || !pF || alpha<.04)return;
-    if(p.x<8 || p.x>W-8 || p.y<28 || p.y>H-42)return;
+    if(p.x< -24 || p.x>W+24 || p.y<20 || p.y>H+65)return;
     var rx=pR.x-p.x, ry=pR.y-p.y, pxW=Math.hypot(rx,ry);
     var fx=pF.x-p.x, fy=pF.y-p.y, pxF=Math.hypot(fx,fy);
-    if(Math.max(pxW,pxF)<2.2 || Math.min(pxW,pxF)<0.5)return;
+    if(Math.max(pxW,pxF)<2.2 || Math.min(pxW,pxF)<0.45)return;
     var horizStreet=Math.abs(fx)>Math.abs(fy)*1.35;
     var fs, squash, ang;
     if(horizStreet){
       // Cross-street running left/right on screen: align text horizontally along street direction
-      fs=clamp(pxF*1.55,9.5,16);
-      squash=clamp((pxW/Math.max(1,pxF))*1.65,0.48,0.94);
+      fs=clamp(pxF*2.05,11,Math.min(24,pxW*2.65));
+      squash=clamp((pxW/Math.max(1,pxF))*1.68,0.48,0.95);
       ang=Math.atan2(fy,fx);
     } else {
-      // Forward/vertical road, ramp or return lane: upright characters lying flat across the lane
-      fs=clamp(pxW*1.38,9.5,20);
-      squash=clamp((pxF/Math.max(1,pxW))*1.65,0.36,0.92);
+      // Forward/vertical road, ramp or return lane: larger bold markings capped strictly under lane width (<2.65m)
+      fs=clamp(pxW*2.15,11.5,Math.min(36,pxW*2.65));
+      squash=clamp((pxF/Math.max(1,pxW))*1.62,0.36,0.92);
       ang=Math.atan2(ry,rx);
     }
     if(ang>Math.PI/2)ang-=Math.PI;
@@ -3441,7 +3465,7 @@
     ctx.textAlign='center';
     ctx.textBaseline='middle';
     ctx.lineJoin='round';
-    ctx.lineWidth=isNight?3.2:2.8;
+    ctx.lineWidth=isNight?3.4:3.0;
     ctx.strokeStyle=isExit
       ?(isNight?'rgba(6,44,28,0.88)':'rgba(255,255,255,0.92)')
       :(isNight?'rgba(9,16,28,0.86)':'rgba(255,255,255,0.90)');
@@ -3459,8 +3483,9 @@
     var zLim=maxZ||175;
     for(var ci=0;ci<chars.length;ci++){
       var z=zStart+ci*stepM;
-      if(z<11 || z>zLim)continue;
-      var ca=alpha*smoothstep((z-11)/7)*smoothstep((zLim-z)/Math.min(34,Math.max(10,zLim*0.25)));
+      // Pass smoothly underneath the ego car (z = 0) all the way behind the camera (-24m), identical to lane arrows!
+      if(z<-24 || z>zLim)continue;
+      var ca=alpha*smoothstep((z+24)/8)*smoothstep((zLim-z)/Math.min(34,Math.max(10,zLim*0.25)));
       if(ca<.04)continue;
       var p=road.proj(z,laneOff,.038,cam);
       var pR=road.proj(z,laneOff+1.0,.038,cam);
@@ -3500,7 +3525,7 @@
     var straightEnter=!!(nav.active && enterName && enterName!==curName && !ramp &&
       (!inter || !isTurningType(inter.turnType)) && nav.distM>18 && nav.distM<=380 && smooth.turnDist<=0);
     // 1) Current road name painted flat onto EGO LANE pavement (off = 0),
-    //    reading near-to-far (bottom-to-top), ~2x wider spacing between chars & repeats.
+    //    gliding seamlessly UNDER the car from ahead to behind (-24m), ~2x looser spacing.
     if(curName && smooth.turnDist<=6 && !straightEnter){
       var charsN=Array.from(curName).length;
       var charStepM=10.5;
@@ -3508,12 +3533,12 @@
       var maxCurZ=145;
       if(inter && inter.stopZ<155)maxCurZ=Math.min(maxCurZ,inter.stopZ-10);
       if(ramp && ramp.splitZ<160)maxCurZ=Math.min(maxCurZ,ramp.splitZ-10);
-      if(maxCurZ>=18){
+      if(maxCurZ>=10){
         var repeatM=220;
         var baseZ=20-((paintZ%repeatM+repeatM)%repeatM);
-        for(var k=0;k<2;k++){
+        for(var k=-1;k<2;k++){
           var z0=baseZ+k*repeatM;
-          if(z0+spanM<14 || z0>maxCurZ-8)continue;
+          if(z0+spanM<-24 || z0>maxCurZ-4)continue;
           var a=smoothstep((maxCurZ-z0)/22);
           if(a>.06)drawPavementRoadName(cam,road,curName,z0,0,a*0.92,charStepM,false,maxCurZ);
         }
@@ -3524,8 +3549,12 @@
     if(ramp && road.turnArc && ramp.startZ<210){
       var rAlpha=clamp((210-ramp.startZ)/40,0.45,1)*Math.max(exitFade,0.18);
       var rText=((nav.isExit||isHw)?'出口 ':'进入 ')+enterName;
-      var rStart=Math.max(smooth.turnDist+14,road.turnArc.mouth+8);
+      var rStart=Math.max(0,road.turnArc.mouth+8);
       drawArcPavementRoadName(cam,road,road.turnArc,rText,rStart,rAlpha*0.95,10.5,!!(nav.isExit||isHw));
+      if(ramp.subFork && validRoadLabel(ramp.subFork.road)){
+        var sfStart=road.turnArc.mouth+ramp.subFork.startU+14;
+        drawArcPavementRoadName(cam,road,road.turnArc,validRoadLabel(ramp.subFork.road),sfStart,rAlpha*0.92,9.5,false);
+      }
     } else if(inter && isTurningType(inter.turnType) && road.turnArc && inter.stopZ<165 && exitFade>.05){
       var isU=(inter.turnType==='uturn'||inter.turnType==='right_uturn');
       var tAlpha=clamp((165-inter.stopZ)/35,0.45,1)*exitFade;
@@ -3534,7 +3563,7 @@
       drawArcPavementRoadName(cam,road,road.turnArc,tText,dStart,tAlpha*0.95,isU?9.0:5.4,false);
     } else if(straightEnter){
       var sAlpha=smoothstep((380-nav.distM)/80)*smoothstep((nav.distM-18)/20);
-      var zAhead=clamp(nav.distM*0.18,20,46);
+      var zAhead=clamp(nav.distM*0.18,16,46);
       drawPavementRoadName(cam,road,'进入 '+enterName,zAhead,0,sAlpha*0.94,10.5,isHw,175);
     }
   }
@@ -3637,7 +3666,7 @@
     var post=road.proj(z,x,0,cam),joint=road.proj(z,x,h,cam);
     var end=road.proj(z,lOff-.45,h,cam), mid=road.proj(z,(lOff+rOff)/2,h,cam);
     if(!post||!joint||!end||!mid)return;
-    var opacity=smoothstep((198-inter.distM)/42)*smoothstep((inter.distM+38)/20);
+    var opacity=smoothstep((198-inter.distM)/42)*smoothstep((z+24)/10);
     if(opacity<.01)return;
     ctx.save();ctx.globalAlpha*=opacity;
     ctx.lineJoin='round';ctx.lineCap='round';
@@ -4023,7 +4052,7 @@
         tPts.push(road.proj(s, eOff + ramp.side * (w + 0.30), 0.004, cam));
       }
       drawPoly(tSh, pal.deckShadow);
-      // 4b. Curved ramp drop shadow + constant-width asphalt with adaptive 4m/8m/16m ultra-smooth chords!
+      // 4b. Curved ramp + secondary sub-fork drop shadows FIRST (never painted over asphalt!)
       for (var u0 = 0; u0 < ramp.uMax; ) {
         var st = rampChordStep(u0), u1 = Math.min(ramp.uMax, u0 + st + 0.25);
         var b0I = ramp.sampleBranch(u0, -ramp.side * (hwDeck + 1.4)), b0O = ramp.sampleBranch(u0, ramp.side * (hwDeck + 2.8));
@@ -4033,6 +4062,19 @@
           road.proj(b1O.s, eOff + b1O.dl, -0.8, cam), road.proj(b0O.s, eOff + b0O.dl, -0.8, cam)
         ], pal.deckShadow);
         u0 += st;
+      }
+      if (ramp.subFork) {
+        var sfS = ramp.subFork, sfShHW = sfS.rampW * 0.5 + 1.8;
+        for (var su0 = 0; su0 < sfS.uMax; ) {
+          var sst = rampChordStep(su0), su1 = Math.min(sfS.uMax, su0 + sst + 0.25);
+          var s0I = sfS.sample(su0, -sfS.side * sfShHW), s0O = sfS.sample(su0, sfS.side * (sfShHW + 1.2));
+          var s1I = sfS.sample(su1, -sfS.side * sfShHW), s1O = sfS.sample(su1, sfS.side * (sfShHW + 1.2));
+          drawPoly([
+            road.proj(s0I.s, eOff + s0I.dl, -0.78, cam), road.proj(s1I.s, eOff + s1I.dl, -0.78, cam),
+            road.proj(s1O.s, eOff + s1O.dl, -0.78, cam), road.proj(s0O.s, eOff + s0O.dl, -0.78, cam)
+          ], pal.deckShadow);
+          su0 += sst;
+        }
       }
       drawPoly(tPts, mainAsphalt);
       for (var u0 = 0; u0 < ramp.uMax; ) {
@@ -4045,7 +4087,7 @@
         ], mainAsphalt);
         u0 += st;
       }
-      // 4c. Secondary fork-within-fork ("分叉中再分叉") ultra-smooth branch deck + drop shadow (NO cluttering secondary V-gore!)
+      // 4c. Secondary fork-within-fork ("分叉中再分叉") seamless branch deck + crisp mini V-gore
       if (ramp.subFork) {
         var sf = ramp.subFork, sfHW = sf.rampW * 0.5 + 0.28;
         for (var su0 = 0; su0 < sf.uMax; ) {
@@ -4053,24 +4095,26 @@
           var s0I = sf.sample(su0, -sf.side * sfHW), s0O = sf.sample(su0, sf.side * sfHW);
           var s1I = sf.sample(su1, -sf.side * sfHW), s1O = sf.sample(su1, sf.side * sfHW);
           drawPoly([
-            road.proj(s0I.s, eOff + s0I.dl, -0.78, cam), road.proj(s1I.s, eOff + s1I.dl, -0.78, cam),
-            road.proj(s1O.s, eOff + s1O.dl, -0.78, cam), road.proj(s0O.s, eOff + s0O.dl, -0.78, cam)
-          ], pal.deckShadow);
-          drawPoly([
-            road.proj(s0I.s, eOff + s0I.dl, 0.008, cam), road.proj(s1I.s, eOff + s1I.dl, 0.008, cam),
-            road.proj(s1O.s, eOff + s1O.dl, 0.008, cam), road.proj(s0O.s, eOff + s0O.dl, 0.008, cam)
+            road.proj(s0I.s, eOff + s0I.dl, 0.007, cam), road.proj(s1I.s, eOff + s1I.dl, 0.007, cam),
+            road.proj(s1O.s, eOff + s1O.dl, 0.007, cam), road.proj(s0O.s, eOff + s0O.dl, 0.007, cam)
           ], mainAsphalt);
-          // Crisp white solid borders along secondary fork (keep mouth open for su < 18 so NO line crosses the lane!)
-          [-sf.side * (sf.rampW * 0.5), sf.side * (sf.rampW * 0.5)].forEach(function (eo, eIdx) {
-            if (eIdx === 0 && su0 < 18) return;
-            var se0A = sf.sample(su0, eo - 0.11), se0B = sf.sample(su0, eo + 0.11);
-            var se1A = sf.sample(su1, eo - 0.11), se1B = sf.sample(su1, eo + 0.11);
-            drawPoly([
-              road.proj(se0A.s, eOff + se0A.dl, 0.028, cam), road.proj(se1A.s, eOff + se1A.dl, 0.028, cam),
-              road.proj(se1B.s, eOff + se1B.dl, 0.028, cam), road.proj(se0B.s, eOff + se0B.dl, 0.028, cam)
-            ], pal.lineOuter);
-          });
           su0 += sst;
+        }
+        // Clean secondary splitter gore triangle between main ramp and sub-fork
+        // Only start after the two branch edges actually separate (prevents bowtie twist!)
+        var sfGoreA = [], sfGoreB = [];
+        for (var gi = 0; gi <= 16; gi++) {
+          var gu = 24 + gi * 2.5;
+          var gpA = ramp.sampleBranch(sf.startU + gu, sf.side * (ramp.rampW * 0.5));
+          var gpB = sf.sample(gu, -sf.side * (sf.rampW * 0.5));
+          var sep = (gpB.dl - gpA.dl) * sf.side;
+          if (sep > 0.25) {
+            sfGoreA.push(road.proj(gpA.s, eOff + gpA.dl, 0.022, cam));
+            sfGoreB.push(road.proj(gpB.s, eOff + gpB.dl, 0.022, cam));
+          }
+        }
+        if (sfGoreA.length >= 2) {
+          drawPoly(sfGoreA.concat(sfGoreB.reverse()), pal.goreFill, pal.goreLine, 1.8);
         }
       }
     }
@@ -4384,27 +4428,31 @@
         drawViaductEdgeSpan(Math.max(zMin, ramp.splitZ + 56), zMax, rOff, 1);
       }
 
-      // 9d. Viaduct Cobra-Head Streetlight Poles along center median (on elevated expressways/viaducts!)
+      // 9d. Viaduct Cobra-Head Streetlight Poles along center median (smoothly glide past ego & behind camera, ZERO pop-out!)
       if (isElevated && isHighway) {
         var lmPer = 42;
         var lmPh = (ramp && ramp.distM <= 220) ? (((-ramp.splitZ) % lmPer) + lmPer) % lmPer : (((paintZ % lmPer) + lmPer) % lmPer);
         var medCenter = lOff - medW * 0.5;
         ctx.save();
-        for (var ls = Math.floor(zMin / lmPer) * lmPer - lmPh + 15; ls < 240; ls += lmPer) {
-          if (ls < 5) continue;
+        for (var ls = Math.floor((zMin - lmPer) / lmPer) * lmPer - lmPh + 15; ls < 240; ls += lmPer) {
+          if (ls < -25) continue;
+          var lampAlpha = smoothstep((ls + 25) / 9) * smoothstep((240 - ls) / 36);
+          if (lampAlpha < 0.02) continue;
           var pBase = road.proj(ls, medCenter, 0.35, cam);
           var pTop = road.proj(ls, medCenter, 7.6, cam);
           var pArmR = road.proj(ls, medCenter + 2.4, 7.85, cam);
           var pArmL = road.proj(ls, medCenter - 2.4, 7.85, cam);
           if (pBase && pTop && pArmR && pArmL) {
+            ctx.save();
+            ctx.globalAlpha *= lampAlpha;
             ctx.strokeStyle = isNight ? '#64748b' : '#94a3b8';
-            ctx.lineWidth = clamp(2.4 - ls * 0.008, 0.9, 2.4);
+            ctx.lineWidth = clamp(2.4 - Math.max(0, ls) * 0.008, 0.9, 2.8);
             ctx.beginPath();
             ctx.moveTo(pBase.x, pBase.y); ctx.lineTo(pTop.x, pTop.y);
             ctx.moveTo(pArmL.x, pArmL.y); ctx.lineTo(pTop.x, pTop.y); ctx.lineTo(pArmR.x, pArmR.y);
             ctx.stroke();
             if (isNight) {
-              var glowR = clamp(12 - ls * 0.04, 3, 12);
+              var glowR = clamp(12 - Math.max(0, ls) * 0.04, 3, 14);
               [pArmR, pArmL].forEach(function (lp) {
                 var lg = ctx.createRadialGradient(lp.x, lp.y, 0.5, lp.x, lp.y, glowR);
                 lg.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
@@ -4414,6 +4462,7 @@
                 ctx.beginPath(); ctx.arc(lp.x, lp.y, glowR, 0, Math.PI * 2); ctx.fill();
               });
             }
+            ctx.restore();
           }
         }
         ctx.restore();
@@ -4447,31 +4496,46 @@
         drawPoly(thCap, parapetTop);
         drawPoly(tEdge, pal.lineOuter);
 
-        // Single continuous smooth curved ramp outer parapet + box-girder ribbon (ZERO strip notches!)
-        var rUs = [];
-        for (var u = 0; u <= ramp.uMax; ) { rUs.push(u); if (u >= ramp.uMax) break; u = Math.min(ramp.uMax, u + rampChordStep(u)); }
-        var rWebPts = [], rWallPts = [], rCapPts = [];
-        for (var ri = 0; ri < rUs.length; ri++) {
-          var u = rUs[ri];
-          var pm = ramp.sampleBranch(u, ramp.side * (rHW + 0.45));
-          var pi = ramp.sampleBranch(u, ramp.side * (rHW + 0.16));
-          var pc = ramp.sampleBranch(u, ramp.side * (rHW + 0.36));
-          rWebPts.push(road.proj(pm.s, eOff + pm.dl, 0.0, cam));
-          rWallPts.push(road.proj(pi.s, eOff + pi.dl, 0.02, cam));
-          rCapPts.push(road.proj(pc.s, eOff + pc.dl, 0.82, cam));
+        // Single continuous smooth curved ramp outer parapet + box-girder ribbon
+        // Split cleanly around secondary sub-fork mouth so parapet NEVER slices across the sub-fork!
+        function drawCurvedParapet(sampleFn, uStart, uEnd, sideDir, halfW) {
+          if (uEnd <= uStart + 1) return;
+          var us = [];
+          for (var u = uStart; u <= uEnd; ) { us.push(u); if (u >= uEnd) break; u = Math.min(uEnd, u + rampChordStep(u)); }
+          var wP = [], wallP = [], capP = [];
+          for (var ri = 0; ri < us.length; ri++) {
+            var u = us[ri];
+            var pm = sampleFn(u, sideDir * (halfW + 0.45));
+            var pi = sampleFn(u, sideDir * (halfW + 0.16));
+            var pc = sampleFn(u, sideDir * (halfW + 0.36));
+            wP.push(road.proj(pm.s, eOff + pm.dl, 0.0, cam));
+            wallP.push(road.proj(pi.s, eOff + pi.dl, 0.02, cam));
+            capP.push(road.proj(pc.s, eOff + pc.dl, 0.82, cam));
+          }
+          for (var ri = us.length - 1; ri >= 0; ri--) {
+            var u = us[ri];
+            var pb = sampleFn(u, sideDir * (halfW + 0.82));
+            var pt = sampleFn(u, sideDir * (halfW + 0.48));
+            var pc2 = sampleFn(u, sideDir * (halfW + 0.62));
+            wP.push(road.proj(pb.s, eOff + pb.dl, isElevated ? -1.40 : -0.60, cam));
+            wallP.push(road.proj(pt.s, eOff + pt.dl, 0.82, cam));
+            capP.push(road.proj(pc2.s, eOff + pc2.dl, 0.82, cam));
+          }
+          drawPoly(wP, girderWeb);
+          drawPoly(wallP, parapetFace);
+          drawPoly(capP, parapetTop);
         }
-        for (var ri = rUs.length - 1; ri >= 0; ri--) {
-          var u = rUs[ri];
-          var pb = ramp.sampleBranch(u, ramp.side * (rHW + 0.82));
-          var pt = ramp.sampleBranch(u, ramp.side * (rHW + 0.48));
-          var pc2 = ramp.sampleBranch(u, ramp.side * (rHW + 0.62));
-          rWebPts.push(road.proj(pb.s, eOff + pb.dl, isElevated ? -1.40 : -0.60, cam));
-          rWallPts.push(road.proj(pt.s, eOff + pt.dl, 0.82, cam));
-          rCapPts.push(road.proj(pc2.s, eOff + pc2.dl, 0.82, cam));
+        if (ramp.subFork && ramp.subFork.side === ramp.side) {
+          drawCurvedParapet(ramp.sampleBranch, 0, Math.max(0, ramp.subFork.startU - 2), ramp.side, rHW);
+          drawCurvedParapet(ramp.sampleBranch, ramp.subFork.startU + 36, ramp.uMax, ramp.side, rHW);
+        } else {
+          drawCurvedParapet(ramp.sampleBranch, 0, ramp.uMax, ramp.side, rHW);
         }
-        drawPoly(rWebPts, girderWeb);
-        drawPoly(rWallPts, parapetFace);
-        drawPoly(rCapPts, parapetTop);
+        if (ramp.subFork) {
+          var sfP = ramp.subFork;
+          // Start outer parapet slightly past the merge point so it never cuts across the fork mouth
+          drawCurvedParapet(sfP.sample, sfP.side === ramp.side ? 4 : 26, sfP.uMax, sfP.side, sfP.rampW * 0.5);
+        }
 
         // Inner & outer 3D solid white ribbons along curved ramp (keep secondary sub-fork mouth cleanly open!)
         for (var u0 = 0; u0 < ramp.uMax; ) {
@@ -4479,7 +4543,7 @@
           [-ramp.side * rHW, ramp.side * rHW].forEach(function (edgeOff) {
             if (ramp.subFork) {
               var isSubSide = (edgeOff * ramp.subFork.side > 0);
-              if (isSubSide && u0 >= ramp.subFork.startU - 4 && u0 <= ramp.subFork.startU + 24) return;
+              if (isSubSide && u0 >= ramp.subFork.startU - 4 && u0 <= ramp.subFork.startU + 34) return;
             }
             var e0A = ramp.sampleBranch(u0, edgeOff - 0.115), e0B = ramp.sampleBranch(u0, edgeOff + 0.115);
             var e1A = ramp.sampleBranch(u1, edgeOff - 0.115), e1B = ramp.sampleBranch(u1, edgeOff + 0.115);
@@ -4489,6 +4553,23 @@
             ], pal.lineOuter);
           });
           u0 += rStep;
+        }
+        // Crisp white solid borders along secondary fork (drawn above deck & parapets; keep mouth open for su < 24)
+        if (ramp.subFork) {
+          var sfL = ramp.subFork;
+          for (var su0 = 0; su0 < sfL.uMax; ) {
+            var sStep = rampChordStep(su0), su1 = Math.min(sfL.uMax, su0 + sStep + 0.2);
+            [-sfL.side * (sfL.rampW * 0.5), sfL.side * (sfL.rampW * 0.5)].forEach(function (eo, eIdx) {
+              if (eIdx === 0 && su0 < 24) return;
+              var se0A = sfL.sample(su0, eo - 0.11), se0B = sfL.sample(su0, eo + 0.11);
+              var se1A = sfL.sample(su1, eo - 0.11), se1B = sfL.sample(su1, eo + 0.11);
+              drawPoly([
+                road.proj(se0A.s, eOff + se0A.dl, 0.028, cam), road.proj(se1A.s, eOff + se1A.dl, 0.028, cam),
+                road.proj(se1B.s, eOff + se1B.dl, 0.028, cam), road.proj(se0B.s, eOff + se0B.dl, 0.028, cam)
+              ], pal.lineOuter);
+            });
+            su0 += sStep;
+          }
         }
       }
     }
@@ -4637,11 +4718,11 @@
           for (var sk = k0; ; sk++) {
             var ss = portalInS + 6 + sk * studPer;
             if (ss >= shellHi - 2 || ss > 210) break;
-            if (ss < 1.0) continue;
+            if (ss < -24) continue;
             var sp = road.proj(ss, cIn, curbH + 0.06, cam);
             if (sp) {
-              var sr = clamp(3.6 - ss * 0.015, 1.0, 3.6);
-              ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+              var sr = clamp(3.6 - Math.max(0, ss) * 0.015, 1.0, 4.2);
+              ctx.fillStyle = 'rgba(251, 191, 36, ' + (0.92 * smoothstep((ss + 24) / 8)).toFixed(2) + ')';
               ctx.beginPath(); ctx.arc(sp.x, sp.y, sr, 0, Math.PI * 2); ctx.fill();
             }
           }
@@ -4651,13 +4732,17 @@
           for (var ek = ek0; ; ek++) {
             var es = portalInS + 28 + ek * exPer;
             if (es >= shellHi - 4 || es > 215) break;
-            if (es < 3.0) continue;
+            if (es < -24) continue;
             var ep = road.proj(es, wLat - sideS * 0.08, 2.55, cam);
             if (ep) {
-              var ew = clamp(24 - es * 0.08, 8, 24), eh = ew * 0.52;
+              var ea = smoothstep((es + 24) / 8);
+              if (ea < 0.02) continue;
+              ctx.save(); ctx.globalAlpha *= ea;
+              var ew = clamp(24 - Math.max(0, es) * 0.08, 8, 26), eh = ew * 0.52;
               roundRect(ctx, ep.x - ew * 0.5, ep.y - eh * 0.5, ew, eh, 2.5);
               ctx.fillStyle = '#059669'; ctx.fill();
               ctx.strokeStyle = '#a7f3d0'; ctx.lineWidth = 1.0; ctx.stroke();
+              ctx.restore();
             }
           }
           ctx.restore();
@@ -4690,8 +4775,8 @@
         for (var rk = rk0; ; rk++) {
           var rs = portalInS + 10 + rk * ribPer;
           if (rs >= shellHi - 2) break;
-          if (rs < -20) continue;
-          var alphaR = clamp(1.0 - Math.max(0, rs) / 260, 0.14, 0.88);
+          if (rs < -25) continue;
+          var alphaR = clamp(1.0 - Math.max(0, rs) / 260, 0.14, 0.88) * smoothstep((rs + 25) / 8);
           ctx.strokeStyle = isNight ? ('rgba(148, 163, 184, ' + (alphaR * 0.55).toFixed(2) + ')') : ('rgba(51, 65, 85, ' + (alphaR * 0.48).toFixed(2) + ')');
           ctx.lineWidth = clamp(4.2 - Math.max(0, rs) * 0.015, 0.9, 4.2);
           ctx.beginPath();
@@ -4711,11 +4796,12 @@
                 ctx.strokeStyle = 'rgba(254, 249, 195, ' + clamp(alphaR * 0.96, 0.25, 0.96).toFixed(2) + ')';
                 ctx.lineWidth = clamp(5.2 - Math.max(0, rs) * 0.018, 1.3, 5.2);
                 ctx.beginPath(); ctx.moveTo(la.x, la.y); ctx.lineTo(lb.x, lb.y); ctx.stroke();
-                if (rs > 2 && rs < 120) {
+                if (rs > -22 && rs < 120) {
                   var mx = (la.x + lb.x) * 0.5, my = (la.y + lb.y) * 0.5;
-                  var gr = clamp(18 - rs * 0.12, 4, 18);
+                  var gr = clamp(18 - Math.max(0, rs) * 0.12, 4, 20);
+                  var ga = 0.42 * smoothstep((rs + 22) / 8);
                   var lg = ctx.createRadialGradient(mx, my, 0.5, mx, my, gr);
-                  lg.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
+                  lg.addColorStop(0, 'rgba(254, 240, 138, ' + ga.toFixed(2) + ')');
                   lg.addColorStop(1, 'rgba(254, 240, 138, 0)');
                   ctx.fillStyle = lg;
                   ctx.beginPath(); ctx.arc(mx, my, gr, 0, Math.PI * 2); ctx.fill();
@@ -4730,24 +4816,30 @@
         for (var fk = fk0; ; fk++) {
           var fs = portalInS + 24 + fk * fanPer;
           if (fs >= shellHi - 4 || fs > 220) break;
-          if (fs < 3) continue;
+          if (fs < -24) continue;
+          var fa = smoothstep((fs + 24) / 8);
+          if (fa < 0.02) continue;
           [-1.3, 1.3].forEach(function (fx) {
             var fp = road.proj(fs, tunMid + fx, wallH + archH * 0.84, cam);
             if (fp) {
-              var fr = clamp(11 - fs * 0.045, 2.2, 11);
+              ctx.save(); ctx.globalAlpha *= fa;
+              var fr = clamp(11 - Math.max(0, fs) * 0.045, 2.2, 13);
               ctx.fillStyle = isNight ? '#1e293b' : '#475569';
               ctx.beginPath(); ctx.arc(fp.x, fp.y, fr, 0, Math.PI * 2); ctx.fill();
               ctx.strokeStyle = isNight ? '#94a3b8' : '#cbd5e1'; ctx.lineWidth = 1.2; ctx.stroke();
               ctx.fillStyle = '#0f172a';
               ctx.beginPath(); ctx.arc(fp.x, fp.y, fr * 0.62, 0, Math.PI * 2); ctx.fill();
+              ctx.restore();
             }
           });
         }
         ctx.restore();
       }
 
-      // 4) Entrance Portal (physically passes smoothly over Ego & behind camera: -20 .. 240m -> ZERO sudden disappearance!)
-      if (portalInS > -20 && portalInS < 240) {
+      // 4) Entrance Portal (physically passes smoothly over Ego & behind camera: -27 .. 240m -> ZERO sudden disappearance!)
+      if (portalInS > -27 && portalInS < 240) {
+        var inFade = smoothstep((portalInS + 27) / 9);
+        ctx.save(); ctx.globalAlpha *= inFade;
         var hwOuter = [
           road.proj(portalInS, tunMid - tunRad - 22, 0, cam),
           road.proj(portalInS, tunMid - tunRad - 16, wallH + archH + 6.0, cam),
@@ -4771,11 +4863,12 @@
           ringPts.push(road.proj(portalInS - 0.35, tunMid - Math.cos(a) * tunRad, wallH + Math.sin(a) * archH, cam));
         }
         drawPoly(ringPts, isNight ? '#475569' : '#cbd5e1');
-        if (portalInS > 1.5) {
+        var signAlpha = smoothstep((portalInS + 14) / 10);
+        if (signAlpha > 0.02) {
           var tSign = road.proj(portalInS - 0.4, tunMid, wallH + archH + 2.3, cam);
           if (tSign) {
             var tTxt = (target.nav.road && target.nav.road.indexOf('隧道') >= 0) ? target.nav.road : '前方隧道 · 请开灯';
-            ctx.save(); ctx.font = '800 13px -apple-system, sans-serif';
+            ctx.save(); ctx.globalAlpha *= signAlpha; ctx.font = '800 13px -apple-system, sans-serif';
             var stw = clamp(ctx.measureText(tTxt).width + 24, 92, 196);
             roundRect(ctx, tSign.x - stw * 0.5, tSign.y - 13, stw, 26, 6);
             ctx.fillStyle = '#047857'; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.stroke();
@@ -4784,6 +4877,7 @@
             ctx.restore();
           }
           ctx.save();
+          ctx.globalAlpha *= signAlpha;
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           for (var li = 0; li < (road.lines.length-1); li++) {
             var midL = (road.lines[li].off + road.lines[li + 1].off) * 0.5;
@@ -4798,10 +4892,13 @@
           }
           ctx.restore();
         }
+        ctx.restore();
       }
 
       // 4b) Bright Sunlit Exit Arch Portal ("驶出洞口光晕"): physically glides over Ego as you drive OUT into daylight!
-      if (portalOutS > -18 && portalOutS < 235) {
+      if (portalOutS > -27 && portalOutS < 235) {
+        var outFade = smoothstep((portalOutS + 27) / 9);
+        ctx.save(); ctx.globalAlpha *= outFade;
         var exRing = [];
         for (var ai = 0; ai <= 16; ai++) {
           var a = Math.PI * (ai / 16);
@@ -4812,18 +4909,20 @@
           exRing.push(road.proj(portalOutS, tunMid - Math.cos(a) * tunRad, wallH + Math.sin(a) * archH, cam));
         }
         drawPoly(exRing, isNight ? '#475569' : '#e2e8f0');
-        if (!isNight && portalOutS > 4 && portalOutS < 140) {
+        if (!isNight && portalOutS > -14 && portalOutS < 140) {
           var exGlow = road.proj(portalOutS, tunMid, wallH + archH * 0.45, cam);
           if (exGlow) {
-            var egr = clamp(120 - portalOutS * 0.65, 22, 120);
+            var egr = clamp(120 - Math.max(0, portalOutS) * 0.65, 22, 120);
+            var ega = smoothstep((portalOutS + 14) / 10);
             var eg = ctx.createRadialGradient(exGlow.x, exGlow.y, 4, exGlow.x, exGlow.y, egr);
-            eg.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
-            eg.addColorStop(0.55, 'rgba(224, 242, 254, 0.18)');
+            eg.addColorStop(0, 'rgba(255, 255, 255, ' + (0.45 * ega).toFixed(2) + ')');
+            eg.addColorStop(0.55, 'rgba(224, 242, 254, ' + (0.18 * ega).toFixed(2) + ')');
             eg.addColorStop(1, 'rgba(224, 242, 254, 0)');
             ctx.fillStyle = eg;
             ctx.beginPath(); ctx.arc(exGlow.x, exGlow.y, egr, 0, Math.PI * 2); ctx.fill();
           }
         }
+        ctx.restore();
       }
 
       // 5) Smoothly faded atmospheric tunnel vignette (strictly modulated by tunInsideAlpha -> ZERO screen flash!)
@@ -4845,13 +4944,14 @@
       ctx.save();ctx.globalAlpha*=fixtureOpacity(toll);
       var ts = toll.d, canBot = 5.4, canTop = 7.3;
       var tl0 = lOff - 2.6, tr0 = rOff + 2.6;
-      // 1) Flared toll plaza concrete apron around the toll line
+      // 1) Flared toll plaza concrete apron around the toll line (clamp near vertices ahead of camera plane!)
       var apronCol = isNight ? 'rgba(42, 54, 72, 0.90)' : 'rgba(118, 128, 142, 0.88)';
-      drawPoly([
-        road.proj(ts - 36, lOff - 0.3, 0.008, cam), road.proj(ts - 10, tl0, 0.008, cam),
-        road.proj(ts + 14, tl0, 0.008, cam), road.proj(ts + 36, lOff - 0.3, 0.008, cam),
-        road.proj(ts + 36, rOff + 0.3, 0.008, cam), road.proj(ts + 14, tr0, 0.008, cam),
-        road.proj(ts - 10, tr0, 0.008, cam), road.proj(ts - 36, rOff + 0.3, 0.008, cam)
+      var ap0 = Math.max(-24, ts - 36), ap1 = Math.max(-24, ts - 10), ap2 = Math.max(-24, ts + 14), ap3 = Math.max(-24, ts + 36);
+      if (ap3 > -23) drawPoly([
+        road.proj(ap0, lOff - 0.3, 0.008, cam), road.proj(ap1, tl0, 0.008, cam),
+        road.proj(ap2, tl0, 0.008, cam), road.proj(ap3, lOff - 0.3, 0.008, cam),
+        road.proj(ap3, rOff + 0.3, 0.008, cam), road.proj(ap2, tr0, 0.008, cam),
+        road.proj(ap1, tr0, 0.008, cam), road.proj(ap0, rOff + 0.3, 0.008, cam)
       ], apronCol);
 
       // 2) 3D Concrete Safety Islands ("安全岛") + Yellow-Black Bullnoses + Glass Toll Booths ("收费亭") + Columns
@@ -5148,7 +5248,7 @@
         if(isRb){
           var base=(cam.ribbonBase||0)+(egoTurnDist>0?-egoTurnDist:Math.max(0,arc[0].s));
           var rbEnd=Math.min(totalL,maxRibbonDist);
-          if(isRampBranch && egoTurnDist>0) rbEnd=Math.min(rbEnd,builtArc.mouth+22.5);
+          if(isRampBranch && egoTurnDist>0) rbEnd=Math.min(rbEnd,builtArc.mouth+(ramp && ramp.subFork ? ramp.subFork.startU+23.5 : 22.5));
           flowStrip(function(d,w){
             var q=sampleArc(d);
             return road.proj(q.s-q.tl*w,q.l+q.ts*w,.036,cam);
@@ -5361,19 +5461,25 @@
       hudText(h.navRoad, n.road || '沿当前道路行驶');
       hudText(h.navRemain, n.remainText || '导航中');
       hudText(h.navEta, n.etaText || '--');
-      // 右侧路线进度光柱：游标随剩余里程从底部(起点)向顶部(终点)实时爬升
+      // 右侧路线进度光柱：优先使用高德全程 totalDistM 与剩余里程 remainDistM 同步进度（支持中途切入单独 SR）
       (function () {
         var cur = document.getElementById('tbCursor');
-        var rem = Number(n.remainDistM) || 0;
-        if (!cur || rem <= 0) return;
-        var np = window._navProg || (window._navProg = { total: 0, dest: '', last: 0 });
+        var done = document.getElementById('tbDone');
+        var rem = Math.max(0, Number(n.remainDistM) || 0);
+        var srvTotal = Math.max(0, Number(n.totalDistM) || 0);
+        if (!cur) return;
+        var np = window._navProg || (window._navProg = { total: 0, trip: '', dest: '', last: 0 });
+        var tripKey = String(n.srTripKey || '');
         var destKey = String(n.destName || '');
-        if (np.dest !== destKey || np.total <= 0 || rem > np.total * 1.04 || rem > np.last + 400) {
-          np.dest = destKey; np.total = rem;
+        if (srvTotal > 0) {
+          np.trip = tripKey; np.dest = destKey; np.total = Math.max(srvTotal, rem);
+        } else if (rem > 0 && (np.trip !== tripKey || np.dest !== destKey || np.total <= 0 || rem > np.total * 1.04 || rem > np.last + 400)) {
+          np.trip = tripKey; np.dest = destKey; np.total = rem;
         }
         np.last = rem;
-        var prog = clamp(1 - rem / Math.max(np.total, 50), 0, 1);
+        var prog = n.arrived ? 1 : (np.total > 0 ? clamp(1 - rem / Math.max(np.total, 50), 0, 1) : 0);
         cur.style.bottom = (3 + prog * 94).toFixed(1) + '%';
+        if (done) done.style.height = (prog * 100).toFixed(1) + '%';
       })();
       var nlLights = h.navLights;
       if (nlLights) {
