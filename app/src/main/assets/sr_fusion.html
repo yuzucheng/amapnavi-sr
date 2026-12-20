@@ -959,7 +959,7 @@
       </div>
       <div class="set-nav-scroll" id="setNav"></div>
       <div class="set-side-foot">
-        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.07</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
+        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.08</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
         <button class="set-nav-item" id="btnLegacyUi"><span class="set-nav-l"><span class="set-nav-ico">↩</span><span>经典主界面</span></span></button>
       </div>
     </div>
@@ -6466,14 +6466,14 @@
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
     amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
-    app_version: '1.5.07', app_version_code: 48,
+    app_version: '1.5.08', app_version_code: 49,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
   };
 
   var otaState = {
     status: 'idle',
-    localVersion: '1.5.07',
-    localCode: 48,
+    localVersion: '1.5.08',
+    localCode: 49,
     remoteVersion: '',
     remoteCode: 0,
     apkUrl: '',
@@ -6736,7 +6736,7 @@
   }
 
   function getCurrentVersionName() {
-    return (otaState.localVersion || cfgState.app_version || '1.5.07').replace(/^[vV]/, '');
+    return (otaState.localVersion || cfgState.app_version || '1.5.08').replace(/^[vV]/, '');
   }
 
   function formatOtaBytes(n) {
@@ -6781,7 +6781,7 @@
 
   function renderAboutPage() {
     var ver = getCurrentVersionName();
-    var code = otaState.localCode || cfgState.app_version_code || 48;
+    var code = otaState.localCode || cfgState.app_version_code || 49;
     var st = otaState.status || 'idle';
     var badgeTxt = '未检测';
     var badgeCls = 'set-nav-badge';
@@ -6835,7 +6835,7 @@
     }
 
     return '<div class="set-sec">应用版本</div><div class="set-group">' +
-      '<div class="set-row"><div class="set-txt"><div class="set-name">AmapNavi SR</div><div class="set-desc">版本号末尾十进一递增（如 1.5.09 → 1.5.10）</div></div>' +
+      '<div class="set-row"><div class="set-txt"><div class="set-name">AmapNavi SR</div><div class="set-desc">当前已安装版本</div></div>' +
       '<div class="set-row-r"><span class="set-nav-badge">V' + escHtml(ver) + ' · Build ' + escHtml(code) + '</span></div></div></div>' +
       '<div class="set-sec">在线 OTA 升级</div><div class="set-group">' +
       '<div class="set-row"><div class="set-txt"><div class="set-name">更新状态</div><div class="set-desc">' + escHtml(statusDesc) + '</div></div>' +
