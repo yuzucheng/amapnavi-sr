@@ -393,4 +393,6 @@ test('menu displays version badge and OTA modal script parses cleanly',()=>{
  assert.ok(html.includes('data-custom="ota_check"'));
  assert.ok(html.includes('data-custom="ota_download"'));
  assert.ok(html.includes('data-custom="ota_install"'));
+ assert.ok(!html.includes('if (isElevated && isHighway)'));
+ assert.ok(html.includes('Highway & Viaduct Cobra-Head Streetlight Poles'));
 });

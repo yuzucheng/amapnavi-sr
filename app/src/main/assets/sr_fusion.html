@@ -3851,7 +3851,7 @@
     var zMin = isUturnView ? -520 : -22, zMax = 620, steps = isUturnView ? (hasBridge ? 96 : 132) : (hasBridge ? 60 : 96);
     // Distinguish true Highway (高速: has right Emergency Lane) vs Urban Expressway/Viaduct (快速路/高架: NO emergency lane!) vs Urban road
     var roadClass = target.roadClass || 'urban';
-    var isHighway = !inter && (roadClass === 'highway' || roadClass === 'expressway');
+    var isHighway = !inter && (roadClass === 'highway' || roadClass === 'expressway' || !!target.isHighway);
     var isExpressway = !inter && (roadClass === 'expressway');
     var hasEmergencyLane = !inter && (typeof target.hasEmergencyLane === 'boolean' ? target.hasEmergencyLane : (roadClass === 'highway'));
     var isElevated = !inter && (typeof target.isElevated === 'boolean' ? target.isElevated : (isExpressway || /高架|立交|大桥|快速/.test(target.nav.curRoad || '')));
@@ -4500,14 +4500,23 @@
         drawViaductEdgeSpan(Math.max(zMin, ramp.splitZ + 56), zMax, rOff, 1);
       }
 
-      // 9d. Viaduct Cobra-Head Streetlight Poles along center median (smoothly glide past ego & behind camera, ZERO pop-out!)
-      if (isElevated && isHighway) {
+      // 9d. Highway & Viaduct Cobra-Head Streetlight Poles along center median (all highways, smoothly glide past ego, skip tunnel interior!)
+      if (isHighway) {
         var lmPer = 42;
         var lmPh = (ramp && ramp.distM <= 220) ? (((-ramp.splitZ) % lmPer) + lmPer) % lmPer : (((paintZ % lmPer) + lmPer) % lmPer);
         var medCenter = lOff - medW * 0.5;
+        var lmTun = (smooth.fixtures && smooth.fixtures.items) ? smooth.fixtures.items.find(function (f) { return f.kind === 'tunnel'; }) : null;
+        var lmTunLen = (typeof target.nav.tunnelLenM === 'number' && target.nav.tunnelLenM > 20) ? target.nav.tunnelLenM : 160;
+        var lmTunIn = lmTun ? lmTun.d : (target.nav.inTunnel ? -40 : 9999);
+        var lmTunOut = lmTun ? (lmTunIn + (lmTun.data.length || lmTunLen)) : (target.nav.inTunnel ? 240 : -9999);
+        if (target.nav.inTunnel && !target.nav.tunnelLenM) lmTunOut = 240;
+        if (smooth.fixtures && smooth.fixtures.exitDistance != null && (!lmTun || lmTun.d <= 0)) {
+          lmTunIn = -40; lmTunOut = smooth.fixtures.exitDistance;
+        }
         ctx.save();
         for (var ls = Math.floor((zMin - lmPer) / lmPer) * lmPer - lmPh + 15; ls < 240; ls += lmPer) {
           if (ls < -25) continue;
+          if (ls >= lmTunIn - 6 && ls <= lmTunOut + 6) continue;
           var lampAlpha = smoothstep((ls + 25) / 9) * smoothstep((240 - ls) / 36);
           if (lampAlpha < 0.02) continue;
           var pBase = road.proj(ls, medCenter, 0.35, cam);
