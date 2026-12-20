@@ -33,11 +33,11 @@
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar"
             android:hardwareAccelerated="true"
             android:resizeableActivity="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|density|uiMode|fontScale|layoutDirection"
             android:screenOrientation="unspecified">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>

@@ -73,23 +73,7 @@ fun MainActivity.setupSrWebView() {
     loadSrHtml()
     showSrFullscreen(true)
 
-    // 绑定内置高德 Android 导航 SDK（支持内置搜地点/算路/途经点/实时+模拟导航/电子眼/车道线）
-    AmapSdkNavManager.attachHost(this)
-    AmapSdkNavManager.onStateChanged = { json ->
-        srSplit.sync()
-        srWebView?.evaluateJavascript("window.onSdkNavState && window.onSdkNavState($json)", null)
-    }
-    AmapSdkNavManager.onSearchResults = { json ->
-        srWebView?.evaluateJavascript("window.onSdkPoiResults && window.onSdkPoiResults($json)", null)
-    }
-    AmapSdkNavManager.onToast = { msg ->
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-    }
-
-    // 绑定云端 OTA 自动检测与后台下载回调
-    OtaUpdateManager.onStateChanged = { json ->
-        srWebView?.evaluateJavascript("window.onOtaState && window.onOtaState($json)", null)
-    }
+    bindSrSdkCallbacks()
     OtaUpdateManager.scheduleStartupCheck(this)
 
     // 支持启动 Intent 传参或记住的手动 C3 IP（解决模拟器 NAT 无法收到局域网 UDP 广播的问题）
@@ -111,8 +95,13 @@ fun MainActivity.setupSrWebView() {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface", "ClickableViewAccessibility")
 private fun MainActivity.configureSrWebView(wv: WebView) {
+    // 防止车机桌面嵌入框(TaskView/VirtualDisplay)拦截横向滑动与点击事件
+    wv.setOnTouchListener { v, _ ->
+        v.parent?.requestDisallowInterceptTouchEvent(true)
+        false
+    }
     // 注意：WebView 默认已启用硬件加速，严禁设 LAYER_TYPE_HARDWARE（双层离屏 FBO 易引发 RenderThread ANR）
     wv.setLayerType(View.LAYER_TYPE_NONE, null)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -521,7 +510,61 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         fun otaDismissPrompt() {
             OtaUpdateManager.dismissPrompt()
         }
+
+        @JavascriptInterface
+        fun isHomeWidget(): Boolean {
+            return isEmbeddedHomeDisplay()
+        }
+
+        @JavascriptInterface
+        fun openFullscreen() {
+            runOnUiThread { openFullscreenOnMainDisplay() }
+        }
     }, "NavBridge")
+}
+
+internal fun MainActivity.isEmbeddedHomeDisplay(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        (display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
+    } else {
+        @Suppress("DEPRECATION")
+        (windowManager.defaultDisplay?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
+    }
+}
+
+internal fun MainActivity.openFullscreenOnMainDisplay() {
+    runCatching {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val opts = android.app.ActivityOptions.makeBasic()
+            opts.setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY)
+            startActivity(intent, opts.toBundle())
+        } else {
+            startActivity(intent)
+        }
+    }.onFailure {
+        Log.w(SR_TAG, "openFullscreenOnMainDisplay failed: ${it.message}")
+    }
+}
+
+internal fun MainActivity.bindSrSdkCallbacks() {
+    AmapSdkNavManager.attachHost(this)
+    AmapSdkNavManager.onStateChanged = { json ->
+        srSplit.sync()
+        srWebView?.evaluateJavascript("window.onSdkNavState && window.onSdkNavState($json)", null)
+    }
+    AmapSdkNavManager.onSearchResults = { json ->
+        srWebView?.evaluateJavascript("window.onSdkPoiResults && window.onSdkPoiResults($json)", null)
+    }
+    AmapSdkNavManager.onToast = { msg ->
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+    OtaUpdateManager.onStateChanged = { json ->
+        srWebView?.evaluateJavascript("window.onOtaState && window.onOtaState($json)", null)
+    }
+    AmapSdkNavManager.emitCurrentState()
 }
 
 fun MainActivity.loadSrHtml() {

@@ -869,6 +869,9 @@
   .sr-split .nav-stop { display:flex; color:var(--red); }
   body:not(.sr-split) .nav-stop { display:none; }
   .sr-split [data-act="close"] { display:none; }
+  body:not(.in-home-widget) .home-full-btn { display:none; }
+  body.in-home-widget [data-act="close"] { display:none; }
+  button, .nav-card, .sapa-card, .poi-item, .set-row, .set-nav-item { touch-action: manipulation; }
   @media (max-width:260px), (max-height:242px) {
     .sr-split .bl-wrap { transform:scale(.8);transform-origin:left bottom; }
     .sr-split .br-dock { transform:scale(.8);transform-origin:right bottom;bottom:42px; }
@@ -963,6 +966,7 @@
       <button class="pd-btn" id="btnFit" data-act="toggle_mode"><i>🗺️</i>全览</button>
       <button class="pd-btn" id="btnTheme" data-act="toggle_theme"><i>🌙</i>夜间</button>
       <button class="pd-btn" data-act="open_search"><i>🔍</i>搜地点</button>
+      <button class="pd-btn home-full-btn" id="btnHomeFull" data-act="open_fullscreen"><i>⛶</i>全屏</button>
       <button class="pd-btn nav-stop" data-act="stop_route"><i>×</i>结束</button>
       <button class="pd-btn" data-act="close"><i>↩</i>退出</button>
     </div>
@@ -5975,6 +5979,12 @@
     h.btnOvtSq.classList.toggle('on', overtakeEnabled);
     hudHtml(h.btnOvtSq, '<b>⚡</b>' + (overtakeEnabled ? '超车开' : '超车关'));
     if (h.btnRainbow) h.btnRainbow.classList.toggle('on', rainbowPath);
+    if (hasBridge && window.NavBridge.isHomeWidget) {
+      var inHw = !!window.NavBridge.isHomeWidget();
+      if (document.body.classList.contains('in-home-widget') !== inHw) {
+        document.body.classList.toggle('in-home-widget', inHw);
+      }
+    }
   }
 
   /* ──────────────────────────────────────────────────────────
@@ -7547,12 +7557,21 @@
     var b = ev.target.closest('[data-act]'); if (!b) return;
     var act = b.dataset.act;
     if (act === 'stop_route' && hasBridge) { window.NavBridge.sdkStopNav(); return; }
+    if (act === 'open_fullscreen' && hasBridge && window.NavBridge.openFullscreen) { window.NavBridge.openFullscreen(); return; }
     if (act === 'toggle_theme') { toggleTheme(); return; }
     if (act === 'toggle_rainbow') { rainbowPath = !rainbowPath; updateHudDom(true); return; }
     if (act === 'toggle_mode') { window.setSrMode(viewMode === 'map' ? 'fusion' : 'map'); return; }
     if (act === 'toggle_overtake') { overtakeEnabled = !overtakeEnabled; target.overtake.enabled = overtakeEnabled; updateHudDom(true); }
     if (act === 'open_menu') { openModal('menuModal'); return; }
-    if (act === 'open_search') { sdkSearchMode = 'dest'; openSearchSheet(); return; }
+    if (act === 'open_search') {
+      if (hasBridge && window.NavBridge.isHomeWidget && window.NavBridge.isHomeWidget() && window.NavBridge.openFullscreen) {
+        // 车机桌面虚拟屏为 NOT_FOCUSABLE，无法弹出输入法；点搜地点时顺滑切主屏全屏以便输入
+        window.NavBridge.openFullscreen();
+      }
+      sdkSearchMode = 'dest';
+      openSearchSheet();
+      return;
+    }
     if ((act === 'lane_left' || act === 'lane_right') && !hasBridge) {
       if (demoLcState) return; // avoid interrupting an active smooth lane change
       var isL = (act === 'lane_left');

@@ -223,6 +223,9 @@ object AmapSdkNavManager {
         appContext = activity.applicationContext
         hostRef = WeakReference(activity)
         ensureInitialized(activity.applicationContext, silent = true)
+        if (isNavigating) {
+            notifyHostStart(naviInstance?.naviPath)
+        }
     }
 
     fun hasValidKey(context: Context): Boolean = AmapSdkConfig.readApiKey(context).isNotBlank()
@@ -893,6 +896,10 @@ object AmapSdkNavManager {
                 }
             }
         }
+    }
+
+    fun emitCurrentState() {
+        emitState()
     }
 
     private fun emitState() {

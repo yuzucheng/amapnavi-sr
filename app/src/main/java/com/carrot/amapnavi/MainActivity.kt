@@ -632,6 +632,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        instance = this
+        overtakeUiActivityRef = java.lang.ref.WeakReference(this)
+        bindSrSdkCallbacks()
+        srSplit.sync()
         receivePlace(intent)
     }
 
@@ -1169,6 +1174,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        val isOwner = (instance === this)
+        val keepRunning = isChangingConfigurations || !isOwner ||
+            com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating ||
+            com.carrot.amapnavi.sdk.AmapSdkNavManager.keepPanel
         srSplit.release()
         super.onDestroy()
         stopSrPushLoops()
@@ -1183,22 +1192,27 @@ class MainActivity : AppCompatActivity() {
         srWebView = null
         receiver?.let { runCatching { unregisterReceiver(it) } }
         receiver = null // FIX
-        com.carrot.amapnavi.sdk.AmapSdkNavManager.onStateChanged = null
-        com.carrot.amapnavi.sdk.AmapSdkNavManager.onSearchResults = null
-        com.carrot.amapnavi.sdk.AmapSdkNavManager.onToast = null
-        com.carrot.amapnavi.sdk.AmapSdkNavManager.destroy()
-        NaviV2Bridge.stop(stopCompact = true)
-        PhoneLocationClient.onFix = null
-        PhoneLocationClient.stop()
+        if (isOwner) {
+            com.carrot.amapnavi.sdk.AmapSdkNavManager.onStateChanged = null
+            com.carrot.amapnavi.sdk.AmapSdkNavManager.onSearchResults = null
+            com.carrot.amapnavi.sdk.AmapSdkNavManager.onToast = null
+            com.carrot.amapnavi.ota.OtaUpdateManager.onStateChanged = null
+            if (!keepRunning) {
+                com.carrot.amapnavi.sdk.AmapSdkNavManager.destroy()
+                NaviV2Bridge.stop(stopCompact = true)
+                PhoneLocationClient.onFix = null
+                PhoneLocationClient.stop()
+            }
+        }
         sendJob?.cancel()
         //cmUdpService.stop()
 
         pollRunnable?.let { sound_handler.removeCallbacks(it) }
         pollRunnable = null
-        SoundPlayer.releaseAll()
+        if (isOwner && !keepRunning) SoundPlayer.releaseAll()
 
         //executor.shutdown()
-        if (instance === this) instance = null
+        if (isOwner) instance = null
     }
 
     // 调试后门用的当前实例引用(仅 DebugReceiver 使用，onDestroy 会清空)
@@ -1211,6 +1225,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        instance = this
+        overtakeUiActivityRef = java.lang.ref.WeakReference(this)
+        bindSrSdkCallbacks()
         srSplit.resume()
         loadUserSettings()
         OvertakeWebSettings.load(this)
@@ -1271,6 +1288,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (srWebView != null && !srVisible) {
             showSrFullscreen(true)
+            return
+        }
+        if (com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating || isEmbeddedHomeDisplay()) {
+            moveTaskToBack(true)
             return
         }
         @Suppress("DEPRECATION")
