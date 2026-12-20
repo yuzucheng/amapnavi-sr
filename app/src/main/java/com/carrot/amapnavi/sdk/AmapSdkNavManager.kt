@@ -148,6 +148,13 @@ object AmapSdkNavManager {
 
     @Volatile var activeRouteGeneration: Long = 0L
         private set
+    @Volatile var tripTotalDistM: Int = 0
+        private set
+    @Volatile var latestRemainDistM: Int = -1
+        private set
+    @Volatile var trafficBarSegs: List<Pair<Int, Int>> = emptyList()
+        private set
+    @Volatile private var lastTrafficBarFetchMs: Long = 0L
     @Volatile private var curCoordIndex: Int = 0
     @Volatile private var activeRoadClass: Int = 8
     @Volatile private var activeCameraType: Int = -1
@@ -584,6 +591,12 @@ object AmapSdkNavManager {
             isEmulatorMode = emulator
             trackRing.clear()
             activeTrackGcj = emptyList()
+            val initTotal = navi.naviPath?.allLength?.takeIf { it > 0 }
+                ?: routeOptions.firstOrNull { it.selected }?.lengthM?.takeIf { it > 0 }
+                ?: 0
+            tripTotalDistM = initTotal
+            latestRemainDistM = if (initTotal > 0) initTotal else -1
+            refreshTrafficBar(navi, initTotal, force = true)
             lastStatusMsg = if (emulator) "模拟导航进行中" else "实时导航进行中"
             notifyHostStart(navi.naviPath)
             emitState()
@@ -613,6 +626,13 @@ object AmapSdkNavManager {
         activeCameraType = -1
         activeCameraDistM = -1
         activeCameraSpeedKph = 0
+        if (!finished) {
+            tripTotalDistM = 0
+            latestRemainDistM = -1
+            trafficBarSegs = emptyList()
+        } else {
+            latestRemainDistM = 0
+        }
         if (clearPlan) {
             activeDest = null
             waypoints = emptyList()
@@ -770,6 +790,28 @@ object AmapSdkNavManager {
         lastPolyPushMs = System.currentTimeMillis()
     }
 
+    private fun refreshTrafficBar(navi: AMapNavi?, totalLen: Int, force: Boolean = false) {
+        if (navi == null || totalLen <= 0) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastTrafficBarFetchMs < 3500L) return
+        lastTrafficBarFetchMs = now
+        val raw = runCatching { navi.getTrafficStatuses(0, totalLen) }.getOrNull().orEmpty()
+        if (raw.isEmpty()) return
+        val merged = ArrayList<Pair<Int, Int>>(raw.size)
+        for (st in raw) {
+            val len = st.length
+            if (len <= 0) continue
+            val code = st.status.coerceIn(0, 6)
+            val last = merged.lastOrNull()
+            if (last != null && last.first == code) {
+                merged[merged.lastIndex] = code to (last.second + len)
+            } else {
+                merged.add(code to len)
+            }
+        }
+        if (merged.isNotEmpty()) trafficBarSegs = merged
+    }
+
     private fun notifyHostStart(path: AMapNaviPath?) {
         val act = hostRef?.get() ?: return
         mainHandler.post {
@@ -886,7 +928,9 @@ object AmapSdkNavManager {
             emitState()
         }
 
-        override fun onTrafficStatusUpdate() = Unit
+        override fun onTrafficStatusUpdate() {
+            refreshTrafficBar(naviInstance, tripTotalDistM, force = true)
+        }
 
         override fun onLocationChange(location: AMapNaviLocation?) {
             if(arrived)return
@@ -1081,9 +1125,15 @@ object AmapSdkNavManager {
                     put("NEXT_SEG_REMAIN_DIS", 0)
                     put("NEXT_NEXT_ROAD_NAME", "")
                 }
-                put("ROUTE_REMAIN_DIS", info.pathRetainDistance.coerceAtLeast(0))
+                val remainM = info.pathRetainDistance.coerceAtLeast(0)
+                val pathAllM = path?.allLength?.takeIf { it > 0 } ?: 0
+                val totalM = maxOf(tripTotalDistM, pathAllM, remainM)
+                if (totalM > 0) tripTotalDistM = totalM
+                latestRemainDistM = remainM
+                refreshTrafficBar(navi, totalM)
+                put("ROUTE_REMAIN_DIS", remainM)
                 put("ROUTE_REMAIN_TIME", info.pathRetainTime.coerceAtLeast(0))
-                put("ROUTE_ALL_DIS", path?.allLength ?: info.pathRetainDistance)
+                put("ROUTE_ALL_DIS", if (totalM > 0) totalM else remainM)
                 put("ROUTE_ALL_TIME", path?.allTime ?: info.pathRetainTime)
                 put("ROAD_TYPE", roadType)
                 put("CUR_SPEED", info.currentSpeed.toFloat().coerceAtLeast(0f))
@@ -1330,6 +1380,11 @@ object AmapSdkNavManager {
         if (isNavigating) {
             resetSectionLimit()
             navi.naviPath?.let { p ->
+                if (p.allLength > 0) {
+                    tripTotalDistM = p.allLength
+                    latestRemainDistM = p.allLength
+                    refreshTrafficBar(navi, p.allLength, force = true)
+                }
                 hostRef?.get()?.let { act ->
                     mainHandler.post {
                         runCatching {

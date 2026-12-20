@@ -261,19 +261,21 @@
     position: relative; display: flex; flex-direction: column; overflow: visible;
   }
   body.theme-night .traffic-bar { background: rgba(20, 32, 52, 0.92); border: 1px solid var(--border); }
-  .tb-seg { width: 100%; border-radius: 999px; }
-  .tb-inner { width: 100%; height: 100%; border-radius: 999px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+  .tb-inner { width: 100%; flex: 1; min-height: 0; border-radius: 999px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+  .tb-segs { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column-reverse; }
+  .tb-seg { width: 100%; min-height: 1px; }
   .tb-done {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
-    background: rgba(148, 163, 184, 0.85); pointer-events: none; transition: height .25s linear;
+    position: absolute; left: 0; right: 0; bottom: 0; height: 0%; z-index: 2;
+    background: #cbd5e1; pointer-events: none; transition: height .2s linear;
   }
-  body.theme-night .tb-done { background: rgba(71, 85, 105, 0.88); }
+  body.theme-night .tb-done { background: #475569; }
   .tb-cursor {
-    position: absolute; left: 50%; bottom: 3%; transform: translate(-50%, 50%);
+    position: absolute; left: 50%; bottom: 1%; transform: translate(-50%, 50%); z-index: 3;
     width: 16px; height: 16px; border-radius: 50%;
     background: #fff; border: 2px solid var(--blue);
     box-shadow: 0 2px 6px rgba(37, 112, 235, .45);
     display: flex; align-items: center; justify-content: center;
+    transition: bottom .2s linear;
   }
   .tb-cursor::after {
     content: ""; width: 0; height: 0;
@@ -883,9 +885,7 @@
   <div class="traffic-bar-wrap">
     <div class="traffic-bar" id="trafficBar">
       <div class="tb-inner">
-        <div class="tb-seg" style="flex:3; background:#16b978;"></div>
-        <div class="tb-seg" style="flex:1; background:#f59e0b;"></div>
-        <div class="tb-seg" style="flex:6; background:#16b978;"></div>
+        <div class="tb-segs" id="tbSegs"><div class="tb-seg" style="flex:1; background:#16b978;"></div></div>
         <div class="tb-done" id="tbDone"></div>
       </div>
       <div class="tb-cursor" id="tbCursor"></div>
@@ -5502,6 +5502,57 @@
   function hudDisp(el, disp) { if (el.style.display !== disp) el.style.display = disp; }
   function hudHtml(el, html) { if (el._hudHtml !== html) { el._hudHtml = html; el.innerHTML = html; } }
 
+  function computeNavProgress(np, n) {
+    if (!np) np = { total: 0, srvTotal: 0, trip: '', dest: '', lastRem: 0, seenRem: false, prog: 0 };
+    if (!n || (!n.active && !n.arrived)) {
+      np.total = 0; np.srvTotal = 0; np.trip = ''; np.dest = ''; np.lastRem = 0; np.seenRem = false; np.prog = 0;
+      return 0;
+    }
+    if (n.arrived) { np.prog = 1; return 1; }
+    var tripKey = String(n.srTripKey || '');
+    var destKey = String(n.destName || '');
+    var tripChanged = (tripKey && np.trip && tripKey !== np.trip) || (!tripKey && destKey && np.dest && destKey !== np.dest);
+    if (tripChanged) {
+      np.total = 0; np.srvTotal = 0; np.lastRem = 0; np.seenRem = false; np.prog = 0;
+    }
+    if (tripKey) np.trip = tripKey;
+    if (destKey) np.dest = destKey;
+
+    var rem = Math.max(0, Number(n.remainDistM) || 0);
+    var srvTotal = Math.max(0, Number(n.totalDistM) || 0);
+    if (rem > 0) np.seenRem = true;
+
+    if (srvTotal > 0) {
+      var shrinkingWithRem = (np.total > 0 && rem > 0 && srvTotal === rem && np.lastRem > 0 && rem < np.lastRem);
+      if (!shrinkingWithRem) {
+        if (np.total <= 0) {
+          np.total = Math.max(srvTotal, rem);
+        } else if (srvTotal > np.total) {
+          np.total = Math.max(srvTotal, rem);
+        } else if (np.srvTotal > 0 && Math.abs(srvTotal - np.srvTotal) > 300 && srvTotal !== rem) {
+          np.total = Math.max(srvTotal, rem);
+        }
+      }
+      np.srvTotal = srvTotal;
+    } else if (rem > 0) {
+      if (np.total <= 0 || rem > np.total * 1.04 || (np.lastRem > 0 && rem > np.lastRem + 400)) {
+        np.total = rem;
+      }
+    }
+    if (rem > 0) np.lastRem = rem;
+    if (!np.seenRem && rem <= 0) { np.prog = 0; return 0; }
+    np.prog = np.total > 0 ? clamp(1 - rem / Math.max(np.total, 10), 0, 1) : 0;
+    return np.prog;
+  }
+  window.__computeNavProgress = computeNavProgress;
+  function trafficStatusColor(st) {
+    if (st === 1 || st === 6) return '#16b978';
+    if (st === 2) return '#f59e0b';
+    if (st === 3) return '#ef4444';
+    if (st === 4) return '#991b1b';
+    return '#3b82f6';
+  }
+
   function updateHudDom(force) {
     var now = performance.now(); if (!force && now - lastHudAt < 45) return; lastHudAt = now;
     var h = getHudDom();
@@ -5542,25 +5593,31 @@
       hudText(h.navRoad, n.road || '沿当前道路行驶');
       hudText(h.navRemain, n.remainText || '导航中');
       hudText(h.navEta, n.etaText || '--');
-      // 右侧路线进度光柱：优先使用高德全程 totalDistM 与剩余里程 remainDistM 同步进度（支持中途切入单独 SR）
+      // 右侧路线进度光柱：实时同步高德全程路况分段 + 总路程/剩余里程进度（支持中途切入单独 SR、重算、C3/广播回落）
       (function () {
         var cur = document.getElementById('tbCursor');
         var done = document.getElementById('tbDone');
-        var rem = Math.max(0, Number(n.remainDistM) || 0);
-        var srvTotal = Math.max(0, Number(n.totalDistM) || 0);
+        var segWrap = document.getElementById('tbSegs');
         if (!cur) return;
-        var np = window._navProg || (window._navProg = { total: 0, trip: '', dest: '', last: 0 });
-        var tripKey = String(n.srTripKey || '');
-        var destKey = String(n.destName || '');
-        if (srvTotal > 0) {
-          np.trip = tripKey; np.dest = destKey; np.total = Math.max(srvTotal, rem);
-        } else if (rem > 0 && (np.trip !== tripKey || np.dest !== destKey || np.total <= 0 || rem > np.total * 1.04 || rem > np.last + 400)) {
-          np.trip = tripKey; np.dest = destKey; np.total = rem;
+        var np = window._navProg || (window._navProg = { total: 0, srvTotal: 0, trip: '', dest: '', lastRem: 0, seenRem: false, prog: 0 });
+        var prog = computeNavProgress(np, n);
+        cur.style.bottom = (1 + prog * 98).toFixed(2) + '%';
+        if (done) done.style.height = (prog * 100).toFixed(2) + '%';
+        if (segWrap) {
+          var segs = Array.isArray(n.trafficSegs) && n.trafficSegs.length ? n.trafficSegs : null;
+          var key = segs ? segs.map(function (s) { return s[0] + ':' + s[1]; }).join(',') : 'default';
+          if (segWrap._segKey !== key) {
+            segWrap._segKey = key;
+            if (segs) {
+              segWrap.innerHTML = segs.map(function (s) {
+                var len = Math.max(1, Number(s[1]) || 1);
+                return '<div class="tb-seg" style="flex:' + len + ';background:' + trafficStatusColor(Number(s[0]) || 0) + ';"></div>';
+              }).join('');
+            } else {
+              segWrap.innerHTML = '<div class="tb-seg" style="flex:1;background:#16b978;"></div>';
+            }
+          }
         }
-        np.last = rem;
-        var prog = n.arrived ? 1 : (np.total > 0 ? clamp(1 - rem / Math.max(np.total, 50), 0, 1) : 0);
-        cur.style.bottom = (3 + prog * 94).toFixed(1) + '%';
-        if (done) done.style.height = (prog * 100).toFixed(1) + '%';
       })();
       var nlLights = h.navLights;
       if (nlLights) {
@@ -5570,6 +5627,7 @@
       hudText(h.navLocText, srcLabel || (n.sdkEmulator ? '模拟导航' : (n.sdkActive ? '内置高德' : '车道定位')));
       if (h.navCtrlBar) h.navCtrlBar.classList.toggle('show', !!n.sdkActive);
     } else {
+      computeNavProgress(window._navProg, n);
       h.exitBadge.classList.remove('show');
       if (h.navCtrlBar) h.navCtrlBar.classList.remove('show');
     }
@@ -6908,23 +6966,34 @@
 
   function renderConnectPage() {
     var c3Status = cfgState.c3_connected ? ('已连接 · ' + Math.round(target.hz || 0) + 'Hz') : '等待发现 / 可手动输入 IP';
+    var isIos = (cfgState.platform === 'ios');
+    var sdkKeyTitle = isIos ? '内置高德 iOS 导航 SDK 密钥（无需安装高德地图 App）' : '内置高德 Android 导航 SDK 密钥（无需安装高德地图 App）';
+    var sdkKeyName = isIos ? '高德 iOS 平台 Key（主导航引擎）' : '高德 Android 平台 Key（主导航引擎）';
+    var sdkKeyDesc = isIos
+      ? '用于内置搜地点、多路线算路、途经点、电子眼与语音导航。车友可到高德开放平台免费申请个人「iOS 平台」Key，按下方 Bundle ID 填写即可：'
+      : '用于内置搜地点、多路线算路、途经点、电子眼与语音导航。车友可到高德开放平台免费申请个人「Android 平台」Key，按下方包名与 SHA1 填写即可：';
+    var sdkCodeHtml = isIos
+      ? ('Bundle ID：' + escHtml(cfgState.amap_android_pkg || 'com.carrot.amapnavi'))
+      : ('包名：' + escHtml(cfgState.amap_android_pkg || 'com.carrot.amapnavi.community') + '<br>SHA1：' + escHtml(cfgState.amap_android_sha1 || '-'));
+    var sdkCopyBtns = isIos
+      ? '<button class="set-btn sec" data-custom="copy_pkg">📋 复制 Bundle ID</button>'
+      : '<button class="set-btn sec" data-custom="copy_pkg">📋 复制包名</button><button class="set-btn sec" data-custom="copy_sha1">📋 复制 SHA1</button>';
+    var sdkKeyPh = isIos ? '填入高德 iOS 平台 Key' : '填入高德 Android 平台 Key';
     return '<div class="set-sec">C3 车机连接</div><div class="set-group">' +
       '<div class="set-row"><div class="set-txt"><div class="set-name">实时连接状态</div><div class="set-desc">' + escHtml(c3Status) + '</div></div>' +
       '<div class="set-row-r"><span class="set-nav-badge">' + escHtml(cfgState.c3_ip || '未连接') + '</span></div></div>' +
       '<div class="set-input-box"><div class="set-name">手动连接 C3 IP</div><div class="set-desc">若局域网未自动发现，可直接输入 C3 的 Wi-Fi / 热点 IP</div>' +
       '<div class="set-input-row"><input class="set-inp" id="inpC3Ip" placeholder="例如 192.168.11.221" value="' + escHtml(cfgState.c3_ip) + '">' +
       '<button class="set-btn" data-custom="connect_c3">连接</button></div></div></div>' +
-      '<div class="set-sec">内置高德 Android 导航 SDK 密钥（无需安装高德地图 App）</div><div class="set-group">' +
-      '<div class="set-input-box"><div class="set-name">高德 Android 平台 Key（主导航引擎）</div>' +
-      '<div class="set-desc">用于内置搜地点、多路线算路、途经点、电子眼与语音导航。车友可到高德开放平台免费申请个人「Android 平台」Key，按下方包名与 SHA1 填写即可：</div>' +
-      '<div class="set-code-box">包名：' + escHtml(cfgState.amap_android_pkg || 'com.carrot.amapnavi.community') + '<br>SHA1：' + escHtml(cfgState.amap_android_sha1 || '-') + '</div>' +
-      '<div class="set-btn-row" style="margin-top:6px;">' +
-      '<button class="set-btn sec" data-custom="copy_pkg">📋 复制包名</button>' +
-      '<button class="set-btn sec" data-custom="copy_sha1">📋 复制 SHA1</button></div>' +
+      '<div class="set-sec">' + sdkKeyTitle + '</div><div class="set-group">' +
+      '<div class="set-input-box"><div class="set-name">' + sdkKeyName + '</div>' +
+      '<div class="set-desc">' + sdkKeyDesc + '</div>' +
+      '<div class="set-code-box">' + sdkCodeHtml + '</div>' +
+      '<div class="set-btn-row" style="margin-top:6px;">' + sdkCopyBtns + '</div>' +
       '<div class="set-desc">高德 SDK 将使用定位信息、设备信息和搜索内容提供定位、算路和导航，导航期间可能持续使用后台位置。不同意可不填 Key。</div>' +
       '<button class="set-btn sec" data-custom="privacy_amap">查看高德地图开放平台隐私权政策</button>' +
       '<label style="display:block;padding:12px 0"><input type="checkbox" id="amapConsent"> 我已阅读并同意上述隐私权政策</label>' +
-      '<div class="set-input-row"><input class="set-inp" id="inpAndroidKey" placeholder="填入高德 Android 平台 Key" value="' + escHtml(cfgState.amap_android_key) + '">' +
+      '<div class="set-input-row"><input class="set-inp" id="inpAndroidKey" placeholder="' + sdkKeyPh + '" value="' + escHtml(cfgState.amap_android_key) + '">' +
       '<button class="set-btn" data-custom="save_android_key">保存</button></div></div></div>' +
       '<div class="set-sec">高德 Web 3D 融合底图密钥（可选）</div><div class="set-group">' +
       '<div class="set-input-box"><div class="set-name">高德 3D 地图 Key（Web 端 JS API）</div><div class="set-desc">用于 SR 融合视角叠加高德 3D 矢量底图（可留空，不影响内置导航与纯 SR）</div>' +

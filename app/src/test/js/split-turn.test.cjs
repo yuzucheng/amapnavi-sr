@@ -397,3 +397,36 @@ test('menu displays version badge and OTA modal script parses cleanly',()=>{
  assert.ok(html.includes('Highway & Viaduct Cobra-Head Streetlight Poles'));
  assert.ok(!html.includes('十进一'));
 });
+test('SR total-route progress bar handles SDK, mid-trip, fallback, degraded total, reroute and traffic colors',()=>{
+ const env={window:{},clamp:(v,a,b)=>Math.min(Math.max(v,a),b)};
+ vm.runInNewContext(html.slice(html.indexOf('  function computeNavProgress('),html.indexOf('  function updateHudDom(')),env);
+ const np={total:0,srvTotal:0,trip:'',dest:'',lastRem:0,seenRem:false,prog:0};
+ // 1) Start frame before first remainDistM must stay at 0 (never jump to 100%)
+ assert.equal(env.computeNavProgress(np,{active:true,arrived:false,srTripKey:'1',destName:'A',totalDistM:10000,remainDistM:0}),0);
+ // 2) Normal SDK progression 0% -> 25% -> 50% -> 95% -> arrived
+ assert.equal(env.computeNavProgress(np,{active:true,arrived:false,srTripKey:'1',destName:'A',totalDistM:10000,remainDistM:10000}),0);
+ assert.ok(Math.abs(env.computeNavProgress(np,{active:true,arrived:false,srTripKey:'1',destName:'A',totalDistM:10000,remainDistM:7500})-0.25)<1e-6);
+ assert.ok(Math.abs(env.computeNavProgress(np,{active:true,arrived:false,srTripKey:'1',destName:'A',totalDistM:10000,remainDistM:5000})-0.50)<1e-6);
+ assert.ok(Math.abs(env.computeNavProgress(np,{active:true,arrived:false,srTripKey:'1',destName:'A',totalDistM:10000,remainDistM:500})-0.95)<1e-6);
+ assert.equal(env.computeNavProgress(np,{active:false,arrived:true,srTripKey:'1',destName:'A',totalDistM:10000,remainDistM:0}),1);
+ // 3) Stop nav resets cleanly
+ assert.equal(env.computeNavProgress(np,{active:false,arrived:false}),0);
+ assert.equal(np.total,0);
+ // 4) Mid-trip entry into standalone SR
+ assert.ok(Math.abs(env.computeNavProgress(np,{active:true,arrived:false,srTripKey:'2',destName:'B',totalDistM:10000,remainDistM:4000})-0.60)<1e-6);
+ // 5) Degraded source sending totalDistM === remainDistM every frame must NOT pin progress at 0
+ const npDeg={total:0,srvTotal:0,trip:'',dest:'',lastRem:0,seenRem:false,prog:0};
+ assert.equal(env.computeNavProgress(npDeg,{active:true,arrived:false,srTripKey:'',destName:'C',totalDistM:8000,remainDistM:8000}),0);
+ assert.ok(Math.abs(env.computeNavProgress(npDeg,{active:true,arrived:false,srTripKey:'',destName:'C',totalDistM:6000,remainDistM:6000})-0.25)<1e-6);
+ assert.ok(Math.abs(env.computeNavProgress(npDeg,{active:true,arrived:false,srTripKey:'',destName:'C',totalDistM:4000,remainDistM:4000})-0.50)<1e-6);
+ // 6) Legacy/C3 mode without totalDistM latches initial remainDistM
+ const npLeg={total:0,srvTotal:0,trip:'',dest:'',lastRem:0,seenRem:false,prog:0};
+ assert.equal(env.computeNavProgress(npLeg,{active:true,arrived:false,srTripKey:'',destName:'D',totalDistM:0,remainDistM:8000}),0);
+ assert.ok(Math.abs(env.computeNavProgress(npLeg,{active:true,arrived:false,srTripKey:'',destName:'D',totalDistM:0,remainDistM:2000})-0.75)<1e-6);
+ // 7) Dynamic traffic segments (no hardcoded fake yellow block)
+ assert.ok(html.includes('id="tbSegs"'));
+ assert.ok(!html.includes('flex:1; background:#f59e0b;'));
+ assert.equal(env.trafficStatusColor(1),'#16b978');
+ assert.equal(env.trafficStatusColor(2),'#f59e0b');
+ assert.equal(env.trafficStatusColor(3),'#ef4444');
+});
