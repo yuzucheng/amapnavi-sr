@@ -376,7 +376,7 @@ test('uturn camera tracks car continuously and rampRoad never hooks back before 
  // 140m ahead on a right-curving ramp must curve right, never hook back left to x=0
  assert.ok(out.pt(140,0).x > 10);
  const lbl={};
- vm.runInNewContext(html.slice(html.indexOf('  function validRoadLabel('),html.indexOf('  function drawPavementRoadName(')),lbl);
+ vm.runInNewContext(html.slice(html.indexOf('  function validRoadLabel('),html.indexOf('  function drawAsphaltChar(')),lbl);
  assert.equal(lbl.validRoadLabel('京港澳高速'),'京港澳高速');
  assert.equal(lbl.validRoadLabel('当前道路'),'');
  assert.equal(lbl.validRoadLabel('左转'),'');

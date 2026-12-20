@@ -3408,93 +3408,87 @@
     if(/^(当前道路|沿当前道路行驶|点击搜索目的地|无名道路|内部道路|未知道路|导航中|直行|左转|右转|左转掉头|右转掉头|向左前方行驶|向右前方行驶|向左后方行驶|向右后方行驶|靠左行驶|靠右行驶|进入环岛|驶出环岛|到达目的地|前方收费站|进入隧道|进入服务区)$/.test(s))return '';
     return s.length>12 ? s.slice(0,11)+'…' : s;
   }
-  function drawPavementRoadName(cam,road,text,zCenter,laneOff,alpha){
-    if(!text || alpha<.04)return;
-    var p0=road.proj(zCenter,laneOff,.04,cam);
-    var p1=road.proj(zCenter+8,laneOff,.04,cam);
-    if(!p0 || !p1)return;
-    if(p0.x<12 || p0.x>W-12 || p0.y<36 || p0.y>H-52)return;
-    var dx=p1.x-p0.x, dy=p1.y-p0.y, segLen=Math.hypot(dx,dy);
-    if(segLen<4)return;
-    var fs=clamp(p0.s*.36,10,13.5);
+  // Draw flat 3D road-surface lettering directly onto asphalt along a sampled world spine.
+  // Characters advance from near (closest to ego) to far (ahead along the lane), with true
+  // perspective scaling and foreshortening so the text lies on the road instead of floating.
+  function drawAsphaltChar(p,pR,pF,ch,alpha,isExit){
+    if(!p || !pR || !pF || alpha<.04)return;
+    if(p.x<8 || p.x>W-8 || p.y<28 || p.y>H-42)return;
+    var rx=pR.x-p.x, ry=pR.y-p.y, pxW=Math.hypot(rx,ry);
+    var fx=pF.x-p.x, fy=pF.y-p.y, pxF=Math.hypot(fx,fy);
+    if(Math.max(pxW,pxF)<2.2 || Math.min(pxW,pxF)<0.5)return;
+    var horizStreet=Math.abs(fx)>Math.abs(fy)*1.35;
+    var fs, squash, ang;
+    if(horizStreet){
+      // Cross-street running left/right on screen: align text horizontally along street direction
+      fs=clamp(pxF*1.55,9.5,16);
+      squash=clamp((pxW/Math.max(1,pxF))*1.65,0.48,0.94);
+      ang=Math.atan2(fy,fx);
+    } else {
+      // Forward/vertical road, ramp or return lane: upright characters lying flat across the lane
+      fs=clamp(pxW*1.38,9.5,20);
+      squash=clamp((pxF/Math.max(1,pxW))*1.65,0.36,0.92);
+      ang=Math.atan2(ry,rx);
+    }
+    if(ang>Math.PI/2)ang-=Math.PI;
+    else if(ang<-Math.PI/2)ang+=Math.PI;
     ctx.save();
     ctx.globalAlpha=alpha;
-    ctx.font='700 '+fs.toFixed(1)+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.translate(p.x,p.y);
+    ctx.rotate(ang);
+    ctx.scale(1,squash);
+    ctx.font='800 '+fs.toFixed(1)+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
     ctx.textAlign='center';
     ctx.textBaseline='middle';
     ctx.lineJoin='round';
-    ctx.lineWidth=isNight?3.2:3.0;
-    ctx.strokeStyle=isNight?'rgba(9,16,28,0.88)':'rgba(255,255,255,0.92)';
-    ctx.fillStyle=isNight?'rgba(226,238,252,0.92)':'rgba(22,36,56,0.90)';
-    // Vertical Amap-style upright stacked lettering when road runs vertically on screen;
-    // angled horizontal lettering when road runs crosswise.
-    if(Math.abs(dy)>=Math.abs(dx)*1.15){
-      var chars=Array.from(text), stepPx=fs*1.12;
-      var ux=dx/segLen, uy=dy/segLen;
-      var totalSpan=(chars.length-1)*stepPx;
-      // Top-to-bottom reading order along the lane
-      var dir=uy<0?-1:1;
-      for(var ci=0;ci<chars.length;ci++){
-        var offset=(ci-(chars.length-1)*0.5)*stepPx*dir;
-        var cx=p0.x+ux*offset, cy=p0.y+uy*offset;
-        if(cy<32 || cy>H-48)continue;
-        ctx.strokeText(chars[ci],cx,cy);
-        ctx.fillText(chars[ci],cx,cy);
-      }
-    } else {
-      var ang=Math.atan2(dy,dx);
-      if(ang>Math.PI/2)ang-=Math.PI;
-      else if(ang<-Math.PI/2)ang+=Math.PI;
-      ctx.translate(p0.x,p0.y);
-      ctx.rotate(ang);
-      ctx.strokeText(text,0,0);
-      ctx.fillText(text,0,0);
-    }
+    ctx.lineWidth=isNight?3.2:2.8;
+    ctx.strokeStyle=isExit
+      ?(isNight?'rgba(6,44,28,0.88)':'rgba(255,255,255,0.92)')
+      :(isNight?'rgba(9,16,28,0.86)':'rgba(255,255,255,0.90)');
+    ctx.fillStyle=isExit
+      ?(isNight?'rgba(134,239,172,0.96)':'rgba(10,104,62,0.94)')
+      :(isNight?'rgba(241,247,255,0.94)':'rgba(24,39,60,0.88)');
+    ctx.strokeText(ch,0,0);
+    ctx.fillText(ch,0,0);
     ctx.restore();
   }
-  function drawRoadSignPill(x,y,tag,text,kind,alpha){
+  function drawPavementRoadName(cam,road,text,zStart,laneOff,alpha,charStepM,isExit,maxZ){
     if(!text || alpha<.04)return;
-    ctx.save();
-    ctx.globalAlpha=alpha;
-    var fs=W<420?11:12;
-    var tagFs=W<420?9.5:10.5;
-    ctx.font='700 '+fs+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    var tw=ctx.measureText(text).width;
-    var tagW=0;
-    if(tag){
-      ctx.font='800 '+tagFs+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      tagW=ctx.measureText(tag).width+10;
+    var chars=Array.from(text);
+    var stepM=charStepM||10.5;
+    var zLim=maxZ||175;
+    for(var ci=0;ci<chars.length;ci++){
+      var z=zStart+ci*stepM;
+      if(z<11 || z>zLim)continue;
+      var ca=alpha*smoothstep((z-11)/7)*smoothstep((zLim-z)/Math.min(34,Math.max(10,zLim*0.25)));
+      if(ca<.04)continue;
+      var p=road.proj(z,laneOff,.038,cam);
+      var pR=road.proj(z,laneOff+1.0,.038,cam);
+      var pF=road.proj(z+1.0,laneOff,.038,cam);
+      drawAsphaltChar(p,pR,pF,chars[ci],ca,isExit);
     }
-    var padX=8, gap=tag?5:0;
-    var w=padX*2+tagW+gap+tw, h=W<420?23:25;
-    var cx=clamp(x,w*0.5+8,W-w*0.5-8);
-    var cy=clamp(y,44,H-96);
-    var rx=cx-w*0.5, ry=cy-h*0.5;
-    var isExit=(kind==='exit');
-    var bg=isExit?(isNight?'rgba(8,88,54,0.92)':'rgba(10,112,68,0.94)')
-      :(isNight?'rgba(14,28,50,0.90)':'rgba(255,255,255,0.94)');
-    var border=isExit?'rgba(74,222,128,0.68)'
-      :(isNight?'rgba(96,165,250,0.58)':'rgba(37,99,235,0.45)');
-    var fg=isExit?'#f0fdf4':(isNight?'#f1f5f9':'#0f172a');
-    var tagBg=isExit?'rgba(255,255,255,0.18)':(isNight?'rgba(37,99,235,0.85)':'rgba(37,99,235,0.92)');
-    roundRect(ctx,rx,ry,w,h,7);
-    ctx.fillStyle=bg; ctx.fill();
-    ctx.strokeStyle=border; ctx.lineWidth=1.2; ctx.stroke();
-    var tx=rx+padX;
-    if(tag){
-      roundRect(ctx,tx,ry+3.5,tagW,h-7,4);
-      ctx.fillStyle=tagBg; ctx.fill();
-      ctx.font='800 '+tagFs+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      ctx.fillStyle='#ffffff';
-      ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.fillText(tag,tx+tagW*0.5,cy+0.5);
-      tx+=tagW+gap;
+  }
+  function drawArcPavementRoadName(cam,road,arc,text,dStart,alpha,charStepM,isExit){
+    if(!arc || !text || alpha<.04)return;
+    var chars=Array.from(text);
+    var stepM=charStepM||8.0;
+    // Check screen direction of the arc segment so horizontal left-going cross-streets
+    // still read naturally left-to-right while forward/vertical roads read near-to-far.
+    var q0=arc.sample(clamp(dStart,0,arc.totalL-2));
+    var q1=arc.sample(clamp(dStart+Math.max(stepM,chars.length*stepM*0.6),0,arc.totalL-1));
+    var s0=road.proj(q0.s,q0.l,.038,cam), s1=road.proj(q1.s,q1.l,.038,cam);
+    var flipHoriz=!!(s0 && s1 && Math.abs(s1.x-s0.x)>Math.abs(s1.y-s0.y)*1.2 && s1.x<s0.x);
+    for(var ci=0;ci<chars.length;ci++){
+      var idx=flipHoriz?(chars.length-1-ci):ci;
+      var d=dStart+ci*stepM;
+      if(d<0 || d>arc.totalL-3)continue;
+      var q=arc.sample(d);
+      var qF=arc.sample(Math.min(arc.totalL,d+1.0));
+      var p=road.proj(q.s,q.l,.038,cam);
+      var pR=road.proj(q.s-q.tl*1.0,q.l+q.ts*1.0,.038,cam);
+      var pF=road.proj(qF.s,qF.l,.038,cam);
+      drawAsphaltChar(p,pR,pF,chars[idx],alpha,isExit);
     }
-    ctx.font='700 '+fs+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.fillStyle=fg;
-    ctx.textAlign='left'; ctx.textBaseline='middle';
-    ctx.fillText(text,tx,cy+0.5);
-    ctx.restore();
   }
   function drawRoadLabels(cam,road,inter,ramp){
     var nav=target.nav||{};
@@ -3502,66 +3496,46 @@
     var enterName=validRoadLabel(nav.road);
     var paintZ=lanePaintDistance(cam,smooth.scrollZ,smooth.paintOffset);
     var exitFade=1-smoothstep(((cam.exitP||0)-0.38)/0.40);
-    // 1) Current road name painted onto an adjacent non-ego lane (wide near-mid pavement,
-    //    never colliding with the ego rainbow ribbon or far entering-road badge).
-    if(curName && smooth.turnDist<=6){
-      var off=road.rightOff+1.35, bestScore=1e9;
-      for(var li=0;li<road.lines.length-1;li++){
-        var mid=(road.lines[li].off+road.lines[li+1].off)*0.5;
-        var w=road.lines[li+1].off-road.lines[li].off;
-        if(w<2.5 || Math.abs(mid)<2.2)continue;
-        // Prefer the nearest adjacent non-ego lane (on ramp exit, prefer the side opposite the ramp)
-        var preferSign=ramp?-ramp.side:1;
-        var score=Math.abs(mid)+(mid*preferSign<0?1.2:0);
-        if(score<bestScore){bestScore=score;off=mid;}
-      }
-      var maxCurZ=58;
-      if(inter && inter.stopZ<72)maxCurZ=Math.min(maxCurZ,inter.stopZ-8);
-      if(ramp && ramp.splitZ<76)maxCurZ=Math.min(maxCurZ,ramp.splitZ-8);
-      if(maxCurZ>=16){
-        var step=44, baseZ=24-((paintZ%step+step)%step);
-        for(var k=0;k<3;k++){
-          var z=baseZ+k*step;
-          if(z<14 || z>maxCurZ)continue;
-          var a=smoothstep((z-14)/7)*smoothstep((maxCurZ-z+4)/11);
-          if(a>.06)drawPavementRoadName(cam,road,curName,z,off,a*0.90);
+    var isHw=target.roadClass==='highway'||target.roadClass==='expressway';
+    var straightEnter=!!(nav.active && enterName && enterName!==curName && !ramp &&
+      (!inter || !isTurningType(inter.turnType)) && nav.distM>18 && nav.distM<=380 && smooth.turnDist<=0);
+    // 1) Current road name painted flat onto EGO LANE pavement (off = 0),
+    //    reading near-to-far (bottom-to-top), ~2x wider spacing between chars & repeats.
+    if(curName && smooth.turnDist<=6 && !straightEnter){
+      var charsN=Array.from(curName).length;
+      var charStepM=10.5;
+      var spanM=(charsN-1)*charStepM;
+      var maxCurZ=145;
+      if(inter && inter.stopZ<155)maxCurZ=Math.min(maxCurZ,inter.stopZ-10);
+      if(ramp && ramp.splitZ<160)maxCurZ=Math.min(maxCurZ,ramp.splitZ-10);
+      if(maxCurZ>=18){
+        var repeatM=220;
+        var baseZ=20-((paintZ%repeatM+repeatM)%repeatM);
+        for(var k=0;k<2;k++){
+          var z0=baseZ+k*repeatM;
+          if(z0+spanM<14 || z0>maxCurZ-8)continue;
+          var a=smoothstep((maxCurZ-z0)/22);
+          if(a>.06)drawPavementRoadName(cam,road,curName,z0,0,a*0.92,charStepM,false,maxCurZ);
         }
       }
     }
-    // 2) Entering road name anchored on the target turning road, exit ramp, or straight transition.
+    // 2) Entering / exit road name painted flat on the target road / ramp / ahead ego lane.
     if(!nav.active || !enterName)return;
-    var isHw=target.roadClass==='highway'||target.roadClass==='expressway';
     if(ramp && road.turnArc && ramp.startZ<210){
-      var bp=ramp.sampleBranch(26,0);
-      var eOff=ramp.side>0?road.rightOff:road.leftOff;
-      var pRamp=road.proj(bp.s,eOff+bp.dl,0.55,cam);
-      if(pRamp){
-        var rAlpha=clamp((210-ramp.startZ)/40,0.35,1)*Math.max(exitFade,0.15);
-        var rTag=(nav.isExit||isHw)?'出口':'进入';
-        drawRoadSignPill(pRamp.x+ramp.side*14,pRamp.y-14,rTag,enterName,(nav.isExit||isHw)?'exit':'enter',rAlpha);
-      }
-      if(ramp.subFork && validRoadLabel(ramp.subFork.road)){
-        var sfPt=ramp.subFork.sample(36,0);
-        var pSub=road.proj(sfPt.s,eOff+sfPt.dl,0.55,cam);
-        if(pSub)drawRoadSignPill(pSub.x,pSub.y-10,'进入',validRoadLabel(ramp.subFork.road),'enter',0.82*exitFade);
-      }
+      var rAlpha=clamp((210-ramp.startZ)/40,0.45,1)*Math.max(exitFade,0.18);
+      var rText=((nav.isExit||isHw)?'出口 ':'进入 ')+enterName;
+      var rStart=Math.max(smooth.turnDist+14,road.turnArc.mouth+8);
+      drawArcPavementRoadName(cam,road,road.turnArc,rText,rStart,rAlpha*0.95,10.5,!!(nav.isExit||isHw));
     } else if(inter && isTurningType(inter.turnType) && road.turnArc && inter.stopZ<165 && exitFade>.05){
       var isU=(inter.turnType==='uturn'||inter.turnType==='right_uturn');
-      var anchorD=Math.min(road.turnArc.totalL-6,exitTangent(road.turnArc)+(isU?18:15));
-      var q=road.turnArc.sample(anchorD);
-      var pTurn=road.proj(q.s,q.l+(isU?(inter.turnType==='right_uturn'?2.2:-2.2):0),0.45,cam);
-      if(pTurn){
-        var tAlpha=clamp((165-inter.stopZ)/35,0.35,1)*exitFade;
-        var tTag=isU?'掉头':'进入';
-        drawRoadSignPill(pTurn.x,pTurn.y-(isU?4:14),tTag,enterName,'enter',tAlpha);
-      }
-    } else if(enterName!==curName && nav.distM>12 && nav.distM<=550 && smooth.turnDist<=0){
-      var zAhead=clamp(nav.distM,46,108);
-      var pAhead=road.proj(zAhead,0,0.55,cam);
-      if(pAhead){
-        var sAlpha=smoothstep((550-nav.distM)/120)*smoothstep((nav.distM-12)/18);
-        drawRoadSignPill(pAhead.x,pAhead.y-12,'进入',enterName,isHw?'exit':'enter',sAlpha*0.92);
-      }
+      var tAlpha=clamp((165-inter.stopZ)/35,0.45,1)*exitFade;
+      var tText=isU?('掉头 '+enterName):enterName;
+      var dStart=exitTangent(road.turnArc)+(isU?8:4);
+      drawArcPavementRoadName(cam,road,road.turnArc,tText,dStart,tAlpha*0.95,isU?9.0:5.4,false);
+    } else if(straightEnter){
+      var sAlpha=smoothstep((380-nav.distM)/80)*smoothstep((nav.distM-18)/20);
+      var zAhead=clamp(nav.distM*0.18,20,46);
+      drawPavementRoadName(cam,road,'进入 '+enterName,zAhead,0,sAlpha*0.94,10.5,isHw,175);
     }
   }
   function drawTrackedCameras(cam,road,ramp,inter,t){
@@ -6062,9 +6036,9 @@
         drawExitLeg(cam,road,egoPose,ramp,t,nextLeg?rawInter:null,nextLeg?rawRamp:null);
       }
 
+      drawRoadLabels(cam,road,inter,ramp);
       drawManeuverGuide(cam,road,inter,ramp,smooth.turnDist,following?1-following.settle:1,t);
       drawTrackedCameras(cam,road,ramp,inter,t);
-      drawRoadLabels(cam,road,inter,ramp);
       // Strict road-edge filter + true 1:1 Frenet lane alignment + non-overlap deduplication
       var cands = [];
       smooth.cars.forEach(function (sc) {
