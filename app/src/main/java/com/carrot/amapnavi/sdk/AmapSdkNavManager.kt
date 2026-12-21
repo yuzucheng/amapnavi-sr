@@ -9,6 +9,7 @@ import com.amap.api.location.AMapLocationClient
 import com.amap.api.location.AMapLocationClientOption
 import com.amap.api.maps.MapsInitializer
 import com.amap.api.navi.AMapNavi
+import com.amap.api.navi.AimlessModeListener
 import com.amap.api.navi.SimpleNaviListener
 import com.amap.api.navi.model.AMapNaviDriveComfort
 import com.amap.api.navi.model.AMapNaviDriveEvent
@@ -205,6 +206,48 @@ object AmapSdkNavManager {
     @Volatile private var activeCameraType: Int = -1
     @Volatile private var activeCameraDistM: Int = -1
     @Volatile private var activeCameraSpeedKph: Int = 0
+    // 智能巡航（电子狗 AimlessMode）状态：不开导航时自动接收高德实时电子眼拍照 & 拥堵路名
+    @Volatile var isCruising: Boolean = false
+        private set
+    @Volatile var cruiseCameraType: Int = -1
+        private set
+    @Volatile var cruiseCameraDistM: Int = -1
+        private set
+    @Volatile var cruiseCameraSpeedKph: Int = 0
+        private set
+    @Volatile var cruiseCameraAtMs: Long = 0L
+        private set
+    @Volatile var cruiseRoadName: String = ""
+        private set
+    @Volatile var cruiseCongestionStatus: Int = 0
+        private set
+    @Volatile var cruiseCongestionLenM: Int = 0
+        private set
+    @Volatile var cruiseCongestionAtMs: Long = 0L
+        private set
+
+    fun startCruiseIfIdle() {
+        if (isNavigating || isCruising) return
+        val navi = naviInstance ?: return
+        runCatching {
+            // 3 = CAMERA_AND_SPECIALROAD_DETECTED (电子眼 + 特殊道路设施 + 拥堵播报)
+            navi.startAimlessMode(3)
+            isCruising = true
+            Log.i(TAG, "Amap SDK AimlessMode cruise started (electronic camera + traffic)")
+        }.onFailure {
+            Log.w(TAG, "startAimlessMode failed: ${it.message}")
+        }
+    }
+
+    private fun stopCruise() {
+        if (!isCruising) return
+        isCruising = false
+        cruiseCameraType = -1
+        cruiseCameraDistM = -1
+        cruiseCameraSpeedKph = 0
+        cruiseCameraAtMs = 0L
+        runCatching { naviInstance?.stopAimlessMode() }
+    }
     @Volatile private var lastPolyPushMs: Long = 0L
     @Volatile private var pendingStartMode: Int = 0 // 0=仅算路预览, 1=算完直接GPS导航, 2=算完直接模拟导航
 
@@ -280,9 +323,12 @@ object AmapSdkNavManager {
             runCatching {
                 val navi = AMapNavi.getInstance(ctx)
                 navi.addAMapNaviListener(naviListener)
+                runCatching { navi.addAimlessModeListener(aimlessListener) }
                 naviInstance = navi
                 applyEnginePrefs(navi, AmapSdkConfig.readRoutePrefs(ctx))
+                runCatching { navi.startGPS() }
                 naviInited = true
+                startCruiseIfIdle()
                 Log.i(TAG, "AMapNavi initialized (ver=${runCatching { AMapNavi.getVersion() }.getOrDefault("?")})")
             }.onFailure {
                 // x86_64 模拟器缺少 arm64/armeabi-v7a 的 libAMapSDK_NAVI .so 时会抛 UnsatisfiedLinkError
@@ -646,7 +692,9 @@ object AmapSdkNavManager {
         syncSelectedPathGeometry(navi.naviPath)
 
         arrived=false
+        stopCruise()
         val mode = if (emulator) NaviType.EMULATOR else NaviType.GPS
+        if (!emulator) runCatching { navi.startGPS() }
         activeRouteGeneration += 1L
         resetSectionLimit()
         val started = runCatching { navi.startNavi(mode) }.getOrDefault(false)
@@ -713,6 +761,7 @@ object AmapSdkNavManager {
         }
         lastStatusMsg = if(finished)"已到达目的地" else "已退出导航"
         NaviV2Bridge.setSdkRoutePolyline(null)
+        startCruiseIfIdle()
         hostRef?.get()?.let { act ->
             mainHandler.post {
                 runCatching {
@@ -809,9 +858,11 @@ object AmapSdkNavManager {
 
     fun destroy() {
         stopNavigation(clearPlan = true)
+        stopCruise()
         runCatching { locationClient?.stopLocation() }
         runCatching { locationClient?.onDestroy() }
         locationClient = null
+        runCatching { naviInstance?.removeAimlessModeListener(aimlessListener) }
         runCatching { naviInstance?.removeAMapNaviListener(naviListener) }
         runCatching { AMapNavi.destroy() }
         naviInstance = null
@@ -995,6 +1046,11 @@ object AmapSdkNavManager {
         }
 
         override fun onStartNavi(type: Int) {
+            // AimlessMode 巡航模式也会触发 onStartNavi(CRUISE)，绝不能误判成正在路径导航！
+            if (type != NaviType.GPS && type != NaviType.EMULATOR) {
+                isCruising = true
+                return
+            }
             isNavigating = true
             isEmulatorMode = (type == NaviType.EMULATOR)
             emitState()
@@ -1113,7 +1169,7 @@ object AmapSdkNavManager {
         }
 
         override fun onNaviInfoUpdate(naviInfo: NaviInfo?) {
-            if(arrived)return
+            if (arrived || !isNavigating) return
             val info = naviInfo ?: return
             val navi = naviInstance
             val path = navi?.naviPath
@@ -1393,15 +1449,58 @@ object AmapSdkNavManager {
         }
 
         override fun notifyParallelRoad(parallelRoadType: Int) = Unit
-        override fun OnUpdateTrafficFacility(infos: Array<AMapNaviTrafficFacilityInfo>?) = Unit
-        override fun OnUpdateTrafficFacility(info: AMapNaviTrafficFacilityInfo?) = Unit
+        override fun OnUpdateTrafficFacility(infos: Array<AMapNaviTrafficFacilityInfo>?) {
+            handleCruiseCameras(infos)
+        }
+        override fun OnUpdateTrafficFacility(info: AMapNaviTrafficFacilityInfo?) {
+            if (info != null) handleCruiseCameras(arrayOf(info))
+        }
         override fun updateAimlessModeStatistics(stat: AimLessModeStat?) = Unit
-        override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) = Unit
+        override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) {
+            handleCruiseCongestion(info)
+        }
         override fun onPlayRing(type: Int) = Unit
         override fun onNaviRouteNotify(data: AMapNaviRouteNotifyData?) = Unit
         override fun onGpsSignalWeak(isWeak: Boolean) {
-            if (isWeak && isNavigating && !isEmulatorMode) notifyToast("GPS 信号较弱")
+            if (isWeak && isNavigating && !isEmulatorMode && currentSpeedKph > 5f) notifyToast("GPS 信号较弱")
         }
+    }
+
+    private val aimlessListener = object : AimlessModeListener {
+        override fun onUpdateTrafficFacility(infos: Array<AMapNaviTrafficFacilityInfo>?) {
+            handleCruiseCameras(infos)
+        }
+        override fun onUpdateAimlessModeElecCameraInfo(infos: Array<AMapNaviTrafficFacilityInfo>?) {
+            handleCruiseCameras(infos)
+        }
+        override fun updateAimlessModeStatistics(stat: AimLessModeStat?) = Unit
+        override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) {
+            handleCruiseCongestion(info)
+        }
+    }
+
+    private fun handleCruiseCameras(infos: Array<AMapNaviTrafficFacilityInfo>?) {
+        if (isNavigating) return
+        val now = System.currentTimeMillis()
+        val best = infos?.filterNotNull()
+            ?.filter { it.distance in 5..800 }
+            ?.minByOrNull { it.distance }
+        if (best != null) {
+            cruiseCameraType = best.broadcastType
+            cruiseCameraDistM = best.distance
+            cruiseCameraSpeedKph = best.limitSpeed.coerceAtLeast(0)
+            cruiseCameraAtMs = now
+        }
+    }
+
+    private fun handleCruiseCongestion(info: AimLessModeCongestionInfo?) {
+        if (isNavigating) return
+        if (info == null) return
+        val rn = info.roadName?.trim().orEmpty()
+        if (rn.isNotEmpty()) cruiseRoadName = rn
+        cruiseCongestionStatus = info.congestionStatus
+        cruiseCongestionLenM = info.length
+        cruiseCongestionAtMs = System.currentTimeMillis()
     }
 
     private fun recordSrLanes(bg:IntArray,fg:IntArray?,count:Int?){

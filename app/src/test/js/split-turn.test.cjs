@@ -502,3 +502,20 @@ test('next service area formatter, facility decoder, sorting and HUD wiring',()=
  assert.ok(html.includes('.sr-split .sapa-card'));
  assert.ok(!html.includes('.sr-split .sapa-card { display:none'));
 });
+test('V1.5.17 C3 HUD, gantry pillar outside emergency lane, all-road opposite lanes, offline service area',()=>{
+ assert.ok(!html.includes('data-act="lane_left"'),'left lane change button removed');
+ assert.ok(!html.includes('data-act="lane_right"'),'right lane change button removed');
+ assert.ok(!html.includes('data-act="speed_down"'),'-5 button removed');
+ assert.ok(!html.includes('data-act="speed_up"'),'+5 button removed');
+ assert.ok(!html.includes('id="c3InfoCard"'),'bottom-right C3 info box removed');
+ assert.ok(html.includes('id="btnOvtSq"') && html.includes('<button class="q-sq" id="btnRainbow"'),'rainbow toggle sits beside overtake toggle');
+ assert.ok(html.includes('.ego-speed { font-size: 46px;') && html.includes('.cruise-col b { display: block; font-size: 27px;'),'top-right speed and cruise numbers enlarged');
+ assert.ok(html.includes('var postROff=rOff + camEmgW*(1-narrow) + 1.15;'),'camera gantry right pillar outside road+emergency lane');
+ assert.ok(html.includes('var hasOpp = !inter && oppCnt > 0;'),'opposite carriageway rendered on any road with oppLanes');
+ assert.ok(html.includes('var offCurveProf = (!hasNavCurve && target.offline'),'offline 4m road curvature feeds far-road spline');
+ const env={window:{},clamp:(v,a,b)=>Math.min(Math.max(v,a),b)};
+ vm.runInNewContext(html.slice(html.indexOf('  function computeNavProgress('),html.indexOf('  function updateHudDom(')),env);
+ const offSa=env.normalizeServiceAreas({active:false,serviceAreas:[{name:'西渡服务区',distM:8400,offline:true}]});
+ assert.equal(offSa.length,1);
+ assert.equal(offSa[0].name,'西渡服务区');
+});

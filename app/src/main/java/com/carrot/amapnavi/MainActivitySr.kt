@@ -520,6 +520,18 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         fun openFullscreen() {
             runOnUiThread { openFullscreenOnMainDisplay() }
         }
+
+        @JavascriptInterface
+        fun getScreenOrientation(): String {
+            return getSrScreenOrientation()
+        }
+
+        @JavascriptInterface
+        fun toggleScreenOrientation(): String {
+            val next = if (getSrScreenOrientation() == "land") "port" else "land"
+            runOnUiThread { toggleSrScreenOrientation() }
+            return next
+        }
     }, "NavBridge")
 }
 

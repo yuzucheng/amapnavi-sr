@@ -39,6 +39,8 @@ object SrStateAssembler {
 
     private var laneChangeStartMs = 0L
     private var lastLcState = "off"
+    @Volatile private var lastOfflineQueryMs = 0L
+    @Volatile private var cachedOfflineHit: OfflineLaneDb.Hit? = null
 
     private val etaFmt = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.US)
@@ -241,8 +243,39 @@ object SrStateAssembler {
             else -> ""
         }
 
-        // ── 2. 周围车辆融合 (先组装供车道稳定器做邻车证明 & 遮挡免疫) ──
-        val carsJson = buildCarsArray(radar, modelV2, op, vEgoKph, leftBlind, rightBlind)
+        val curRoadName = act.naviState.szPosRoadName.orEmpty()
+        val code = if (AmapSdkNavManager.isNavigating) AmapSdkNavManager.srStep()?.roadCode else act.rawRoadType
+        val baseRoadClass = com.carrot.amapnavi.sdk.SrRoadContext.category(code)
+        val isElevatedBase = (baseRoadClass == "expressway") ||
+            curRoadName.contains("高架") || curRoadName.contains("立交") ||
+            curRoadName.contains("大桥") || curRoadName.contains("快速")
+        val isTrueHighwayBase = (baseRoadClass == "highway") ||
+            (!isElevatedBase && (act.bHighWay || curRoadName.contains("高速")))
+
+        // 离线精简地图引擎 V2 查询（每 500ms 更新一次，WGS-84 + 航向角，< 0.5ms；无手机定位时回落 C3 GPS）
+        val phoneFix = PhoneLocationClient.latestLoose(now)
+        val c3Gps = if (phoneFix == null) NaviV2Bridge.compactLatest("gpsLocationExternal", 3500L) else null
+        val qLat: Double? = phoneFix?.latitude ?: (c3Gps?.values?.get("latitude") as? Number)?.toDouble()
+        val qLon: Double? = phoneFix?.longitude ?: (c3Gps?.values?.get("longitude") as? Number)?.toDouble()
+        val qBearing: Float = phoneFix?.headingDeg?.toFloat() ?: c3Gps?.num("bearingDeg") ?: Float.NaN
+        if (qLat != null && qLon != null && (now - lastOfflineQueryMs) >= 500L) {
+            lastOfflineQueryMs = now
+            cachedOfflineHit = OfflineLaneDb.query(
+                latWgs = qLat,
+                lonWgs = qLon,
+                bearingDeg = qBearing,
+                speedKph = vEgoKph,
+                preferHighway = isTrueHighwayBase || vEgoKph >= 68f,
+            )
+        }
+        val offlineHit = if (qLat != null && qLon != null && (now - lastOfflineQueryMs) <= 3000L) cachedOfflineHit else null
+        val inTunnelPre = (act.nTBTTurnTypeMain == 16 && (act.naviState.nTBTDist in 0..45)) ||
+            curRoadName.contains("隧道") ||
+            (offlineHit?.isTunnel == true) ||
+            (offlineHit?.tunnelDistM == 0)
+
+        // ── 2. 周围车辆融合 (先组装供车道稳定器做邻车证明 & 遮挡免疫；传入 inTunnel 严滤隧道幽灵前车/侧车) ──
+        val carsJson = buildCarsArray(radar, modelV2, op, vEgoKph, leftBlind, rightBlind, inTunnelPre)
         val neighbors = ArrayList<SrLaneStabilizer.NeighborCar>(carsJson.length())
         for (ci in 0 until carsJson.length()) {
             val c = carsJson.optJSONObject(ci) ?: continue
@@ -251,6 +284,7 @@ object SrStateAssembler {
                     xRight = c.optDouble("x", 0.0).toFloat(),
                     zM = c.optDouble("z", 0.0).toFloat(),
                     vKph = c.optDouble("vKph", 0.0).toFloat(),
+                    isLidar = c.optString("src") == "lidar",
                 )
             )
         }
@@ -316,8 +350,8 @@ object SrStateAssembler {
         val yL1 = if (p1 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(1), 6f) else null
         val yR1 = if (p2 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(2), 6f) else null
         val yR3 = if (p3 > 0.25f) sampleXyzYAt(modelLaneLines?.getOrNull(3), 6f) else null
-        val yEdgeL = sampleXyzYAt(edges?.getOrNull(0), 10f)
-        val yEdgeR = sampleXyzYAt(edges?.getOrNull(1), 10f)
+        val yEdgeL = sampleXyzYAt(edges?.getOrNull(0), 6f) ?: sampleXyzYAt(edges?.getOrNull(0), 10f)
+        val yEdgeR = sampleXyzYAt(edges?.getOrNull(1), 6f) ?: sampleXyzYAt(edges?.getOrNull(1), 10f)
         val edgeStdL = edgeStds?.getOrNull(0) ?: 9f
         val edgeStdR = edgeStds?.getOrNull(1) ?: 9f
 
@@ -328,14 +362,50 @@ object SrStateAssembler {
             rightSolidEdge && effectiveNavCnt > 0 && navEgoHint != null && navEgoHint < effectiveNavCnt - 1 -> null
             else -> navEgoHint
         }
-        val curRoadName = act.naviState.szPosRoadName.orEmpty()
+        val isElevated = isElevatedBase || (offlineHit?.isBridge == true)
+        val offlineHighway = (offlineHit?.roadClass == 1)
+        val effectiveTrueHighway = isTrueHighwayBase || (!isElevated && offlineHighway)
+        val roadClass = when {
+            effectiveTrueHighway -> "highway"
+            baseRoadClass == "urban" && offlineHit?.roadClass == 3 -> "expressway"
+            else -> baseRoadClass
+        }
+        val hasEmergencyLane = if (effectiveTrueHighway && !inTunnelPre) {
+            offlineHit?.takeIf { it.roadClass == 1 }?.hasEmergencyLane ?: true
+        } else false
+
+        // 限速兜底：无导航限速时使用高德巡航电子眼限速或离线地图 V2 限速
+        val cruiseCamFresh = !sdkActive && (now - AmapSdkNavManager.cruiseCameraAtMs) in 0L..10_000L
+        val effectiveLimitKph = when {
+            limitKph >= 10f -> limitKph
+            cruiseCamFresh && AmapSdkNavManager.cruiseCameraSpeedKph in 20..150 -> AmapSdkNavManager.cruiseCameraSpeedKph.toFloat()
+            offlineHit != null && offlineHit.maxSpeedKph in 20..150 -> offlineHit.maxSpeedKph.toFloat()
+            else -> 0f
+        }
+
+        // 高德导航下发权威车道数时，自动写入本机离线自学习缓存（越开越准，下次不开导航也能离线查）
+        if (navCnt in 1..8 && vEgoKph >= 15f && qLat != null && qLon != null && qBearing.isFinite()) {
+            val rcCode = when (roadClass) {
+                "highway" -> 1
+                "expressway" -> 3
+                else -> 5
+            }
+            OfflineLaneDb.recordLearned(
+                latWgs = qLat,
+                lonWgs = qLon,
+                bearingDeg = qBearing,
+                lanes = navCnt,
+                roadClass = rcCode,
+                hasEmergency = hasEmergencyLane,
+            )
+        }
 
         val stab = SrLaneStabilizer.update(
             SrLaneStabilizer.Input(
                 nowMs = now,
                 navCnt = effectiveNavCnt,
                 navEgoIdxHint = guardedNavEgoHint,
-                isHighway = act.rawRoadType==0 || act.rawRoadType==6,
+                isHighway = effectiveTrueHighway || (roadClass == "expressway"),
                 generation=if(AmapSdkNavManager.isNavigating)AmapSdkNavManager.activeRouteGeneration else -1L,
                 manual=manualCnt in 1..6,
                 vEgoKph = vEgoKph,
@@ -354,35 +424,91 @@ object SrStateAssembler {
                 yR3 = yR3,
                 leftSolid = (leftLineType == 1),
                 rightSolid = (rightLineType == 1),
-                roadName = curRoadName,
+                roadName = curRoadName.ifEmpty { offlineHit?.roadName.orEmpty() },
+                hasEmergencyLane = hasEmergencyLane,
+                offlineCnt = offlineHit?.laneCount ?: 0,
             )
         )
         val resolvedLaneCount = stab.laneCount
         val resolvedEgoIdx = stab.egoLaneIdx
-        val laneArrows = if(navCnt==resolvedLaneCount)buildLaneArrows(nl, resolvedLaneCount) else JSONArray()
+        val laneArrows = when {
+            navCnt == resolvedLaneCount && navCnt > 0 -> buildLaneArrows(nl, resolvedLaneCount)
+            !sdkActive && offlineHit != null && offlineHit.turnLanes.isNotEmpty() ->
+                buildOfflineTurnArrows(offlineHit.turnLanes, resolvedLaneCount)
+            else -> JSONArray()
+        }
+
+        // 自车已在最左/最右道时，屏蔽护栏侧的激光盲区红车，杜绝“护栏变假车”误渲染
+        val filteredCarsJson = JSONArray()
+        for (ci in 0 until carsJson.length()) {
+            val c = carsJson.optJSONObject(ci) ?: continue
+            val isLidar = c.optString("src") == "lidar"
+            val role = c.optString("role")
+            if (isLidar && resolvedEgoIdx == 0 && role == "left") continue
+            if (isLidar && resolvedEgoIdx >= resolvedLaneCount - 1 && role == "right") continue
+            filteredCarsJson.put(c)
+        }
 
         // ── 5. 导航 TBT + 分叉再分叉 + 电子眼/区间测速 + 多相位红绿灯 ──
-        val navJson = buildNavInfoJson(act, carrotMan, carrotNavi, op)
-        val signalJson = buildSignalJson(act, carrotNavi)
+        val navJson = buildNavInfoJson(act, carrotMan, carrotNavi, op, offlineHit, now)
+        val signalJson = buildSignalJson(act, carrotNavi) ?: offlineHit?.takeIf { !sdkActive && it.signalDistM in 10..210 }?.let {
+            JSONObject().put("distM", it.signalDistM).put("mapped", true)
+        }
         val cameraJson = buildCameraJson(act, now)
 
         // ── 6. 超车 / 返回 / 预警状态 ─────────────────────────────
         val overtakeJson = buildOvertakeJson(act, selfdrive, leftBlinker, rightBlinker, leftBlind, rightBlind, aEgo)
 
-        val code=if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.srStep()?.roadCode else act.rawRoadType
-        val roadClass=com.carrot.amapnavi.sdk.SrRoadContext.category(code)
-        val hasEmergencyLane = (roadClass == "highway")
-        val isElevated = (roadClass == "expressway") ||
-            curRoadName.contains("高架") || curRoadName.contains("立交") ||
-            curRoadName.contains("大桥") || curRoadName.contains("快速")
+        // 找出过滤后的正前车供底部 C3 大信息栏展示
+        var leadDistM = -1f
+        var leadKph = -1f
+        for (ci in 0 until filteredCarsJson.length()) {
+            val c = filteredCarsJson.optJSONObject(ci) ?: continue
+            if (c.optString("role") == "lead1") {
+                leadDistM = c.optDouble("dRel", c.optDouble("z", -1.0)).toFloat()
+                leadKph = c.optDouble("vKph", -1.0).toFloat()
+                break
+            }
+        }
+        val offlineJson = offlineHit?.let { oh ->
+            JSONObject().apply {
+                put("ready", true)
+                put("roadClass", oh.roadClass)
+                put("oppLanes", oh.oppLaneCount)
+                put("roadName", oh.roadName)
+                put("maxSpeedKph", oh.maxSpeedKph)
+                put("isTunnel", oh.isTunnel)
+                put("isBridge", oh.isBridge)
+                put("tunnelDistM", oh.tunnelDistM)
+                put("tunnelLenM", oh.tunnelLenM)
+                put("tollDistM", oh.tollDistM)
+                put("tollName", oh.tollName)
+                put("exitDistM", oh.exitDistM)
+                put("exitName", oh.exitName)
+                put("signalDistM", oh.signalDistM)
+                put("curveDistM", oh.curveDistM)
+                put("curveRadiusM", oh.curveRadiusM)
+                put("curveSpeedKph", oh.curveSpeedKph)
+                put("forkSide", oh.forkSide)
+                put("forkDistM", oh.forkDistM)
+                put("curveValidM", round1(oh.aheadCurveValidM))
+                put("cruising", AmapSdkNavManager.isCruising)
+                if (oh.aheadCurveK.isNotEmpty() && oh.aheadCurveValidM >= 30f) {
+                    val arr = JSONArray()
+                    for (k in oh.aheadCurveK) arr.put(((k * 100000f).roundToInt() / 100000.0))
+                    put("curveK", arr)
+                }
+            }
+        }
 
         return JSONObject().apply {
             put("source", source)
             put("hz", round1(measuredHz))
-            put("isHighway", act.bHighWay)
+            put("isHighway", effectiveTrueHighway || act.bHighWay)
             put("roadClass", roadClass)
             put("hasEmergencyLane", hasEmergencyLane)
             put("isElevated", isElevated)
+            put("oppLaneCount", offlineHit?.oppLaneCount ?: 0)
             put("laneCount", resolvedLaneCount)
             put("egoLaneIdx", resolvedEgoIdx)
             put("laneWidthM", round2(stab.laneWidthM))
@@ -390,15 +516,20 @@ object SrStateAssembler {
             put("lanes", lanesJson)
             put("laneProbs", laneProbsJson)
             put("path", pathJson)
-            put("cars", carsJson)
+            put("cars", filteredCarsJson)
             put("nav", navJson)
             put("signal", signalJson ?: JSONObject.NULL)
             put("camera", cameraJson ?: JSONObject.NULL)
             put("overtake", overtakeJson)
+            put("offline", offlineJson ?: JSONObject.NULL)
             put("ego", JSONObject().apply {
                 put("vKph", round1(vEgoKph))
                 put("cruiseKph", round1(cruiseKph))
-                put("limitKph", round1(limitKph))
+                put("limitKph", round1(effectiveLimitKph))
+                put("leadDistM", if (leadDistM >= 0f) round1(leadDistM) else -1)
+                put("leadKph", if (leadKph >= 0f) round1(leadKph) else -1)
+                put("c3Ip", carrotManIp ?: naviSrvIp ?: "")
+                put("alertText", selfdrive?.str("alertText1").orEmpty())
                 val speed=carrotNavi?.map("speed")
                 val legacyOnline=(carrotMan?.int("activeCarrot") ?: 0)>1
                 val rx=if(!NaviV2Bridge.isNaviV2 && legacyOnline)carrotMan?.int("nRoadLimitSpeed")
@@ -594,6 +725,40 @@ object SrStateAssembler {
         return arr
     }
 
+    private fun buildOfflineTurnArrows(turnMasks: IntArray, laneCount: Int): JSONArray {
+        val arr = JSONArray()
+        if (turnMasks.isEmpty() || laneCount <= 0) return arr
+        val n = minOf(turnMasks.size, laneCount)
+        for (i in 0 until n) {
+            val m = turnMasks[i]
+            val hasL = (m and (OfflineLaneDb.TM_LEFT or OfflineLaneDb.TM_SLIGHT_LEFT)) != 0
+            val hasS = (m and OfflineLaneDb.TM_STRAIGHT) != 0
+            val hasR = (m and (OfflineLaneDb.TM_RIGHT or OfflineLaneDb.TM_SLIGHT_RIGHT)) != 0
+            val hasU = (m and OfflineLaneDb.TM_UTURN) != 0
+            val (icon, kind) = when {
+                hasS && hasL && hasR -> "↖↑↗" to "slr"
+                hasS && hasL && hasU -> "↶↖↑" to "slu"
+                hasS && hasL -> "↖↑" to "sl"
+                hasS && hasR -> "↑↗" to "sr"
+                hasL && hasR -> "←→" to "lr"
+                hasS && hasU -> "↶↑" to "su"
+                hasL && hasU -> "↶←" to "lu"
+                hasR && hasU -> "→↷" to "ru"
+                hasU -> "↶" to "uturn"
+                hasL -> "←" to "left"
+                hasR -> "→" to "right"
+                else -> "↑" to "straight"
+            }
+            arr.put(JSONObject().apply {
+                put("icon", icon)
+                put("kind", kind)
+                put("ok", true)
+                put("advised", false)
+            })
+        }
+        return arr
+    }
+
     private fun xyzToPairs(xyz: Map<String, Any?>): JSONArray {
         val xs = (xyz["x"] as? List<*>) ?: return JSONArray()
         val ys = (xyz["y"] as? List<*>) ?: return JSONArray()
@@ -644,6 +809,7 @@ object SrStateAssembler {
         vEgoKph: Float,
         leftBlind: Boolean,
         rightBlind: Boolean,
+        inTunnel: Boolean = false,
     ): JSONArray {
         val out = JSONArray()
         val seenTrackIds = HashSet<Int>()
@@ -685,7 +851,25 @@ object SrStateAssembler {
             val isRadarOnly = (lead["radar"] as? Boolean) == true
             val modelProb = (lead["modelProb"] as? Number)?.toFloat() ?: 0f
 
-            // 过滤护栏/路沿外侧的雷达幽灵车（仅对侧车生效，绝不过滤正前车 lead1！）
+            // 隧道幽灵车专项过滤（含正前车 lead1）：隧道拱顶/风机/金属桥架极易产生静止雷达回波与低光视觉误检
+            if (inTunnel && vEgoKph > 25f) {
+                val slowGhost = vLeadKph < 18f || (vEgoKph > 55f && vLeadKph < vEgoKph * 0.22f)
+                if (role == "lead1") {
+                    // 隧道内纯雷达无视觉强佐证的静止反射（排除近距 <24m 真实静止堵车且有视觉确认）
+                    if (isRadarOnly && modelProb < 0.55f && slowGhost && !(dRel < 24f && modelProb >= 0.40f)) return
+                    // 隧道低光纯视觉低置信度静止幽灵前车
+                    if (!isRadarOnly && modelProb < 0.62f && vLeadKph < 18f) return
+                } else {
+                    if (slowGhost && (!isRadarOnly || modelProb < 0.50f)) return
+                    if (isRadarOnly && modelProb < 0.45f && vLeadKph < 18f) return
+                }
+            }
+            // 高速巡航时过滤远距纯雷达龙门架/隧道口反射幽灵前车（仅过滤 dRel>32m 且无视觉佐证的静止目标，绝不误杀近距静止真车）
+            if (role == "lead1" && vEgoKph > 55f && isRadarOnly && modelProb < 0.25f && vLeadKph < 8f && dRel > 32f) {
+                return
+            }
+
+            // 过滤护栏/路沿外侧的雷达幽灵车（侧车生效）
             if (role != "lead1") {
                 val zSample = dRel.coerceIn(4f, 60f)
                 if (edgeStdL < 2.0f) {
@@ -759,9 +943,13 @@ object SrStateAssembler {
                 val ys = l0["y"] as? List<*>
                 val vs = l0["v"] as? List<*>
                 val d = (xs?.firstOrNull() as? Number)?.toFloat()
-                if (prob >= 0.45f && d != null && d in 1f..175f) {
+                val minVisionProb = if (inTunnel) 0.68f else 0.45f
+                if (prob >= minVisionProb && d != null && d in 1f..175f) {
                     val xRight = ((ys?.firstOrNull() as? Number)?.toFloat() ?: 0f)
                     val vKph = ((vs?.firstOrNull() as? Number)?.toFloat() ?: 0f) * 3.6f
+                    if (inTunnel && vEgoKph > 35f && vKph < 12f && prob < 0.80f) {
+                        // 隧道暗光视觉低速幽灵前车抑制
+                    } else {
                     hasRadarLead = true
                     out.put(JSONObject().apply {
                         put("id", "m_lead1")
@@ -772,6 +960,7 @@ object SrStateAssembler {
                         put("role", "lead1")
                         put("src", "c3")
                     })
+                    }
                 }
             }
         }
@@ -810,7 +999,20 @@ object SrStateAssembler {
             }
         }
 
-        // 四角激光雷达目标（mm → m，左右符号按角位强制对齐，杜绝路外漂移）
+        // 四角激光雷达目标（mm → m，左右符号按角位强制对齐，并按路沿边缘宽度过滤高速护栏/隔离带误报）
+        val modelLinesForLidar = modelV2?.listOfMaps("laneLines")
+        val modelProbsForLidar = modelV2?.floatList("laneLineProbs")
+        val lidarLeftBorder = if ((modelProbsForLidar?.getOrNull(1) ?: 0f) > 0.25f) {
+            sampleXyzYAt(modelLinesForLidar?.getOrNull(1), 6f) ?: -1.78f
+        } else -1.78f
+        val lidarRightBorder = if ((modelProbsForLidar?.getOrNull(2) ?: 0f) > 0.25f) {
+            sampleXyzYAt(modelLinesForLidar?.getOrNull(2), 6f) ?: 1.78f
+        } else 1.78f
+        val lidarEdgeL6 = if (edgeStdL < 1.55f) sampleXyzYAt(modelEdges?.getOrNull(0), 6f) else null
+        val lidarEdgeR6 = if (edgeStdR < 1.55f) sampleXyzYAt(modelEdges?.getOrNull(1), 6f) else null
+        val lidarGapL = lidarEdgeL6?.let { (lidarLeftBorder - it).coerceAtLeast(0f) }
+        val lidarGapR = lidarEdgeR6?.let { (it - lidarRightBorder).coerceAtLeast(0f) }
+
         fun addLidarCorner(
             id: String,
             online: Boolean,
@@ -827,10 +1029,18 @@ object SrStateAssembler {
             if (!isRear && (zM <= 0f || zM > 52f)) return
             val rawLat = xrelMm?.let { abs(it) / 1000f }
             if (rawLat != null && rawLat > 5.5f) return
+            // 边缘宽度 < 2.25m 说明该侧已贴护栏/路沿、物理上没有行车道 → 丢弃护栏激光误报幽灵车
+            if (isLeft && lidarGapL != null && lidarGapL < 2.25f) return
+            if (!isLeft && lidarGapR != null && lidarGapR < 2.25f) return
+            if (isLeft && lidarEdgeL6 != null && rawLat != null && -rawLat < lidarEdgeL6 - 0.10f) return
+            if (!isLeft && lidarEdgeR6 != null && rawLat != null && rawLat > lidarEdgeR6 + 0.10f) return
+            val targetVKph = (vEgoKph + (vrelKph ?: 0)).coerceAtLeast(0f)
+            // 隧道内墙壁反射过滤 + 高速巡航静止护栏柱过滤
+            if (inTunnel && vEgoKph > 20f && (vrelKph == null || targetVKph < 18f)) return
+            if (vEgoKph > 40f && vrelKph != null && targetVKph < 10f) return
             val latMag = if (rawLat != null && rawLat >= 1.6f) rawLat else 3.55f
             val xM = if (isLeft) -latMag else latMag
             val danger = blind || abs(zM) < 10f
-            val targetVKph = (vEgoKph + (vrelKph ?: 0)).coerceAtLeast(0f)
             out.put(JSONObject().apply {
                 put("id", id)
                 put("x", round2(xM))
@@ -855,6 +1065,8 @@ object SrStateAssembler {
         carrotMan: CompactFrame?,
         carrotNavi: CompactFrame?,
         op: OpState,
+        offlineHit: OfflineLaneDb.Hit? = null,
+        nowMs: Long = System.currentTimeMillis(),
     ): JSONObject {
         val ns = act.naviState
         val guide = RouteCompareState.guide
@@ -902,12 +1114,18 @@ object SrStateAssembler {
             ?: cleanRoadName(carrotMan?.str("szTBTMainText"))
             ?: if (active) "沿当前道路行驶" else "点击搜索目的地"
 
+        val cruiseRoad = if (!active && (nowMs - AmapSdkNavManager.cruiseCongestionAtMs) in 0L..15_000L) {
+            cleanRoadName(AmapSdkNavManager.cruiseRoadName)
+        } else null
         val curRoad = cleanRoadName(ns.szPosRoadName)
             ?: cleanRoadName(guide?.curRoadName)
             ?: cleanRoadName(carrotMan?.str("szPosRoadName"))
+            ?: cleanRoadName(offlineHit?.roadName)
+            ?: cruiseRoad
             ?: "当前道路"
 
-        val inTunnel = (act.nTBTTurnTypeMain == 16 && distM in 0..45) || curRoad.contains("隧道")
+        val offlineTunnelInside = (offlineHit?.isTunnel == true) || (offlineHit?.tunnelDistM == 0)
+        val inTunnel = (act.nTBTTurnTypeMain == 16 && distM in 0..45) || curRoad.contains("隧道") || offlineTunnelInside
 
         // 次级连续引导（分叉中再分叉 / 连续转弯预告）
         val nextDist = ns.nTBTDistNext ?: -1
@@ -1005,12 +1223,35 @@ object SrStateAssembler {
                             }
                         })
                     }
+                } else if (offlineHit != null && offlineHit.nextSapaDistM > 30 && offlineHit.nextSapaName.isNotEmpty()) {
+                    put(JSONObject().apply {
+                        put("name", offlineHit.nextSapaName)
+                        put("distM", offlineHit.nextSapaDistM)
+                        put("timeSec", (offlineHit.nextSapaDistM / 27.0).roundToInt().coerceAtLeast(10))
+                        put("type", 0)
+                        put("detail", 0)
+                        put("offline", true)
+                    })
                 }
             })
             put("etaText", etaText)
             put("lights", if (active) maxOf(act.nTotalTrafficCnt, act.nTrafficCnt, 0) else 0)
             put("isExit", isExit && !slip)
             put("inTunnel", inTunnel)
+            if (offlineHit != null && offlineHit.tunnelLenM > 0) {
+                put("tunnelLenM", offlineHit.tunnelLenM)
+            }
+            if (!active && offlineHit != null && offlineHit.tunnelDistM in 1..380) {
+                put("offlineTunnelDistM", offlineHit.tunnelDistM)
+            }
+            if (!active && offlineHit != null && offlineHit.tollDistM in 10..950) {
+                put("offlineTollDistM", offlineHit.tollDistM)
+                if (offlineHit.tollName.isNotEmpty()) put("offlineTollName", offlineHit.tollName)
+            }
+            if (!active && offlineHit != null && offlineHit.exitDistM in 15..950) {
+                put("offlineExitDistM", offlineHit.exitDistM)
+                if (offlineHit.exitName.isNotEmpty()) put("offlineExitName", offlineHit.exitName)
+            }
             put("nextTurn", if(slip) JSONObject.NULL else nextTurnJson ?: JSONObject.NULL)
         }
     }
@@ -1061,12 +1302,19 @@ object SrStateAssembler {
             val ns = act.naviState
             val d = ns.nSdiDist ?: -1
             val t = act.nSdiTypeMain
-            if (d !in 5..800 || t < 0) {
-                rawType = -1; rawDist = -1; rawSpeed = 0
-            } else {
+            val cruiseFresh = !AmapSdkNavManager.isNavigating &&
+                (nowMs - AmapSdkNavManager.cruiseCameraAtMs) in 0L..10_000L &&
+                AmapSdkNavManager.cruiseCameraDistM in 5..800
+            if (d in 5..800 && t >= 0) {
                 rawType = t
                 rawDist = d
                 rawSpeed = ns.nSdiSpeedLimit ?: 0
+            } else if (cruiseFresh) {
+                rawType = AmapSdkNavManager.cruiseCameraType.coerceAtLeast(0)
+                rawDist = AmapSdkNavManager.cruiseCameraDistM
+                rawSpeed = AmapSdkNavManager.cruiseCameraSpeedKph
+            } else {
+                rawType = -1; rawDist = -1; rawSpeed = 0
             }
         }
         if (rawType < 0 && sec == null) return null

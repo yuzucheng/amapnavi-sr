@@ -659,7 +659,9 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) receivePlace(intent)
         supportActionBar?.hide()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applySavedScreenOrientation()
         setContentView(R.layout.activity_main)
+        applyImmersiveFullscreen()
 
         Global.deviceId = getDeviceId(this)
         instance = this
@@ -672,6 +674,7 @@ class MainActivity : AppCompatActivity() {
         //导航下发模式：0=旧格式(7706 整包 NaviState，默认) / 1=Navi v2(7714)
         NaviV2Bridge.loadMode(this)
         startPhoneLocation()
+        lifecycleScope.launch(Dispatchers.IO) { OfflineLaneDb.init(applicationContext) }
 
         webView = findViewById(R.id.webViewSection)
         btnAppOverTake = findViewById(R.id.btnAppOverTake)
@@ -1227,6 +1230,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         instance = this
         overtakeUiActivityRef = java.lang.ref.WeakReference(this)
+        applyImmersiveFullscreen()
         bindSrSdkCallbacks()
         srSplit.resume()
         loadUserSettings()
@@ -1268,7 +1272,79 @@ class MainActivity : AppCompatActivity() {
         handlePendingMainAction()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveFullscreen()
+    }
+
+    internal fun applyImmersiveFullscreen() {
+        if (isEmbeddedHomeDisplay()) return
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val lp = window.attributes
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = lp
+            }
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false)
+                window.insetsController?.let { ic ->
+                    ic.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
+                    ic.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    )
+            }
+        }
+    }
+
+    private fun applySavedScreenOrientation() {
+        if (isEmbeddedHomeDisplay()) return
+        val mode = getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+            .getString("sr_screen_orient", "auto") ?: "auto"
+        val target = when (mode) {
+            "land" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "port" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (requestedOrientation != target) {
+            requestedOrientation = target
+        }
+    }
+
+    internal fun getSrScreenOrientation(): String {
+        val dm = resources.displayMetrics
+        return if (dm.widthPixels >= dm.heightPixels) "land" else "port"
+    }
+
+    internal fun toggleSrScreenOrientation(): String {
+        val isCurrentlyLand = getSrScreenOrientation() == "land"
+        val next = if (isCurrentlyLand) "port" else "land"
+        getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString("sr_screen_orient", next)
+            .apply()
+        requestedOrientation = if (next == "land") {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        applyImmersiveFullscreen()
+        srSplit.sync()
+        return next
+    }
+
     override fun onPause() {
+        OfflineLaneDb.flushLearned()
         srSplit.pause()
         pendingSrResume?.let { srWebView?.removeCallbacks(it) }
         pendingSrResume = null
