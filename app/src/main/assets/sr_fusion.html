@@ -1015,8 +1015,10 @@
   }
 
   /* ══ Split Screen (Left Amap Native Panel + Right Clean SR Pane) ══ */
-  .sr-split .top-left-col, .sr-split .nav-card, .sr-split .traffic-bar-wrap,
-  .sr-split .cam-pill, .sr-split .next-turn-pill, .sr-split .signal-pill, .sr-split .road-pill { display:none !important; }
+  .sr-split .top-left-col { display:flex;top:calc(48px + var(--safe-top));left:10px;right:auto;max-width:calc(100vw - 20px);pointer-events:none; }
+  .sr-split .signal-pill.show {display:inline-flex;align-self:flex-start;font-size:12px;padding:5px 9px;flex-wrap:wrap;max-width:calc(100vw - 22px)}
+  .sr-split .nav-card, .sr-split .traffic-bar-wrap,
+  .sr-split .cam-pill, .sr-split .next-turn-pill, .sr-split .road-pill { display:none !important; }
   .sr-split .adas-pill { top:10px; left:10px; right:auto; transform:none; font-size:11.5px; padding:4px 10px 4px 6px; max-width:44vw; }
   .sr-split .top-right-col { top:10px; right:10px; left:auto; align-items:flex-end; }
   .sr-split .speed-card { transform:scale(.90); transform-origin:top right; }
@@ -1042,6 +1044,57 @@
     .sr-split .speed-card { transform:scale(.74); }
   }
   @keyframes sheetUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@media(max-width:420px){.pill-dock .pd-btn{min-width:36px;padding:3px 4px}}
+  @media(max-width:350px){.pill-dock{max-width:calc(100vw - 22px);overflow-x:auto}.pill-dock #xzDock{order:-1}}
+  @media(max-width:520px){.poi-item{flex-wrap:wrap;gap:6px}.poi-item .poi-acts{margin-left:auto;max-width:100%;flex-wrap:wrap}.poi-item .poi-act-btn{padding:5px 7px}}
+  html.xzMap, html.xzMap body{background:transparent!important;transition:none!important}
+  html.xzMap body>:not(#xzBar){visibility:hidden!important}
+  html.xzMap #xzBar{bottom:6px;max-height:calc(100vh - 10px)}
+  #xzBar{position:fixed;z-index:2147483600;bottom:calc(74px + var(--safe-bottom,0px));left:50%;transform:translateX(-50%);width:min(378px,calc(100vw - 18px));max-height:calc(100vh - 94px);overflow:auto;box-sizing:border-box;padding:12px 14px 10px;border:1px solid #bceaff50;border-radius:23px;color:#fff;background:linear-gradient(125deg,rgba(11,38,69,.89),rgba(14,23,44,.77));backdrop-filter:blur(17px);-webkit-backdrop-filter:blur(17px);box-shadow:0 9px 34px #00193040;animation:xzIn .24s ease-out;pointer-events:auto}
+  .xzRow,.xzActions,.xzName,.xzPulse{display:flex;align-items:center;gap:12px}
+  .xzOrb{display:grid;place-items:center;position:relative;flex:0 0 43px;height:43px;background:radial-gradient(at 34% 18%,#efffff,#49e4fc 30%,#4171ff 63%,#803df6);border-radius:50%;box-shadow:0 0 14px #2d91ff80;animation:xzFloat 2.3s ease-in-out infinite}
+  .xzOrb:after{content:'';position:absolute;inset:-3px;border:1px solid #61e3ff90;border-radius:50%;animation:xzRing 1.9s ease-out infinite}
+  .xzOrb b{width:32px;height:22px;border-radius:45%;background:#0c2348;display:flex;align-items:center;justify-content:center;gap:7px}
+  .xzOrb b:before,.xzOrb b:after{content:'';width:4px;height:10px;border-radius:4px;background:#a5faff;box-shadow:0 0 6px #21e6ff;animation:xzBlink 3.7s infinite}
+  .xzName{color:#91ecff;font-size:13px;font-weight:700;gap:7px}.xzPulse{gap:2px;height:14px}.xzPulse i{background:#65dbff;width:2px;height:12px;border-radius:2px;animation:xzAudio .62s infinite alternate}.xzPulse i:nth-child(2n){animation-delay:-.4s}.xzPulse i:nth-child(3){animation-delay:-.22s}
+  #xzLabel,#xzChoices{font-size:14px;line-height:1.44;overflow-wrap:anywhere;margin-top:3px}#xzChoices{white-space:pre-line;color:#d3efff;font-size:13px;padding:4px 0}
+  .xzActions{justify-content:flex-end;gap:6px;margin-top:7px;flex-wrap:wrap}#xzBar button{color:white;background:#ffffff18;border:1px solid #ffffff22;font:inherit;font-size:12px;border-radius:22px;padding:6px 11px;min-height:30px}
+  #xzBar #xzTalk{background:#2174e8}#xzBar #xzExit{font-size:22px;line-height:1;padding:4px;width:32px;height:32px;align-self:flex-start}
+  #xzMeter{display:block;position:absolute;bottom:1px;left:12%;width:76%;height:3px;accent-color:#50eaff}
+  #xzDock.xzOn i{text-shadow:0 0 8px #37cfff}#xzDock span{display:block;font-weight:650;font-size:11px;line-height:12px}
+  body .pill-dock #xzDock i{display:block;font-size:23px;line-height:23px;margin:0}
+  body .pill-dock #xzDock{min-width:44px;min-height:42px;padding:2px 5px;justify-content:center;align-items:center;flex-direction:column}
+  .sr-split .pill-dock #xzDock{min-height:38px}
+  #xzDock.xzOn:after{position:absolute;top:4px;right:6px;content:'';height:5px;width:5px;background:#1ccba0;border-radius:50%}
+  @keyframes xzAudio{from{transform:scaleY(.2)}to{transform:scaleY(1)}}@keyframes xzBlink{0%,91%,98%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+  @keyframes xzRing{to{transform:scale(1.22);opacity:0}}@keyframes xzFloat{50%{transform:translateY(-3px)}}@keyframes xzIn{from{opacity:0;transform:translate(-50%,9px)}}
+  @media(prefers-reduced-motion:reduce){#xzBar,#xzBar *,#xzBar *:after,#xzBar *:before{animation:none!important}}
+  #xzBar[hidden],#xzBar [hidden],#xzEntry[hidden]{display:none!important}
+  #searchModal.route-mode .sheet > :not(.sheet-head):not(#routeActions):not(#sdkPlanBox){display:none!important}
+  #searchModal:not(.route-mode) #sdkPlanBox{display:none!important}
+  #searchModal.route-mode .sheet{width:min(730px,96vw);max-height:95vh;padding:10px 14px}
+  .route-mode #searchModalTitle{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+  .route-mode #xzEntry,.route-mode .sdk-plan-head{display:none}
+  .route-mode .sdk-route-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .route-mode .sdk-route-card{min-width:0;padding:6px}
+  .route-mode .sdk-go-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0 0;gap:5px}
+  .route-mode .sdk-go-btn{margin:0;min-width:0;padding:9px 2px}
+  .route-mode .sdk-plan-box{margin:0;padding:6px}
+  .route-mode .sdk-pref-row{margin-top:0}
+  @media(min-width:575px){
+    .route-mode .sdk-go-row{grid-template-columns:repeat(4,minmax(0,1fr))}
+  }
+  @media(max-height:390px){
+    .route-mode .sheet-head{margin:0}
+    .route-mode .sdk-pref-chip{padding:3px 6px}
+    .route-mode #routeActions{flex-wrap:nowrap;overflow:auto;margin:4px 0}
+    .route-mode #routeActions button{white-space:nowrap;flex-shrink:0}
+  }
+  #routeActions{display:none}
+  .route-mode #routeActions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  #routeActions button{margin:0;min-height:34px}
+  #routeActions [data-action="send"]{background:#087be8;color:white}
+  #simRate{position:fixed;top:calc(8px + var(--safe-top,0px));left:50%;transform:translateX(-50%);pointer-events:auto;z-index:35;background:#132b49e6;color:white;border:1px solid #ffffff38;border-radius:16px;font-size:13px;padding:7px 9px;max-width:120px}
 </style>
 </head>
 <body class="mode-fusion theme-day">
@@ -1121,6 +1174,9 @@
   </div>
 
   <!-- Lower-Left (RED BOX): Authentic Green Highway Service Area Card -->
+  <select id="simRate" hidden aria-label="模拟速度" onchange="window.NavBridge.sdkRate(Number(this.value))">
+<option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5">5×</option>
+  </select>
   <div class="sapa-card" id="sapaCard" title="点击展开沿途服务区或添加途经点"></div>
 
   <!-- Lower-Right (YELLOW BOX in Portrait / Bottom-Right baseline in Landscape & Split): Quick Toggles -->
@@ -1146,17 +1202,33 @@
       <button class="pd-btn" id="btnTheme" data-act="toggle_theme"><i>🌙</i>夜间</button>
       <button class="pd-btn orient-btn" id="btnOrient" data-act="toggle_orient"><i>⟳</i>横竖屏</button>
       <button class="pd-btn" data-act="open_search"><i>🔍</i>搜地点</button>
+      <button class="pd-btn" id="xzDock" data-act="xiaozhi" aria-label="小智语音助手"><i style="color:#268bff">✦</i><span>小智</span></button>
       <button class="pd-btn nav-stop" data-act="stop_route"><i>×</i>结束</button>
       <button class="pd-btn" data-act="close"><i>↩</i>退出</button>
     </div>
   </div>
 </div>
 
+<aside id="xzBar" hidden aria-live="polite" aria-label="小智对话">
+  <div class="xzRow">
+    <div class="xzOrb" aria-hidden="true"><b></b></div>
+    <div style="flex:1;min-width:0"><div class="xzName">小智 <span class="xzPulse"><i></i><i></i><i></i><i></i><i></i></span></div>
+    <div id="xzLabel"></div></div>
+    <button type="button" id="xzExit" aria-label="结束对话">×</button>
+  </div>
+  <div id="xzChoices" hidden></div>
+  <div id="xzNote" hidden style="font-size:12px;color:#b4eaff;margin-top:5px"></div>
+  <div class="xzActions">
+    <button id="xzWake" hidden></button><button id="xzTalk" hidden></button>
+  </div>
+  <progress id="xzMeter" hidden max="100"></progress>
+</aside>
 <!-- Destination Search & Built-in Amap SDK Route Planner Modal -->
 <div class="modal-backdrop top-align" id="searchModal">
   <div class="sheet">
     <div class="sheet-head">
       <div class="sheet-title" id="searchModalTitle">搜索目的地</div>
+      <button type="button" class="q-pill" style="margin-left:auto;margin-right:10px;color:#1686ef;font-weight:700" hidden id="xzEntry">✦ 小智</button>
       <button class="sheet-close" data-close="searchModal">✕</button>
     </div>
     <form class="search-form" id="searchForm">
@@ -1173,6 +1245,7 @@
       <button class="q-pill" data-q="停车场">🅿 停车场</button>
       <button class="q-pill" id="btnOpenC3Search">🌐 C3 搜索页</button>
     </div>
+    <div id="routeActions"></div>
     <div id="sdkPlanBox" class="sdk-plan-box" style="display:none;"></div>
     <div class="sec-label" id="poiLabel">搜索结果 / 历史目的地</div>
     <div class="poi-list" id="poiList"></div>
@@ -5021,7 +5094,6 @@
           ], 'rgba(255,255,255,0.78)');
         }
       });
-      drawSignalBar(cam,road,inter,lOff,rOff);
     }
 
     var fixtures=smooth.fixtures.items;
@@ -5809,6 +5881,8 @@
         ctx.restore();
       }
     }
+    // Draw overhead signals above pavement, route glow and horizon haze.
+    if(inter) drawSignalBar(cam,road,inter,lOff,rOff);
   }
 
   function roundRect(c, x, y, w, h, r) {
@@ -6121,6 +6195,9 @@
       else if (sig.rightRed > 0) parts.push('<span class="sig-item sig-red"><span class="sig-dot"></span>→ ' + sig.rightRed + 's</span>');
       if (sig.distM > 0) parts.push('<span class="sig-dist">' + Math.round(sig.distM) + 'm</span>');
       hudHtml(sp, parts.join('')); sp.classList.add('show');
+    } else if(sig && sig.mapped && Number.isFinite(sig.distM) && sig.distM>0 && sig.distM<200 &&
+        (!sig.stepKey || sig.stepKey===n.srStepKey) && !n.arrived) {
+      hudHtml(sp,'信号灯路口 · '+Math.round(sig.distM)+' m');sp.classList.add('show');
     } else sp.classList.remove('show');
 
     // Consecutive next-next turn pill ("随后右转 / 分叉再分叉", auto-stacked in .top-left-col)
@@ -6171,6 +6248,18 @@
     }
 
     // Next Highway Service Area Card (超紧凑高速绿牌：卡片内不显示“约多少时间”，展开后完整展示 ETA 与一键途经)
+    var ratePicker=document.getElementById('simRate');
+    if(ratePicker){
+      ratePicker.hidden=!(n.sdkActive && n.sdkEmulator && !n.arrived && window.NavBridge && window.NavBridge.sdkRate);
+      if(!ratePicker.hidden && document.activeElement!==ratePicker){
+        var base=Number(n.simBase)||75;
+        if(ratePicker.dataset.base!==String(base)){
+          ratePicker.dataset.base=String(base);
+          Array.from(ratePicker.options).forEach(function(opt){opt.textContent=opt.value+'× · '+base*Number(opt.value)+' km/h';});
+        }
+        ratePicker.value=String(n.simRate||1);
+      }
+    }
     var sapaEl = h.sapaCard;
     if (sapaEl) {
       var sapaList = normalizeServiceAreas(n);
@@ -7761,6 +7850,7 @@
     }
   }
   function closeModal(id) {
+    if(id==='searchModal' && window.xzDismiss)window.xzDismiss();
     document.getElementById(id).classList.remove('open');
     if (id === 'menuModal' && modalRefreshTimer) {
       clearInterval(modalRefreshTimer);
@@ -7801,6 +7891,7 @@
     }
     sdkSearchMode = 'dest';
     openSearchSheet();
+    if(sdkNavState && sdkNavState.dest)openRouteChoice(sdkNavState.dest,true);
   });
 
   var sapaCardEl = document.getElementById('sapaCard');
@@ -7854,6 +7945,9 @@
     if (act === 'toggle_mode') { window.setSrMode(viewMode === 'map' ? 'fusion' : 'map'); return; }
     if (act === 'toggle_overtake') { overtakeEnabled = !overtakeEnabled; target.overtake.enabled = overtakeEnabled; updateHudDom(true); }
     if (act === 'open_menu') { openModal('menuModal'); return; }
+    if (act === 'xiaozhi') {
+      document.getElementById('xzEntry').click();return;
+    }
     if (act === 'open_search') {
       sdkSearchMode = 'dest';
       openSearchSheet();
@@ -8147,11 +8241,13 @@
       }
       places.fav.forEach(function(p,i){out+=button('fav-'+i,'★ '+p.name)});
     }
+    if(!placeMenu && !settingPlace && typeof sdkNavState!=='undefined' && sdkNavState && sdkNavState.dest)out+=button('current','查看路线');
     shortcuts.innerHTML=out;
   }
   shortcuts.onclick=function(ev){
     var b=ev.target.closest('[data-place]');if(!b)return;
     var a=b.dataset.place;
+    if(a==='current'){openRouteChoice(sdkNavState.dest,true);return;}
     if(a==='paste'){window.NavBridge.pastePlace();return}
     if(a==='cancel')settingPlace=null;
     else if(a==='edit')placeEdit=!placeEdit;
@@ -8165,7 +8261,7 @@
       }
       if(placeEdit){placeMenu=p}
       else if(sdkSearchMode==='waypoint'){window.NavBridge.sdkAddWaypoint(JSON.stringify(p));sdkSearchMode='dest'}
-      else window.NavBridge.sdkPlanRoute(JSON.stringify(p),0);
+      else openRouteChoice(p);
     }else if(placeMenu){
       var next=Object.assign({},places);
       if(a==='fav'){
@@ -8199,12 +8295,55 @@
     sdkSearchMode='dest';openSearchSheet();
     var p=sharedPin(text);
     document.getElementById('searchInput').value=p?p.name:text.replace(/https?:\/\/\S+/ig,'').trim().slice(0,180);
-    sdkSearchItems=p?[p]:[];sdkSearchError='';renderSdkPoiList();
-    showHint(p?'请核对位置后点「去这里」':'请核对地址后搜索，短链接请改用地点名称',2600);
+    sdkSearchItems=p?[p]:[];sdkSearchError='';renderSdkPlanBox();renderSdkPoiList();
+    var keyword=document.getElementById('searchInput').value;
+    if(!p && keyword)triggerPoiSearch(keyword);
+    else if(p)openRouteChoice(p);else showHint('未识别链接，请复制地点名称或地址',2600);
   };
+  window.srFromPhone=function(p){
+    if(!p||!p.name)return;
+    window.xzDismiss && window.xzDismiss();
+    if(document.getElementById('menuModal').classList.contains('open'))closeModal('menuModal');
+    sdkSearchMode='dest';openSearchSheet();
+    document.getElementById('searchInput').value=p.name;
+    sdkSearching=false;sdkSearchItems=[p];sdkSearchError='';renderSdkPlanBox();renderSdkPoiList();
+    openRouteChoice(p);
+  };
+  var routePoint=null;
+  function openRouteChoice(point,existing){
+    if(document.activeElement && document.activeElement.blur)document.activeElement.blur();
+    if(window.xzDismiss)window.xzDismiss();
+    routePoint=point;
+    document.getElementById('searchModal').classList.add('route-mode');
+    document.getElementById('searchModalTitle').textContent='路线选择 · '+point.name;
+    var actions=document.getElementById('routeActions');
+    function draw(){
+      var fav=places.fav.some(function(f){return samePlace(f,point)});
+      actions.innerHTML=[['back','‹ 返回搜索'],['home',samePlace(places.home,point)?'取消家':'设为家'],
+        ['work',samePlace(places.work,point)?'取消公司':'设为公司'],['fav',fav?'移除常去点':'设为常去点'],
+        ['share','分享位置'],['send','发送地址']].map(function(a){
+        return '<button type="button" class="q-pill" data-action="'+a[0]+'">'+a[1]+'</button>';
+      }).join('');
+    }
+    draw();
+    actions.onclick=function(e){
+      var k=e.target.dataset.action;
+      if(!k)return;
+      if(k==='back'){openSearchSheet();return;}
+      if(k==='send'){window.NavBridge.boxSend(JSON.stringify(point));return;}
+      if(k==='share'){window.NavBridge.sharePlace(JSON.stringify(point));return;}
+      placeMenu=point;drawPlaces();shortcuts.querySelector('[data-place="'+k+'"]').click();draw();
+    };
+    var box=document.getElementById('sdkPlanBox');
+    box.style.display='';box.textContent='正在规划路线…';
+    document.getElementById('searchModal').querySelector('.sheet').scrollTop=0;
+    if(existing)renderSdkPlanBox();else window.NavBridge.sdkPlanRoute(JSON.stringify(point),0);
+  }
   function openSearchSheet() {
-    placeMenu=null;placeEdit=false;settingPlace=null;drawPlaces();
+    routePoint=null;
+    document.getElementById('searchModal').classList.remove('route-mode');
     pullSdkNavState();
+    placeMenu=null;placeEdit=false;settingPlace=null;drawPlaces();
     var title = document.getElementById('searchModalTitle');
     if (title) {
       title.textContent = sdkSearchMode === 'waypoint'
@@ -8226,6 +8365,10 @@
       box.innerHTML = '<div style="font-size:12px;line-height:1.5;color:#f59e0b;font-weight:700;">⚠ 尚未配置高德 Android 平台 Key</div>' +
         '<div style="font-size:11px;color:var(--muted);margin-top:3px;">请到「菜单 → 设备与密钥」填入免费个人 Android Key（包名 ' + escHtml(st.packageName) + '），或安装高德车机版兜底。</div>';
       return;
+    }
+    if(!routePoint){box.style.display="none";return;}
+    if(!samePlace(routePoint,st.dest)){
+      box.style.display='';box.textContent=st.lastError || '正在规划路线…';return;
     }
     var hasPlan = !!(st.dest || (st.waypoints && st.waypoints.length) || st.calculating || st.navigating || st.lastError);
     if (!hasPlan) { box.style.display = 'none'; return; }
@@ -8257,7 +8400,7 @@
       '<button type="button" class="sdk-pref-chip' + (p.innerVoice ? ' on' : '') + '" data-sdk-pref="innerVoice">' + (p.innerVoice ? '🔊 语音开' : '🔇 语音关') + '</button>' +
       '</div>';
     // 多备选路线卡片
-    var routes = st.routes || [];
+    var routes = st.calculating ? [] : (st.routes || []);
     if (routes.length) {
       html += '<div class="sdk-route-grid">';
       routes.forEach(function (rt) {
@@ -8328,9 +8471,8 @@
         '<div class="poi-name">' + escHtml(p.name) + (distTxt ? (' <span class="poi-dist">' + distTxt + '</span>') : '') + '</div>' +
         '<div class="poi-addr">' + escHtml(sub) + '</div></div>' +
         '<div class="poi-acts">' +
-        (settingPlace?'':'<button type="button" class="poi-act-btn" aria-label="常用地点和分享" data-place-menu="'+i+'">···</button>' +
-        '<button type="button" class="poi-act-btn" data-sdk-wp="' + i + '">+途经</button>') +
-        '<button type="button" class="poi-act-btn primary" data-sdk-dest="' + i + '">' + (settingPlace?'选这里':sdkSearchMode === 'waypoint' ? '加途经' : '去这里') + '</button>' +
+        (settingPlace?'':'<button type="button" class="poi-act-btn" data-sdk-wp="' + i + '">+途经</button>') +
+        '<button type="button" class="poi-act-btn primary" data-sdk-dest="' + i + '">' + (settingPlace?'选这里':sdkSearchMode === 'waypoint' ? '加途经' : '到这里') + '</button>' +
         '</div></div>';
     }).join('');
   }
@@ -8366,7 +8508,7 @@
     sdkSearching = false;
     sdkSearchItems = (res && Array.isArray(res.items)) ? res.items : [];
     sdkSearchError = (res && res.error) ? res.error : '';
-    renderSdkPoiList();
+    renderSdkPlanBox();renderSdkPoiList();
   };
 
   renderSdkPoiList();
@@ -8376,9 +8518,380 @@
     if(sharedPin(text))window.receivePlace(text);else triggerPoiSearch(text);
   });
 
+  // XiaoZhi v1. The native bridge keeps audio and credentials out of the WebView.
+  (function () {
+    var B=window.NavBridge;
+    if(!B || !B.xzAction) return;
+    function el(id){return document.getElementById(id);}
+    function native(op,arg){B.xzAction(op,String(arg||''));}
+    var bar=el('xzBar'), label=el('xzLabel'), talk=el('xzTalk'), entry=el('xzEntry');
+    var official=true,phase='idle',sid='',deadline,searchTimer,pending,items=[],expires=0,turn='',ready=false;
+    var calls=new Set(), peakSeen=false, wake=false, interrupted=false, allowAudio=false;
+    var autoWake=true,foreground=true,armTimer,blocked=false,otherMic=false;
+    try{autoWake=window.localStorage.getItem('srAutoWake')!=='off';}catch(e){}
+    function toggleWake(on){
+      clearTimeout(armTimer);
+      if(!B.xzWake||wake===on)return;
+      wake=on;el('xzDock').classList.toggle('xzOn',on);B.xzWake(on);
+    }
+    function arm(delay){
+      clearTimeout(armTimer);
+      if(!B.xzWake||!autoWake||!foreground||blocked||otherMic||wake||phase!=='idle')return;
+      armTimer=setTimeout(function(){
+        if(autoWake&&foreground&&!otherMic&&!blocked&&phase==='idle')toggleWake(true);
+      },delay||500);
+    }
+    function wakeButton(){el('xzWake').textContent=autoWake?'关闭唤醒':'开启唤醒';}
+    function choices(text){el('xzChoices').textContent=text;el('xzChoices').hidden=!text;}
+    entry.hidden=false;wakeButton();
+    function display(text){label.textContent=String(text||'').slice(0,160);}
+    function canInterrupt(s){return s==='speak'||s==='wait'||s==='localSpeech';}
+    function interruptMonitor(){
+      if(phase==='localSpeech'&&foreground&&!otherMic)native('localMonitor');
+    }
+    var activation='';
+    function state(s,text,button,ms){
+      toggleWake(false);
+      if(s==='localRetry'||s==='retry'){clearTimeout(localTimer);ms=5200;}
+      clearTimeout(deadline); phase=s; if(bar.hidden)native('bubble','1');bar.hidden=false;
+      display(text);talk.textContent=button||'';talk.hidden=!button;
+      var note=el('xzNote');
+      note.textContent=activation || (canInterrupt(s)?'直接说话即可打断':(s==='listen'?'小智云端语音':''));
+      note.hidden=!note.textContent;
+      interruptMonitor();
+      el('xzMeter').hidden=s!=='listen' && !(s==='local'&&B.xzWake);
+      el('xzWake').hidden=!B.xzWake||!['local','localRetry','listen','retry','speak','wait'].includes(s);
+      if(ms)deadline=setTimeout(function(){if(s==='retry'||s==='localRetry'||s==='listen')finish();else if(s==='opening')fallback('连接超时，仍可说导航指令');else finish(s==='listen'?'长时间没有听到语音，已停止':'等待超时，点按重试');},ms);
+    }
+    function finish(reason){
+      toggleWake(false);activation='';interrupted=false;clearTimeout(localTimer);lastQuery='';page=1;afterSpeech=false;
+      if(pending){sdkSearching=false;renderSdkPoiList();}
+      clearTimeout(deadline);clearTimeout(searchTimer);pending=null;items=[];sid='';turn='';calls.clear();
+      chosen=null;ready=false;allowAudio=false;phase='idle';native('end');if(!bar.hidden)native('bubble','0');bar.hidden=true;
+      choices('');if(reason)state('retry',reason,'重试');else arm();
+    }
+    function send(m){if(sid)m.session_id=sid;native('send',JSON.stringify(m));}
+    function start(){
+      finish();official=true;
+      state('opening','正在连接小智…','',8500);native('open');
+    }
+    function fallback(reason){
+      finish();official=false;activation=reason;
+      localListen('我在，请说导航指令。');
+    }
+    function listen(interrupt){
+      if(!sid||!ready)return;
+      toggleWake(false);
+      if(interrupt){
+        interrupted=true;native('flush');send({type:'abort'});
+        if(pending){clearTimeout(searchTimer);pending=null;sdkSearching=false;renderSdkPoiList();}
+      }
+      directReply=null;allowAudio=true;peakSeen=false;turn='';
+      state('listen','我在，请说。','',22000);
+      send({type:'listen',state:'start',mode:'auto'});native('mic');
+    }
+    function interrupt(){
+      if(!canInterrupt(phase))return;
+      toggleWake(false);
+      if(official)listen(true);
+      else {native('localCancel');localListen('我在，请说。');}
+    }
+    entry.onclick=function(){if(phase==='idle'||phase==='retry')start();else interrupt();};
+    el('xzExit').onclick=function(){finish();};
+    talk.onclick=function(){
+      if(official){if(phase==='retry')start();return;}
+      if(phase==='local'||phase==='localWait'){finish();return;}
+      native('localCancel');localListen();
+    };
+    el('xzWake').onclick=function(){
+      autoWake=!autoWake;blocked=false;
+      try{window.localStorage.setItem('srAutoWake',autoWake?'on':'off');}catch(e){}
+      wakeButton();finish();
+    };
+    var lastQuery='',page=1,localId=0,afterSpeech=false,localTimer,localMethod='';
+    function localListen(hint){
+      clearTimeout(localTimer);
+      if(official)return;
+      turn='';ready=true;allowAudio=true;sid='local';peakSeen=false;
+      state('local',hint||'请说目的地，例如「导航到附近的火车站」','停止',21000);
+      native('localListen');
+    }
+    function sayLocal(text,prompt,next){
+      if(official)return;
+      afterSpeech=next;
+      state('localSpeech',prompt==='choose'?'请说第几个':text,'',23000);
+      native('localSpeak',JSON.stringify({text:text,prompt:prompt}));
+    }
+    function localCall(name,args){
+      if(name!=='routes')choices('');localMethod=name;
+      state('localWait','正在查询高德…','取消',13000);
+      handle({id:++localId,method:'tools/call',params:{name:'navigation.'+name,arguments:args||{}}});
+    }
+    function answer(value,bad){
+      if(bad){native('localCancel');state('localRetry',String(value),'重试');return;}
+      if(value.candidates){
+        var list=value.candidates;
+        if(!list.length){sayLocal('没找到匹配地点，请换个名称。','retry',true);return;}
+        var names=list.map(function(p){return p.index+'，'+p.name.slice(0,20);});
+        choices(names.join('\n'));sayLocal(names.join('。')+'。请说第几个。','choose',true);
+      }else if(value.planning){
+        sayLocal('正在规划前往'+value.planning+'的路线。请核对后说开始导航。','confirm',true);
+      }else if(Array.isArray(value)){
+        var opts=value.slice(0,3).map(function(r){return '路线'+r.index+'，约'+Math.ceil(r.seconds/60)+'分钟';});
+        sayLocal(opts.join('。')+'。确认后请说开始导航。','confirm',true);
+      }else if(localMethod==='start'){state('localWait','正在启动导航…','');}
+      else {sayLocal(String(value),'selected',false);}
+    }
+    // Only an explicit current utterance can stop navigation or transfer a place.
+    var directReply=null;
+    function control(raw){
+      var t=String(raw||'').replace(/[，。？！、,.!?\s]/g,'').replace(/^(?:你好小智|小智|请|麻烦|帮我|给我|把)+/,'').replace(/(?:吧|一下)$/,'');
+      if(!t||/^(别|不要|不用|暂不|不想)/.test(t))return null;
+      var split=/^(地图全屏|只看地图|只显示地图|关闭[ＳS]R|隐藏[ＳS]R|只看高德)$/i.test(t)?'mapOnly':
+        /^((SR|实景)全屏|只看(SR|实景)|只显示SR|隐藏地图|关闭地图)$/i.test(t)?'srOnly':
+        /^(对调|交换|互换|左右对调|上下对调)(窗口|位置|分屏|地图和SR)?$/i.test(t)?'swap':
+        /^(恢复分屏|打开分屏|恢复默认分屏)$/.test(t)?'restore':
+        /^(放大地图|地图大一点|扩大地图窗口)$/.test(t)?'moreMap':
+        /^(放大SR|缩小地图|地图小一点|扩大SR窗口)$/i.test(t)?'moreSr':null;
+      if(split){native('split',split);return '已提交画面调整';}
+      var theme=t.match(/^(?:切换到|打开|切换|开启|使用|改成)?(白天|白昼|日间|夜间|黑夜|深色|自动)(?:模式|主题)$/);
+      if(theme){applyThemePref(theme[1]==='自动'?'auto':/夜|深/.test(theme[1])?'night':'day',true);return '已切换显示模式';}
+      if(/^(打开|开启|关闭|关掉)彩虹(之路|路径|路线|路)?$/.test(t)){
+        rainbowPath=!/^关/.test(t);updateHudDom(true);return rainbowPath?'已打开彩虹之路':'已关闭彩虹之路';
+      }
+      pullSdkNavState();
+      var nav=sdkNavState||{};
+      var send=t.match(/^(?:将|把)?(?:第([一二两三123])个|这个|当前|选中)?(?:地点|位置|目的地)?(?:发送|发|传|推送)(?:到|给)(?:我的)?(?:车机|盒子|车上)$/);
+      if(send){
+        if(!B.boxSend)return '当前设备不支持发送';
+        var pos=send[1], n=pos?({'一':1,'二':2,'两':2,'三':3}[pos]||Number(pos)):0;
+        var poi=n?(Date.now()<=expires&&items[n-1]):(chosen||(!items.length&&nav.dest));
+        if(!poi||!Number.isFinite(poi.lat)||!Number.isFinite(poi.lon))return '请先选定地点，或说第几个发到车机';
+        B.boxSend(JSON.stringify(poi));return '请选择接收设备';
+      }
+      if(/^(关闭导航语音|关闭语音播报|关闭播报|导航静音|静音|打开导航语音|打开语音播报|开启语音播报|打开播报|恢复播报|取消静音)$/.test(t)){
+        var on=/^(打开|开启|恢复|取消)/.test(t);
+        if(!nav.prefs||typeof nav.prefs.innerVoice!=='boolean')return '暂时没有取得播报状态';
+        if(nav.prefs.innerVoice!==on)B.sdkToggleVoice();
+        return on?'已请求恢复导航播报':'已请求导航静音';
+      }
+      var op=/^(停止|退出|结束|取消|关闭)(当前)?导航$/.test(t)?'sdkStopNav':
+        /^(重新规划|重新算路|重新规划路线|重新规划路径|重新规划导航)$/.test(t)?'sdkRecalcRoute':
+        /^(切换主辅路|切换辅路|切换主路|切换平行路)$/.test(t)?'sdkSwitchParallelRoad':
+        /^(播报|查看|查询|读一下)?(前方|实时)?路况(怎么样|如何)?$/.test(t)?'sdkReadTraffic':null;
+      if(op){
+        if(!nav.navigating)return '当前没有正在进行的导航';
+        if(!B[op])return '本机暂不支持此操作';
+        B[op]();return '已向高德提交请求';
+      }
+      if(/^(回家|去公司|回公司|导航回家|导航去公司|导航到公司|导航到家)$/.test(t)){
+        var saved=places[t.includes('家')?'home':'work'];
+        if(!saved)return '请先在搜索页设置家或公司';
+        if(!nav.hasKey)return '请先设置高德 Key';
+        chosen=saved;items=[];expires=Date.now()+90000;B.sdkPlanRoute(JSON.stringify(saved),0);
+        return '正在规划前往'+saved.name+'的路线，请核对后说开始导航';
+      }
+      return null;
+    }
+    function parseLocal(raw){
+      var t=String(raw||'').replace(/[，。？！、,.!?\s]/g,'').replace(/^你好小智/,'').replace(/^导航道/,'导航到');
+      turn=t;
+      if(!t){state('localRetry','没有听清，请再说一次','再说一次');return;}
+      var handled=control(t);
+      if(handled){sayLocal(handled,'selected',!!chosen);return;}
+      if(/^(取消|不用了|不要|算了|停止|退出|关闭小智|再见)$/.test(t)){finish();return;}
+      if(/^(别|不要|不用|取消|暂不|不想)/.test(t)){state('localRetry','没有执行操作','重新说');return;}
+      if(/^(开始导航|确认出发|现在出发|开始吧|走吧)$/.test(t)){localCall('start');return;}
+      if(/放大地图|地图大一点|地图放大|缩小[手视]图/.test(t)){localCall('split',{action:'moreMap'});return;}
+      if(/缩小地图|地图小一点|放大SR/i.test(t)){localCall('split',{action:'moreSr'});return;}
+      if(/恢复分屏/.test(t)){localCall('split',{action:'restore'});return;}
+      if(chosen && /路线|多久/.test(t)){
+        var ri=t.match(/第?([一二三123])条/);localCall('routes',ri?{index:numberOf(ri[1])}:{});return;
+      }
+      if(/换一批|下一页|上一页/.test(t)&&lastQuery){
+        page=Math.max(1,Math.min(5,page+(/上一页/.test(t)?-1:1)));
+        localCall('search',{keyword:lastQuery,page:page});return;
+      }
+      function numberOf(s){return {'一':1,'二':2,'两':2,'三':3}[s]||Number(s);}
+      var match=t.match(/^(?:去|选|选择|就去|导航到|添加|把)?第?([一二两三123])(?:个|家|项|处|条)?(?:吧|作为途经点|设为途经点|不走高速|避免收费|躲避拥堵)?$/);
+      var nearest=/^(去|选|就去|导航到)?最近的?(一个|那个)?$/.test(t);
+      if(match||nearest){
+        var index=match?numberOf(match[1]):0;
+        if(nearest){
+          var min=Infinity;
+          items.forEach(function(p,i){if(Number.isFinite(p.distanceM)&&p.distanceM>=0&&p.distanceM<min){min=p.distanceM;index=i+1;}});
+        }
+        if(!index||!items[index-1]){state('localRetry','请按屏幕上当前的地点序号选择','重新说');return;}
+        var a={index:index,waypoint:/途经/.test(t)};
+        if(/不走高速/.test(t))a.avoidHighway=true;
+        if(/避免收费/.test(t))a.avoidCost=true;
+        if(/躲避拥堵/.test(t))a.avoidCongestion=true;
+        localCall('choose',a);return;
+      }
+      var q=t.replace(/^(?:麻烦|请|帮我|给我|我想|我要|带我|帮忙|导航|搜索|搜一下|找一下|查找|找|去|到|一下|附近的|附近|最近的)+/,'');
+      if(!q){state('localRetry','请说具体地点或地址','重新说');return;}
+      lastQuery=q;page=1;localCall('search',{keyword:q,page:1});
+    }
+    function localEvent(m){
+      if(official)return;
+      if(m.type==='localDone'&&phase==='localSpeech'){
+        clearTimeout(deadline);
+        if(afterSpeech)localTimer=setTimeout(function(){if(phase==='localSpeech')localListen('正在听 · 请继续说');},360);
+        else finish();
+      }
+      if(phase!=='local')return;
+      if(m.type==='partial')display(m.text);
+      if(m.type==='localLevel'){var v=Number(m.text);el('xzMeter').value=Math.min(100,Math.sqrt(v)*1.3);}
+      if(m.type==='localError')state('localRetry',m.text,'重试');
+      if(m.type==='localText')parseLocal(m.text);
+    }
+
+    var tools=[
+      ['navigation.search','用高德搜索目的地或途经点，关键词去掉“附近”等指令。只读出实际返回的前三项并询问选第几个。用户换一批时可翻页。',{keyword:{type:'string'},page:{type:'integer',minimum:1,maximum:5}},['keyword']],
+      ['navigation.choose','仅在用户明确选定地点后，按刚才候选序号规划路线或添加途经点。请询问是否开始导航。',{index:{type:'integer',minimum:1,maximum:3},waypoint:{type:'boolean'},avoidHighway:{type:'boolean'},avoidCost:{type:'boolean'},avoidCongestion:{type:'boolean'}},['index']],
+      ['navigation.routes','查询本次规划出的路线时间、距离和收费。可按用户要求选择路线编号。',{index:{type:'integer',minimum:1}},[]],
+      ['navigation.start','用户明确说开始导航后启动刚选定的真实高德路线。',{},[]],
+      ['navigation.control','用户明确要求执行导航、播报、画面或发车机操作。按用户原话执行，不能猜测。',{},[]],
+      ['navigation.split','放大地图或SR、恢复分屏、只显示地图、只显示SR或交换位置。',{action:{type:'string',enum:['moreMap','moreSr','restore','mapOnly','srOnly','swap']}},['action']]
+    ].map(function(t){return {name:t[0],description:t[1],inputSchema:{type:'object',properties:t[2],required:t[3],additionalProperties:false}};});
+    function rpc(id,result,error){
+      var p={jsonrpc:'2.0',id:id};
+      if(error)p.error=error;else p.result=result;
+      send({type:'mcp',payload:p});
+    }
+    function result(id,value,bad){if(!official){answer(value,bad);return;}
+      if(!bad&&value&&value.candidates)choices(value.candidates.map(function(p){return p.index+' · '+p.name;}).join('\n'));
+      else if(value&&value.planning)choices(value.planning);
+      rpc(id,{content:[{type:'text',text:JSON.stringify(value)}],isError:!!bad});}
+    var chosen=null;
+    function handle(p){
+      if(!p||p.id==null)return;
+      var id=p.id, params=p.params||{}, a=params.arguments||{};
+      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.21'}});
+      if(p.method==='tools/list')return rpc(id,{tools:params.cursor?[]:tools});
+      if(p.method==='ping')return rpc(id,{});
+      if(p.method!=='tools/call')return rpc(id,null,{code:-32601,message:'Method not found'});
+      function no(t){result(id,t,true);}
+      if(!allowAudio||!ready||!sid||calls.has(id)||calls.size>=150)return no('需要有效的用户会话');
+      calls.add(id);pullSdkNavState();
+      if(official&&directReply)return result(id,directReply);
+      if(params.name==='navigation.control')return no('未识别到明确的设备控制指令');
+      if(params.name==='navigation.split'){
+        if(['moreMap','moreSr','restore','mapOnly','srOnly','swap'].indexOf(a.action)<0)return no('无效比例');
+        native('split',a.action);return result(id,'已设置分屏比例');
+      }
+      if(!sdkNavState||!sdkNavState.hasKey)return no('请先设置高德 Key');
+      if(params.name==='navigation.search'){
+        var kw=typeof a.keyword==='string'?a.keyword.trim():'';
+        if(!kw||kw.length>70||pending)return no('请提供有效的搜索词并等待上次完成');
+        chosen=null;items=[];sdkSearchMode='dest';el('searchInput').value=kw;
+        var page=Number.isInteger(a.page)&&a.page>=1&&a.page<=5?a.page:1;
+        pending={id:id,q:kw,page:page};
+        searchTimer=setTimeout(function(){pending=null;sdkSearching=false;renderSdkPoiList();no('高德查询超时');},8500);
+        triggerPoiSearch(kw);return;
+      }
+      if(params.name==='navigation.choose'){
+        if(!Number.isInteger(a.index)||!items[a.index-1]||Date.now()>expires)return no('请先重新搜索');
+        var poi=items[a.index-1];
+        if(a.waypoint===true){B.sdkAddWaypoint(JSON.stringify(poi));items=[];return result(id,'已提交添加途经点请求');}
+        var prefs=Object.assign({},sdkNavState.prefs||{}),change=false;
+        ['avoidHighway','avoidCost','avoidCongestion'].forEach(function(k){
+          if(typeof a[k]==='boolean'){prefs[k]=a[k];change=true;}
+        });
+        if(prefs.avoidHighway)prefs.prioritiseHighway=false;
+        if(change)B.sdkUpdatePrefs(JSON.stringify(prefs));
+        chosen=poi;items=[];B.sdkPlanRoute(JSON.stringify(poi),0);
+        return result(id,{planning:poi.name,message:'等待高德完成算路，请询问是否开始导航'});
+      }
+      if(!chosen||!sdkNavState.dest||sdkNavState.dest.lat!==chosen.lat||sdkNavState.dest.lon!==chosen.lon||Date.now()>expires)return no('请先选定本次搜索中的目的地');
+      var routes=sdkNavState.routes||[];
+      if(!routes.length)return no('高德尚未完成算路');
+      if(params.name==='navigation.routes'){
+        if(a.index!=null){
+          if(!Number.isInteger(a.index)||!routes[a.index-1])return no('路线编号无效');
+          B.sdkSelectRoute(Number(routes[a.index-1].routeId));
+        }
+        return result(id,routes.map(function(r,i){return {index:i+1,meters:r.lengthM,seconds:r.timeSec,toll:r.toll};}));
+      }
+      if(params.name==='navigation.start'){
+        if(!/开始导航|确认出发|现在出发|开始吧|走吧/.test(turn)||/不要|别|不用|取消|暂不/.test(turn))return no('请用户明确说“开始导航”或点击开始');
+        if(sdkNavState.navigating)return no('导航已在进行');
+        chosen=null;result(id,'已提交开始导航请求');B.sdkStartNav(false,false);setTimeout(function(){if(!official&&phase==='localWait'&&localMethod==='start')finish();},450);return;
+      }
+      no('不支持此操作');
+    }
+    var oldResults=window.onSdkPoiResults;
+    window.onSdkPoiResults=function(res){
+      if(!pending){if(res && res.query && res.query!==el('searchInput').value.trim())return;items=[];return oldResults(res);}
+      if(!res||res.query!==pending.q)return;
+      clearTimeout(searchTimer);
+      var task=pending;pending=null;
+      var all=Array.isArray(res.items)?res.items:[];
+      items=all.slice((task.page-1)*3,task.page*3);expires=Date.now()+90000;
+      oldResults(Object.assign({},res,{items:items,error:items.length?'':'未找到更多地点'}));
+      result(task.id,{candidates:items.map(function(p,i){return {index:i+1,name:p.name,meters:p.distanceM>=0?p.distanceM:null};}),more:all.length>task.page*3});
+    };
+    window.xzReceive=function(m){
+      if(!m)return;
+      if(m.type==='partial'||/^local/.test(m.type)){localEvent(m);return;}
+      if(m.type==='noInput'){if(wake)return;showHint('没有麦克风输入，请连接原车检查',2600);return;}
+      if(m.type==='foreground'){foreground=true;blocked=false;arm();return;}
+      if(m.type==='wakeBusy'){if(wake){toggleWake(false);arm(3500);}return;}
+      if(m.type==='wakeDenied'){toggleWake(false);blocked=true;autoWake=false;wakeButton();showHint(m.text||'请允许麦克风后开启唤醒',3200);return;}
+      if(m.type==='background'){foreground=false;otherMic=false;if(wake)toggleWake(false);finish();return;}
+      if(m.type==='bargeIn'){if(foreground&&canInterrupt(phase)&&!otherMic)interrupt();return;}
+      if(m.type==='awakened'){
+        if(!wake||!foreground)return;
+        if(phase==='idle')start();
+        return;
+      }
+      if(phase==='idle'||phase==='retry')return;
+      if(m.type==='fault'){
+        if(official&&phase==='opening')fallback('小智暂时离线，仍可说导航指令');
+        else finish(m.text||'连接失败');return;
+      }
+      if(!official)return;
+      if(m.type==='activate'&&phase==='opening'){
+        fallback('云端未绑定 · xiaozhi.me 绑定码 '+m.text+' · 绑定后再唤醒即连接');return;
+      }
+      if(m.type==='connected'&&phase==='opening'){
+        send({type:'hello',version:1,features:{mcp:true},transport:'websocket',audio_params:{format:'opus',sample_rate:16000,channels:1,frame_duration:60}});return;
+      }
+      if(m.type==='hello'&&m.session_id&&phase==='opening'){
+        sid=m.session_id;ready=true;listen(false);return;
+      }
+      if(interrupted&&m.type==='tts')return;
+      if(m.type==='mcp'&&official){if(interrupted&&m.payload&&m.payload.method==='tools/call')return;try{handle(m.payload);}catch(err){if(m.payload)result(m.payload.id,'导航调用失败',true);}return;}
+      if(m.type==='goodbye'){finish('小智会话已结束');return;}
+      if(m.type==='alert'){finish(m.message||'小智服务提示，请重试');return;}
+      if(!allowAudio)return;
+      if(m.type==='level'&&phase==='listen'){
+        var v=Number(m.text);if(v>0)peakSeen=true;
+        el('xzMeter').value=Math.min(100,Math.sqrt(v)*1.3);
+        if(!peakSeen)display('麦克风没有输入 · 请检查原车连接');
+        else display('正在听 · 请说目的地或指令');
+      }
+      if(m.type==='stt'){
+        interrupted=false;if(phase==='listen')native('monitor');turn=String(m.text||'');
+        if(/^(退出|结束对话|再见|不用了|关闭小智|停止对话)[。！!，, ]*$/.test(turn.trim())){finish();return;}
+        if(!directReply)directReply=control(turn);
+        state('wait',directReply||turn||'正在思考…','',25000);}
+      if(m.type==='tts'){
+        if(m.state==='start'){if(phase==='listen')native('monitor');state('speak','小智正在回答…','',60000);}
+        if(m.state==='sentence_start')display(m.text);
+        if(m.state==='stop'&&phase==='speak'){native('drain');}
+      }
+      if(m.type==='drained'&&phase==='speak')listen(false);
+    };
+    window.xzOtherMic=function(on){otherMic=on;if(on)toggleWake(false);else arm();};
+    arm(1500);
+    window.xzDismiss=function(){chosen=null;if(phase!=='idle'&&phase!=='armed')finish();};
+  })();
+
   // 语音搜索目的地（优先调用安卓原生语音识别 RecognizerIntent，其次兜底 Web Speech API）
   var voiceRec = null;
   function setVoiceBtnState(listening) {
+    if(!listening&&window.xzOtherMic)window.xzOtherMic(false);
     var vb = document.getElementById('btnVoiceSearch');
     if (!vb) return;
     vb.classList.toggle('listening', !!listening);
@@ -8394,6 +8907,8 @@
     triggerPoiSearch(q);
   };
   document.getElementById('btnVoiceSearch').addEventListener('click', function () {
+    if(window.xzDismiss)window.xzDismiss();
+    if(window.xzOtherMic){window.xzOtherMic(true);setTimeout(function(){window.xzOtherMic(false);},30000);}
     if (hasBridge && window.NavBridge && window.NavBridge.startVoiceSearch) {
       setVoiceBtnState(true);
       var ok = false;
@@ -8448,6 +8963,7 @@
     if (rc) { window.NavBridge.sdkSelectRoute(Number(rc.dataset.sdkRoute)); return; }
     var go = ev.target.closest('[data-sdk-go]');
     if (go) {
+      if(window.xzDismiss)window.xzDismiss();
       var act = go.dataset.sdkGo;
       if (act === 'gps') { closeModal('searchModal'); window.NavBridge.sdkStartNav(false, false); }
       else if (act === 'sim') { closeModal('searchModal'); window.NavBridge.sdkStartNav(true, false); }
@@ -8455,7 +8971,7 @@
       else if (act === 'native') { closeModal('searchModal'); window.NavBridge.sdkOpenNativeView(); }
       else if (act === 'recalc') { window.NavBridge.sdkRecalcRoute(); }
       else if (act === 'traffic') { window.NavBridge.sdkReadTraffic(); }
-      else if (act === 'stop' || act === 'clear') { window.NavBridge.sdkStopNav(); }
+      else if (act === 'stop' || act === 'clear') { window.NavBridge.sdkStopNav();openSearchSheet(); }
     }
   });
 
@@ -8493,13 +9009,14 @@
     }
     var dstBtn = ev.target.closest('[data-sdk-dest]');
     if (dstBtn && hasSdkBridge()) {
+      if(window.xzDismiss)window.xzDismiss();
       var poi = (list._sdkItems || [])[Number(dstBtn.dataset.sdkDest)];
       if (!poi) return;
       if (sdkSearchMode === 'waypoint') {
         window.NavBridge.sdkAddWaypoint(JSON.stringify(poi));
         sdkSearchMode = 'dest';
       } else {
-        window.NavBridge.sdkPlanRoute(JSON.stringify(poi), 0);
+        openRouteChoice(poi);
       }
     }
   });

@@ -1,0 +1,6 @@
+Sherpa-ONNX (Android JNI and Kotlin API, speech recognition and keyword spotting)
+https://github.com/k2-fsa/sherpa-onnx
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models
+Apache License 2.0, see LICENSE.
+Fallback speech prompts generated with vits-zh-hf-fanchen-C.

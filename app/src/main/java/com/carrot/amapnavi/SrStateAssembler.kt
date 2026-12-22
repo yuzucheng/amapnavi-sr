@@ -93,7 +93,10 @@ object SrStateAssembler {
 
         // 计算 C3 compact_state 实际帧率（优先使用 WebSocket 接收层真实帧率，避免切换界面暂停恢复时误显 0Hz/1Hz）
         val wireHz = NaviV2Bridge.compactMeasuredHz()
-        val sampleFrame = modelV2 ?: carState ?: controls
+        val drivingFrame = modelV2 ?: carState ?: controls
+        val device = NaviV2Bridge.compactLatest("deviceState")
+        val sampleFrame = drivingFrame ?: carrotMan ?: device ?: carrotNavi
+        val standby = drivingFrame == null && sampleFrame != null && NaviV2Bridge.isCompactConnected()
         if (wireHz > 0.1f) {
             measuredHz = wireHz
         } else if (sampleFrame != null) {
@@ -114,10 +117,11 @@ object SrStateAssembler {
             hzWindowStart = now
         }
 
-        val hasCompact = sampleFrame != null
+        val hasCompact = drivingFrame != null
         val hasFreshUdp = op.data_time > 0L && (now - op.data_time) < 5000L
         val source = when {
             hasCompact -> "c3"
+            standby -> "c3"
             hasFreshUdp -> "udp"
             else -> "idle"
         }
@@ -269,6 +273,8 @@ object SrStateAssembler {
             carState?.str("gearShifter") == "park" -> "P 挡驻车"
             !hasCompact && !hasFreshUdp && AmapSdkNavManager.isNavigating && AmapSdkNavManager.isEmulatorMode -> "高德模拟导航中"
             !hasCompact && !hasFreshUdp && AmapSdkNavManager.isNavigating -> "高德导航中"
+            standby && device?.bool("started") == false -> "C3 已连接 · 驻车待机"
+            standby -> "C3 已连接 · 等待行车数据"
             !hasCompact && !hasFreshUdp -> "等待 C3 连接"
             else -> ""
         }
@@ -588,7 +594,10 @@ object SrStateAssembler {
 
         // ── 5. 导航 TBT + 分叉再分叉 + 电子眼/区间测速 + 多相位红绿灯 ──
         val navJson = buildNavInfoJson(act, carrotMan, carrotNavi, op, offlineHit, now, inTunnelPre)
-        val signalJson = buildSignalJson(act, carrotNavi) ?: offlineHit?.takeIf { !sdkActive && it.signalDistM in 10..210 }?.let {
+        val signalJson = buildSignalJson(act, carrotNavi) ?: offlineHit?.takeIf { it.signalDistM in 10..195 && (!sdkActive ||
+                (!AmapSdkNavManager.isEmulatorMode && !inTunnelPre && !effectiveTrueHighway && !offlineRamp &&
+                    code!=0 && code!=6 && it.distM<=12f && now-lastOfflineQueryMs in 0L..1400L &&
+                    !navJson.optBoolean("isExit") && !navJson.optBoolean("arrived"))) }?.let {
             JSONObject().put("distM", it.signalDistM).put("mapped", true)
         }
         val cameraJson = buildCameraJson(act, now)
@@ -1403,6 +1412,8 @@ object SrStateAssembler {
             put("srStepKey",sdkStep?.let { "${it.generation}/${it.maneuverStep}" }.orEmpty())
             put("sdkActive", AmapSdkNavManager.isNavigating)
             put("arrived",AmapSdkNavManager.arrived)
+            put("simRate",AmapSdkNavManager.simRate)
+            put("simBase",AmapSdkNavManager.simBase)
             put("sdkEmulator", AmapSdkNavManager.isEmulatorMode)
             put("destName", AmapSdkNavManager.activeDest?.name ?: ns.szGoalName.orEmpty())
             put("waypointCount", AmapSdkNavManager.waypoints.size)

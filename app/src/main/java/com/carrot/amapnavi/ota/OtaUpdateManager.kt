@@ -143,7 +143,7 @@ object OtaUpdateManager {
     private val startupCheckTriggered = AtomicBoolean(false)
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

@@ -16,6 +16,15 @@ class SrRoadContextTest {
         assertTrue(SrRoadContext.acceptDiagram(false,true))
         assertTrue(SrRoadContext.acceptDiagram(true,true))
     }
+    @Test fun onlyConsiderAheadAndFallbackPerLink(){
+        val road=listOf(23.0 to 113.0,23.001 to 113.0,23.002 to 113.0)
+        assertEquals(220,SrRoadContext.lightOffset(road,road.drop(1),220,140))
+        assertNull(SrRoadContext.lightOffset(road,listOf(road[1]),220,140))
+        assertEquals(80,SrRoadContext.nextOnLink(-140,220,null,true))
+        assertEquals(15,SrRoadContext.nextOnLink(-140,220,155,true))
+        assertNull(SrRoadContext.nextOnLink(0,260,null,true))
+        assertNull(SrRoadContext.nextOnLink(0,120,null,false))
+    }
     @Test fun lightsFollowRoad(){
         val road=listOf(23.0 to 113.0,23.001 to 113.0,23.001 to 113.001)
         assertEquals(214,SrRoadContext.lightOffset(road,listOf(road.last()),214))

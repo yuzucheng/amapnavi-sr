@@ -503,6 +503,9 @@ object AmapSdkNavManager {
         if (!ensureInitialized(ctx, silent = false)) return false
         val navi = naviInstance ?: return false
 
+        if(isNavigating)stopNavigation(clearPlan=true)
+        routeOptions=emptyList()
+        selectedRouteId=-1
         arrived=false
         activeDest = dest
         AmapSdkConfig.pushHistory(ctx, dest)
@@ -677,6 +680,66 @@ object AmapSdkNavManager {
     }
 
     /** 开始导航（`emulator = false` 为真实 GPS 导航，`emulator = true` 为模拟导航）。 */
+    // Replay the complete GCJ-02 polyline. Distance advances on a monotonic
+    // clock, while speed in a sample is the user's unscaled cruising speed.
+    @Volatile var simRate=1
+        private set
+    @Volatile var simBase=75
+        private set
+    private var playback:RouteReplay?=null
+    private class RouteReplay(val navi:AMapNavi, val line:List<Pair<Double,Double>>):Runnable {
+        private var segment=0
+        private var offset=0.0
+        private var last=android.os.SystemClock.elapsedRealtime()
+        private var endSamples=0
+        override fun run(){
+            if(playback!==this || !isNavigating || !isEmulatorMode)return
+            val now=android.os.SystemClock.elapsedRealtime()
+            offset+=(now-last).coerceIn(0L,1500L)*simBase*simRate/3600.0
+            last=now
+            while(segment<line.lastIndex){
+                val (lat,lon)=line[segment]
+                val (y,x)=line[segment+1]
+                val length=AmapSdkMapper.distanceM(lat,lon,y,x)
+                if(length<0.02 || (offset>=length && segment+1<line.lastIndex)){
+                    offset=(offset-length).coerceAtLeast(0.0)
+                    segment++
+                    continue
+                }
+                val f=(offset/length).coerceIn(0.0,1.0)
+                val point=android.location.Location("gps").apply {
+                    latitude=lat+(y-lat)*f
+                    longitude=lon+(x-lon)*f
+                    accuracy=3f
+                    bearing=((Math.toDegrees(Math.atan2((x-lon)*Math.cos(Math.toRadians(lat)),y-lat))+360)%360).toFloat()
+                    speed=if(f>=1)0f else simBase/3.6f
+                    time=System.currentTimeMillis()
+                    elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+                }
+                try{navi.setExtraGPSData(2,point)}catch(e:Exception){
+                    stopNavigation();notifyToast("模拟定位失败，已结束模拟");return
+                }
+                if(f>=1)endSamples++
+                if(endSamples<5){
+                    if(playback===this)mainHandler.postDelayed(this,250)
+                    return
+                }
+                break
+            }
+            if(playback===this)stopNavigation(clearPlan=false)
+        }
+    }
+    private fun endReplay(){
+        val old=playback ?: return
+        playback=null
+        mainHandler.removeCallbacks(old)
+        old.navi.setIsUseExtraGPSData(false)
+    }
+    fun sessionRate(ctx:Context,r:Int){
+        if(!isNavigating || !isEmulatorMode || r !in 1..5)return
+        simBase=AmapSdkConfig.readRoutePrefs(ctx).emulatorSpeedKph
+        simRate=r
+    }
     fun startNavigation(context: Context, emulator: Boolean = false): Boolean {
         val ctx = context.applicationContext
         val navi = getNavi() ?: return false
@@ -694,7 +757,17 @@ object AmapSdkNavManager {
 
         arrived=false
         stopCruise()
-        val mode = if (emulator) NaviType.EMULATOR else NaviType.GPS
+        endReplay()
+        simRate=1
+        simBase=prefs.emulatorSpeedKph
+        if(emulator){
+            if(activeRouteGcj.size<2){notifyToast("缺少路线坐标，请重新规划");return false}
+            navi.setIsUseExtraGPSData(true)
+            playback=RouteReplay(navi,activeRouteGcj)
+        }
+        rawServiceAreas=emptyList()
+        serviceAreaAnchorRouteRemainM=-1
+        val mode = NaviType.GPS
         if (!emulator) runCatching { navi.startGPS() }
         activeRouteGeneration += 1L
         resetSectionLimit()
@@ -703,6 +776,7 @@ object AmapSdkNavManager {
         if (started) {
             isNavigating = true
             isEmulatorMode = emulator
+            playback?.let{mainHandler.post(it)}
             trackRing.clear()
             activeTrackGcj = emptyList()
             val initTotal = navi.naviPath?.allLength?.takeIf { it > 0 }
@@ -710,13 +784,12 @@ object AmapSdkNavManager {
                 ?: 0
             tripTotalDistM = initTotal
             latestRemainDistM = if (initTotal > 0) initTotal else -1
-            rawServiceAreas = emptyList()
-            serviceAreaAnchorRouteRemainM = -1
             refreshTrafficBar(navi, initTotal, force = true)
             lastStatusMsg = if (emulator) "模拟导航进行中" else "实时导航进行中"
             notifyHostStart(navi.naviPath)
             emitState()
         } else {
+            endReplay()
             lastError = "启动导航失败，请先规划路线"
             notifyToast(lastError)
             emitState()
@@ -733,7 +806,8 @@ object AmapSdkNavManager {
         isNavigating = false
         // SDK already ended the session on arrival. Keep its view mounted.
         // Mark explicit cancellation before stopNavi, which may call back synchronously.
-        if(!finished)runCatching { naviInstance?.stopNavi() }
+        if(!finished || playback!=null)runCatching { naviInstance?.stopNavi() }
+        endReplay()
         if(finished) { currentSpeedKph=0f; Log.d("SrRoad","arrived simulation=$arrivedInSimulation") }
         if(wasNav)resetSectionLimit()
         isEmulatorMode = false
@@ -859,6 +933,7 @@ object AmapSdkNavManager {
     }
 
     fun destroy() {
+        endReplay()
         stopNavigation(clearPlan = true)
         stopCruise()
         runCatching { locationClient?.stopLocation() }
@@ -991,14 +1066,21 @@ object AmapSdkNavManager {
                 val link=links[k]
                 val len=link.length.coerceAtLeast(0)
                 if(i==info.curStep && k==first){
-                    if(info.curLinkRetainDistance !in 0..len+10)return null
-                    start=info.curLinkRetainDistance-len
+                    val byStep=info.curStepRetainDistance-links.drop(first+1).sumOf { it.length.coerceAtLeast(0) }
+                    val byLink=info.curLinkRetainDistance
+                    val remaining=when {
+                        byLink in 1..len+10 -> byLink
+                        byStep in 0..len+10 -> byStep
+                        byLink==0 -> 0
+                        else -> return null
+                    }
+                    start=remaining.coerceAtMost(len)-len
                 }
                 if(start>250)return null
                 val offset=if(pins.isNotEmpty())SrRoadContext.lightOffset(
-                    link.coords.orEmpty().map { it.latitude to it.longitude },pins,len)
-                    else if(link.trafficLights)len else null
-                if(offset!=null && start+offset in 0..250)return start+offset
+                    link.coords.orEmpty().map { it.latitude to it.longitude },pins,len,(-start).coerceAtLeast(0))
+                    else null
+                SrRoadContext.nextOnLink(start,len,offset,link.trafficLights)?.let { return it }
                 start+=len
             }
         }
@@ -1061,7 +1143,7 @@ object AmapSdkNavManager {
                 return
             }
             isNavigating = true
-            isEmulatorMode = (type == NaviType.EMULATOR)
+            isEmulatorMode = playback!=null || type == NaviType.EMULATOR
             emitState()
         }
 
@@ -1267,6 +1349,7 @@ object AmapSdkNavManager {
                 val pathAllM = path?.allLength?.takeIf { it > 0 } ?: 0
                 val totalM = maxOf(tripTotalDistM, pathAllM, remainM)
                 if (totalM > 0) tripTotalDistM = totalM
+                if(serviceAreaAnchorRouteRemainM<=0 && rawServiceAreas.isNotEmpty())serviceAreaAnchorRouteRemainM=remainM
                 latestRemainDistM = remainM
                 refreshTrafficBar(navi, totalM)
                 put("ROUTE_REMAIN_DIS", remainM)
@@ -1591,9 +1674,9 @@ object AmapSdkNavManager {
         routeOptions = opts
         activeRouteGeneration += 1L
         if (isNavigating) {
-            resetSectionLimit()
             rawServiceAreas = emptyList()
             serviceAreaAnchorRouteRemainM = -1
+            resetSectionLimit()
             navi.naviPath?.let { p ->
                 if (p.allLength > 0) {
                     tripTotalDistM = p.allLength
@@ -1615,6 +1698,10 @@ object AmapSdkNavManager {
             }
         }
         syncSelectedPathGeometry(navi.naviPath)
+        if(playback!=null && activeRouteGcj.size>=2){
+            playback?.let{mainHandler.removeCallbacks(it)}
+            playback=RouteReplay(navi,activeRouteGcj).also{mainHandler.post(it)}
+        }
         lastError = ""
         lastStatusMsg = "已规划 ${opts.size} 条路线"
 

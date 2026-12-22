@@ -70,7 +70,7 @@ object AmapWebRouteClient {
     private val ROAD_BRACKET_RE = Regex("[（(][^）)]*[）)]")
     private val ROAD_SEP_RE = Regex("[\\s·・\\-—_/\\\\]")
 
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

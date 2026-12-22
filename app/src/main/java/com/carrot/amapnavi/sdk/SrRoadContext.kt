@@ -16,13 +16,19 @@ internal object SrRoadContext {
         else -> "urban"
     }
 
+    fun nextOnLink(start:Int,len:Int,pin:Int?,flag:Boolean):Int? {
+        // A pin elsewhere on the route cannot veto the current link flag.
+        val offset=pin ?: if(flag && len>0)len else return null
+        return (start+offset).takeIf { it in 0..250 }
+    }
+
     // GCJ-02 positions from the same selected path. Use distance along the
     // link, never straight-line distance from the phone across a bend.
-    fun lightOffset(points:List<Pair<Double,Double>>,lights:List<Pair<Double,Double>>,length:Int):Int? {
+    fun lightOffset(points:List<Pair<Double,Double>>,lights:List<Pair<Double,Double>>,length:Int,minOffset:Int=0):Int? {
         if(points.size<2 || lights.isEmpty() || length<=0)return null
         val east=111320*cos(Math.toRadians(points.first().first))
         var travelled=0.0
-        var match:Double?=null
+        val matches=mutableListOf<Double>()
         for(i in 1..points.lastIndex){
             val a=points[i-1];val b=points[i]
             val x=(b.second-a.second)*east;val y=(b.first-a.first)*111320
@@ -33,11 +39,13 @@ internal object SrRoadContext {
                 val u=((dx*x+dy*y)/(span*span)).coerceIn(0.0,1.0)
                 if(hypot(dx-x*u,dy-y*u)<=3.5){
                     val along=travelled+u*span
-                    if(along>1 && (match==null || along<match))match=along
+                    if(along>1)matches.add(along)
                 }
             }
             travelled+=span
         }
-        return match?.let { (it/travelled*length).roundToInt() }
+        if(travelled<=0.0)return null
+        return matches.asSequence().map { (it/travelled*length).roundToInt() }
+            .filter { it>=minOffset }.minOrNull()
     }
 }

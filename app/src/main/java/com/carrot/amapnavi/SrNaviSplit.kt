@@ -47,6 +47,11 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
     }
     private var lastWeb: View? = null
     private var lastSplit = false
+    private var lastMapOnly = false
+    private var voiceBubble = false
+    fun showVoiceBubble(show:Boolean) {
+        if(show!=voiceBubble){voiceBubble=show;layout()}
+    }
     private val resize = View.OnLayoutChangeListener { _,l,t,r,b,ol,ot,or,ob ->
         if (r-l!=or-ol || b-t!=ob-ot) layout()
     }
@@ -69,6 +74,19 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
         resumed = false
     }
 
+    fun adjustVoice(action:String) {
+        fraction=when(action) {
+            "moreMap" -> (fraction+.1f).coerceAtMost(.77f)
+            "moreSr" -> (fraction-.1f).coerceAtLeast(.23f)
+            "restore" -> .6f
+            "mapOnly","srOnly","swap" -> fraction
+            else -> return
+        }
+        if(action=="swap")mapFirst=!mapFirst
+        hidden=when(action){"mapOnly"->Hidden.SR;"srOnly"->Hidden.MAP;else->Hidden.NONE}
+        save()
+        layout()
+    }
     fun modal(open:Boolean) {
         modal=open
         layout()
@@ -225,12 +243,12 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
         val wantMapRender = split || mapOnly
         setPanelActive(wantMapRender)
         if(host.srVisible) {
-            web.visibility=if(mapOnly)View.INVISIBLE else View.VISIBLE
+            web.visibility=if(mapOnly && !voiceBubble)View.INVISIBLE else View.VISIBLE
             if (mapOnly != srPausedBySplit) {
                 srPausedBySplit = mapOnly
                 if (mapOnly) {
                     web.evaluateJavascript("window.setSrPaused && window.setSrPaused(true)", null)
-                    runCatching { web.onPause() }
+                    // Keep wake callbacks alive while only the canvas is paused.
                 } else {
                     runCatching { web.onResume() }
                     web.evaluateJavascript("window.setSrPaused && window.setSrPaused(false)", null)
@@ -264,6 +282,16 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
             if(split) pane(it,mapFirst)
         }
         if(split) pane(web,!mapFirst) else if(!mapOnly) place(web,0,0,-1,-1)
+        else if(voiceBubble){
+            val bw=minOf(w,dp(406))
+            val bh=minOf(h,dp(218))
+            place(web,(w-bw)/2,(h-bh-dp(54)).coerceAtLeast(0),bw,bh)
+        }
+        if(lastWeb!==web || mapOnly!=lastMapOnly){
+            lastMapOnly=mapOnly
+            web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            web.evaluateJavascript("document.documentElement.classList.toggle('xzMap',$mapOnly)",null)
+        }
         feather?.let {
             it.visibility=if(split)View.VISIBLE else View.GONE
             if(split){
@@ -322,7 +350,8 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
             srPausedBySplit = false
             host.srWebView?.let { w ->
                 runCatching { w.onResume() }
-                w.evaluateJavascript("window.setSrPaused && window.setSrPaused(false)", null)
+                lastMapOnly=false
+                w.evaluateJavascript("document.documentElement.classList.remove('xzMap');window.setSrPaused && window.setSrPaused(false)", null)
             }
         }
         root?.removeOnLayoutChangeListener(resize)

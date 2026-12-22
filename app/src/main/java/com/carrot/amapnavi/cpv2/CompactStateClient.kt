@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
  */
 class CompactStateClient(
     private val scope: CoroutineScope? = null,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
         .retryOnConnectionFailure(true)
         .pingInterval(15, TimeUnit.SECONDS)
         .build(),

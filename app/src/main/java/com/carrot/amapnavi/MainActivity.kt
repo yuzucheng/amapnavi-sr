@@ -155,6 +155,8 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var btnTbtTest: Button
 
     // 全屏 SR + 高德车道级融合 WebView 宿主状态
+    internal val boxLink by lazy { BoxLink(this) }
+    internal val xz by lazy { XiaoZhi(this) }
     internal val srSplit by lazy { SrNaviSplit(this) }
     internal var srWebView: WebView? = null
     internal var btnBackToSr: Button? = null
@@ -1145,6 +1147,7 @@ class MainActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if(requestCode==9521) { xz.permission(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED); return }
         if (requestCode == REQ_LOCATION_PERMISSION) {
             val idx = permissions.indexOf(Manifest.permission.ACCESS_FINE_LOCATION)
             val coarse = permissions.indexOf(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -1181,6 +1184,7 @@ class MainActivity : AppCompatActivity() {
         val keepRunning = isChangingConfigurations || !isOwner ||
             com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating ||
             com.carrot.amapnavi.sdk.AmapSdkNavManager.keepPanel
+        xz.destroy()
         srSplit.release()
         super.onDestroy()
         stopSrPushLoops()
@@ -1247,6 +1251,7 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 srWv.onResume()
                 srWv.resumeTimers()
+                srWv.evaluateJavascript("window.xzReceive && window.xzReceive({type:'foreground'})",null)
             }
             val task = Runnable {
                 pendingSrResume = null
@@ -1452,12 +1457,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        boxLink.start()
         val intent = Intent(this, KeepAliveService::class.java)
         bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
     }
 
     override fun onStop() {
         super.onStop()
+        boxLink.stop()
+        xz.background()
+        srWebView?.evaluateJavascript("window.xzReceive && window.xzReceive({type:'background'})",null)
         if (!isFinishing && !isChangingConfigurations) {
             FloatingNavOverlay.showIfEligible(this)
         }

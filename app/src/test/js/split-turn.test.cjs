@@ -159,9 +159,10 @@ test('shared pin order, bounds, host and coordinate system',()=>{
  for(const v of ['https://uri.amap.com/marker?position=23,113','https://uri.amap.com/marker?position=113,23&coordinate=gps','https://uri.amap.com.fake/marker?position=113,23','深圳北站'])assert.equal(e.sharedPin(v),null);
 });
 test('saved shortcuts survive reload, plan only, allow removal',()=>{
- const src=html.slice(html.indexOf('  var places ='),html.indexOf('  function sharedPin('));
- const store=new Map(),calls=[],el={};
- const env={document:{getElementById:()=>el},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+ const src=html.slice(html.indexOf('  var places ='),html.indexOf('  function sharedPin('))+
+ html.slice(html.indexOf('  var routePoint='),html.indexOf('  function openSearchSheet()'));
+ const store=new Map(),calls=[],el={},nodes={places:el,searchModal:{classList:{add(){}},querySelector:()=>({})},routeActions:{},sdkPlanBox:{style:{}},searchModalTitle:{}};
+ const env={document:{getElementById:id=>nodes[id] || el},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
    escHtml:String,window:{NavBridge:{sdkPlanRoute:(s,mode)=>calls.push([JSON.parse(s).name,mode])}},
    sdkSearchMode:'dest',renderSdkPoiList(){},showHint(){}};
  const click=place=>el.onclick({target:{closest:()=>({dataset:{place}})}});
@@ -171,6 +172,14 @@ test('saved shortcuts survive reload, plan only, allow removal',()=>{
  vm.runInNewContext(src,env);
  for(const k of ['go-home','go-work','fav-0'])click(k);
  assert.deepEqual(calls,[['test',0],['test',0],['test',0]]);
+ assert.match(nodes.routeActions.innerHTML,/发送地址/);
+ assert.match(nodes.routeActions.innerHTML,/分享位置/);
+ for(const [k,fn] of [['send','boxSend'],['share','sharePlace']]){
+   let sent;
+   env.window.NavBridge[fn]=s=>sent=JSON.parse(s);
+   nodes.routeActions.onclick({target:{dataset:{action:k}}});
+   assert.deepEqual(sent,poi);
+ }
  for(const k of ['home','work','fav']){env.placeMenu=poi;click(k)}
  vm.runInNewContext(src,env);
  assert.equal(env.places.home,null);assert.equal(env.places.work,null);assert.equal(env.places.fav.length,0);

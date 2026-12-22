@@ -43,7 +43,7 @@ object AmapStaticMapClient {
     private const val MAX_PATH_POINTS = 80
     private const val MAX_TRACK_POINTS = 60
 
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

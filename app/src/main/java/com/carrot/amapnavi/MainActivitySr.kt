@@ -191,6 +191,14 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
     }
 
     wv.addJavascriptInterface(object : Any() {
+        @JavascriptInterface fun boxSend(json:String){ runOnUiThread { if(!isDestroyed)boxLink.panel(json) } }
+        @JavascriptInterface fun sdkRate(rate:Int){runOnUiThread{AmapSdkNavManager.sessionRate(applicationContext,rate)}}
+        @JavascriptInterface fun xzWake(on:Boolean){
+            runOnUiThread { if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) xz.wake(on) }
+        }
+        @JavascriptInterface fun xzAction(action:String,arg:String){
+            runOnUiThread { if(!isDestroyed && (action=="end" || lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))) xz.handle(action,arg) }
+        }
         @JavascriptInterface
         fun onNavReady() {
             srWebReady = true
@@ -594,6 +602,9 @@ fun MainActivity.loadSrHtml() {
 fun MainActivity.showSrFullscreen(show: Boolean) {
     val wv = srWebView ?: return
     srVisible = show
+    if(!show)xz.background()
+    val xzState = if(show) "foreground" else "background"
+    wv.evaluateJavascript("window.xzReceive && window.xzReceive({type:'$xzState'})",null)
     srSplit.modal(false)
     srSplit.sync()
     btnBackToSr?.visibility = if (show) View.GONE else View.VISIBLE

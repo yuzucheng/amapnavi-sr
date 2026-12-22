@@ -78,7 +78,7 @@ fun startLaneDetectInternal(
     if (laneDetectJob?.isActive == true) return
 
     val appCtx = context.applicationContext ?: context
-    val client = OkHttpClient()
+    val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).build()
 
     laneDetectJob = serviceScope.launch(Dispatchers.IO) {
         // 降为后台线程优先级，确保视觉实线推理绝不抢占 UI 触控、RenderThread 与 C3 实时遥测

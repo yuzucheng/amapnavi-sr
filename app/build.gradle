@@ -20,8 +20,8 @@ android {
         applicationId "com.carrot.amapnavi.community"
         minSdkVersion 21
         targetSdkVersion 28
-        versionCode 61
-        versionName "1.5.20"
+        versionCode 69
+        versionName "1.5.21"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 只打包真机 ABI：x86/x86_64 仅模拟器需要，传入 -PincludeX86=true 时包含 x86_64 供 Mac 模拟器测试
@@ -71,7 +71,7 @@ android {
     }
 
     aaptOptions {
-        noCompress "onnx", "bin"
+        noCompress "onnx", "bin", "wav"
     }
 
     lint {
@@ -105,6 +105,7 @@ dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
     implementation 'androidx.core:core-ktx:1.3.2'
     implementation 'androidx.appcompat:appcompat:1.2.0'
+    implementation 'androidx.webkit:webkit:1.9.0'
     implementation 'com.google.android.material:material:1.3.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.0.4'
 
@@ -121,8 +122,10 @@ dependencies {
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.3.0'
 
     //implementation "com.microsoft.onnxruntime:onnxruntime-android:1.17.0"
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.16.3'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.17.1'
     implementation "com.squareup.okhttp3:okhttp:4.9.3"
+    implementation "io.github.jaredmdobson:concentus:1.0.2"
+    implementation "com.google.zxing:core:3.4.1"
     // 高德官方 Android 导航一体化 SDK（3D地图 + 导航 + 定位 + POI搜索）
     implementation 'com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1'
     //implementation project(':libuvccamera')
