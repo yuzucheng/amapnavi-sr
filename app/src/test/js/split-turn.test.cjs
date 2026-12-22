@@ -530,3 +530,19 @@ test('V1.5.18 Amap-style 5-zone portrait HUD, green lower-left sapa card & clean
  assert.ok(!html.includes('in-home-widget'),'legacy home widget code removed');
  assert.ok(html.includes("k: 'floating_window'"),'background floating window setting added');
 });
+
+test('position correction expands shoulders gradually without a lane-change glide',()=>{
+ const e=renderRig();
+ vm.runInNewContext(html.slice(html.indexOf('  function laneEnvelope('),html.indexOf('  function buildRoadGeometry(')),e);
+ const start=()=>e.laneEnvelope(null,4,1,0);
+ const correction=e.laneEnvelope(start(),4,2,1/30,'correct');
+ assert.ok(correction.left>1 && correction.left<1.05);
+ assert.ok(correction.right<2 && correction.right>1.95);
+ assert.equal(e.laneEnvelope(start(),4,2,1/30,'cross').left,2);
+ const frame=html.slice(html.indexOf('    var singleShift='),html.indexOf('    // Frame-locked continuous smoothstep'));
+ for(const laneEvent of ['correct','cross']){
+   const smooth={sides:start(),lastEgoLaneIdx:1,laneW:3.5,laneGlideX:0};
+   vm.runInNewContext(frame,{...e,smooth,target:{ego:{},laneCount:4,egoLaneIdx:2,laneEvent},dt:.033});
+   assert.equal(smooth.laneGlideX>0,laneEvent==='cross');
+ }
+});

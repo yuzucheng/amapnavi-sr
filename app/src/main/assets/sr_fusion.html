@@ -1633,6 +1633,7 @@
       target.laneCount = nextLc;
     }
     if (typeof s.egoLaneIdx === 'number') {
+      target.laneEvent = s.laneEvent || 'cross';
       var incomingLane = clamp(Math.round(s.egoLaneIdx), 0, target.laneCount - 1);
       if (!hasBridge && demoStickyLane !== null) {
         target.egoLaneIdx = clamp(demoStickyLane, 0, target.laneCount - 1);
@@ -2550,11 +2551,11 @@
   }
 
   // True C2 Frenet-Serret arc-length clothoid spine: constant perpendicular lane width, zero elbow kink, zero shear!
-  function laneEnvelope(last,count,index,dt){
+  function laneEnvelope(last,count,index,dt,event){
     var left=index,right=count-1-index;
     if(!last)return {left:left,right:right,count:count,index:index};
     var change=index-last.index;
-    if(count===last.count && Math.abs(change)===1){
+    if((!event || event==='cross') && count===last.count && Math.abs(change)===1){
       last.left+=change;last.right-=change;
     }
     function approach(v,dest){
@@ -6357,8 +6358,8 @@
     updateC3PathDynamics(dt);
 
     // Silky ego-lane glide: smooth continuous lane-change motion (zero sudden jump!)
-    var singleShift=smooth.sides && smooth.sides.count===target.laneCount && Math.abs(target.egoLaneIdx-smooth.lastEgoLaneIdx)===1;
-    smooth.sides=laneEnvelope(smooth.sides,target.laneCount,target.egoLaneIdx,dt);
+    var singleShift=(!target.laneEvent || target.laneEvent==='cross') && smooth.sides && smooth.sides.count===target.laneCount && Math.abs(target.egoLaneIdx-smooth.lastEgoLaneIdx)===1;
+    smooth.sides=laneEnvelope(smooth.sides,target.laneCount,target.egoLaneIdx,dt,target.laneEvent);
     var dLane = target.egoLaneIdx - smooth.lastEgoLaneIdx;
     if (dLane !== 0) {
       if (target.ego.laneChangeDir === 'left' && dLane < 0) c3LcSwitchedDir = 'left';
@@ -7652,6 +7653,7 @@
       '<div class="diag-card"><div class="diag-k">导航 / 超车阶段</div><div class="diag-v">' + (d.navActive ? '导航中' : '自由巡航') + ' · ' + escHtml(d.overtakeStage) + '</div></div>' +
       '</div>' +
       (d.laneDebug ? ('<div class="set-sec">车道融合溯源</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name" style="font-size:12.5px;font-family:monospace;">' + escHtml(d.laneDebug) + '</div></div></div></div>') : '') +
+      (hasBridge && window.NavBridge && window.NavBridge.saveLaneTrace ? '<button class="set-row" onclick="window.NavBridge.saveLaneTrace()">保存最近车道回放到本机</button>' : '') +
       '<div class="set-sec">超车决策原因</div><div class="set-group">' +
       '<div class="set-row"><div class="set-txt"><div class="set-name">' + escHtml(d.overtakeDecision || '等待触发') + '</div>' +
       '<div class="set-desc">' + escHtml(d.overtakeReason || '无阻塞原因') + '</div></div>' +

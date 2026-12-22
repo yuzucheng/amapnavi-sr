@@ -102,6 +102,22 @@ class OfflineLaneDbTest {
         return tmp
     }
 
+    @Test fun parallelRoadContinuityExpiresWhenVehicleMovesAway() {
+        val x = kotlin.math.floor((27.03 + 90.0) * 4.0).toInt()
+        val y = kotlin.math.floor((112.31 + 180.0) * 4.0).toInt()
+        fun road(lon: Double, n: Int) = TestWay(5,true,false,n,0,50,
+            listOf(27.025 to lon, 27.035 to lon))
+        val db = buildSyntheticDb(mapOf((x to y) to listOf(road(112.310,3),road(112.3101,2))))
+        assertTrue(OfflineLaneDb.initFromFileForTest(db))
+        fun at(lon: Double, prev: Int = 0) =
+            OfflineLaneDb.query(27.030,lon,0f,40f,previousWay=prev)!!
+        val first = at(112.310)
+        assertEquals(3, first.laneCount)
+        assertTrue(at(112.31006).uncertainLanes)
+        assertEquals(3, at(112.31006,first.wayKey).laneCount)
+        assertEquals(2, at(112.3101,first.wayKey).laneCount)
+    }
+
     @Test
     fun directionalHeadingMatchAndLearnedOverride() {
         // Two-way road running due North at (27.03, 112.31): 3 lanes northbound, 2 lanes southbound

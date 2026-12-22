@@ -262,6 +262,19 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         }
 
         @JavascriptInterface
+        fun saveLaneTrace() {
+            lifecycleScope.launch {
+                val msg = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = File(requireNotNull(getExternalFilesDir(null)), "lane-replay")
+                        "已保存 " + LaneTrace.save(dir).name
+                    }.getOrElse { "暂无数据或保存失败" }
+                }
+                Toast.makeText(this@configureSrWebView, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        @JavascriptInterface
         fun getDiagnosticsJson(): String = runCatching {
             buildFullDiagnosticsJson().toString()
         }.getOrDefault("{}")
@@ -1173,7 +1186,7 @@ private fun readTailLines(file: File, maxLines: Int, maxBytes: Long = 65_536L): 
 
 private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
     val op = opStateManager.state
-    val sr = SrStateAssembler.buildSrJson(this)
+    val sr = SrStateAssembler.latestDisplay ?: SrStateAssembler.buildSrJson(this)
     val ego = sr.optJSONObject("ego") ?: JSONObject()
     val nav = sr.optJSONObject("nav") ?: JSONObject()
     val cars = sr.optJSONArray("cars") ?: JSONArray()

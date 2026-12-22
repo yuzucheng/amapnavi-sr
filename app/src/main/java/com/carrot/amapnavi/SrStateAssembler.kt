@@ -66,6 +66,16 @@ object SrStateAssembler {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.US)
     }
 
+    @Volatile var latestDisplay: JSONObject? = null
+        private set
+    private var stableProfileSince = 0L
+    private var lastProfile = 0
+    private var lastPhysical = 0
+    private var lastPhysicalAt = 0L
+    private var lastProfileWay = 0
+    private var lastProfileAt = 0L
+    private var lastProfileSeq: Int? = null
+    @Synchronized
     fun buildSrJson(act: MainActivity): JSONObject {
         val now = System.currentTimeMillis()
         val op = opStateManager.state
@@ -317,6 +327,7 @@ object SrStateAssembler {
         val qBearing: Float = if (drBearing.isFinite()) drBearing else rawBearing
         val queryIntervalMs = if (drActive || drInTunnel) 300L else 500L
         if (qLat != null && qLon != null && (now - lastOfflineQueryMs) >= queryIntervalMs) {
+            val previousWay = if (now - lastOfflineQueryMs in 0..1500L) cachedOfflineHit?.wayKey ?: 0 else 0
             lastOfflineQueryMs = now
             cachedOfflineHit = OfflineLaneDb.query(
                 latWgs = qLat,
@@ -324,6 +335,8 @@ object SrStateAssembler {
                 bearingDeg = qBearing,
                 speedKph = vEgoKph,
                 preferHighway = isTrueHighwayBase || vEgoKph >= 68f,
+                routeName = if (sdkActive && !AmapSdkNavManager.isEmulatorMode) curRoadName else "",
+                previousWay = previousWay,
             )
         }
         val offlineHit = if (qLat != null && qLon != null && (now - lastOfflineQueryMs) <= 3000L) cachedOfflineHit else null
@@ -360,11 +373,24 @@ object SrStateAssembler {
         // ── 2. 周围车辆融合 (先组装供车道稳定器做邻车证明 & 遮挡免疫；传入 inTunnel 严滤隧道幽灵前车/侧车) ──
         val carsJson = buildCarsArray(radar, modelV2, op, vEgoKph, leftBlind, rightBlind, inTunnelPre)
         val neighbors = ArrayList<SrLaneStabilizer.NeighborCar>(carsJson.length())
+        val modelLaneLines = modelV2?.listOfMaps("laneLines")
+        val modelLaneProbs = modelV2?.floatList("laneLineProbs")
+        val reliableCenter = (modelLaneProbs?.getOrNull(1) ?: 0f) > .55f &&
+            (modelLaneProbs?.getOrNull(2) ?: 0f) > .55f
         for (ci in 0 until carsJson.length()) {
             val c = carsJson.optJSONObject(ci) ?: continue
+            // Rendering fallbacks have synthetic lateral offsets. Never use them
+            // as proof of another lane. Measure real tracks against the curved lane.
+            if (c.optString("id").startsWith("op_") || c.optString("role") == "lead1") continue
+            val depth = c.optDouble("dRel", c.optDouble("z", 0.0)).toFloat().coerceIn(0f, 46f)
+            val center = if (reliableCenter) {
+                val l = sampleXyzYAt(modelLaneLines?.getOrNull(1), depth)
+                val r = sampleXyzYAt(modelLaneLines?.getOrNull(2), depth)
+                if (l != null && r != null && r - l in 2.8f..4.3f) (l + r) * .5f else 0f
+            } else 0f
             neighbors.add(
                 SrLaneStabilizer.NeighborCar(
-                    xRight = c.optDouble("x", 0.0).toFloat(),
+                    xRight = c.optDouble("x", 0.0).toFloat() - center,
                     zM = c.optDouble("z", 0.0).toFloat(),
                     vKph = c.optDouble("vKph", 0.0).toFloat(),
                     isLidar = c.optString("src") == "lidar",
@@ -375,8 +401,6 @@ object SrStateAssembler {
         // ── 3. modelV2 车道线 & 规划路径 + 物理约束车道稳定器 ──────
         val lanesJson = JSONArray()
         val laneProbsJson = JSONArray()
-        val modelLaneLines = modelV2?.listOfMaps("laneLines")
-        val modelLaneProbs = modelV2?.floatList("laneLineProbs")
         if (modelLaneLines != null && modelLaneLines.size >= 4) {
             for (i in 0 until 4) {
                 lanesJson.put(xyzToPairs(modelLaneLines[i]))
@@ -399,8 +423,9 @@ object SrStateAssembler {
         val isHwGate = isTrueHighwayBase || baseRoadClass == "expressway" || (offlineHit?.roadClass == 1) || (offlineHit?.roadClass == 3)
         // 高德下发的车道箭头与车道数永远描述的是“前方即将到达的路口/匝道口/分岔口”，不是当前直行路段！
         // 严禁一出现就应用（屏蔽实景放大图提前放行与远距离直行图漏洞）：
-        // 仅当真正进入路口/匝道导向区（城区 <= 85m、高速/快速路 <= 150m）时才采信高德车道数与箭头。
-        val junctionGateM = if (isHwGate) 150 else 85
+        // 根据已确认的道路宽度调整切换距离，无视觉证据时沿用原距离。
+        val junctionGateM = LaneEvidence.junctionGate(isHwGate, rawNavCnt,
+            if (now - lastPhysicalAt in 0..500L) lastPhysical else 0)
         val hasValidManeuverDist = if (AmapSdkNavManager.isNavigating) {
             sdkStepForGate != null
         } else {
@@ -447,7 +472,8 @@ object SrStateAssembler {
             baseRoadClass == "urban" && offlineHit?.roadClass == 3 -> "expressway"
             else -> baseRoadClass
         }
-        val hasEmergencyLane = effectiveTrueHighway && !inTunnelPre && !offlineRamp
+        val hasEmergencyLane = (effectiveTrueHighway || offlineHit?.hasEmergencyLane == true) &&
+            !inTunnelPre && !offlineRamp
 
         // 限速兜底：无导航限速时使用高德巡航电子眼限速或离线地图 V2 限速
         val cruiseCamFresh = !sdkActive && (now - AmapSdkNavManager.cruiseCameraAtMs) in 0L..10_000L
@@ -460,8 +486,46 @@ object SrStateAssembler {
 
         // 高德车道图属于前方路口/匝道渠化信息，不再写入主路离线自学习库，避免把路口加宽车道数污染到直行主路
 
-        val stab = SrLaneStabilizer.update(
-            SrLaneStabilizer.Input(
+        val nearExit = offlineHit?.exitDistM in 1..180 ||
+            (offlineHit?.forkSide == 1 && offlineHit.forkDistM in 1..180) || offlineRamp
+        val weakMap = offlineHit?.uncertainLanes != false || drActive ||
+            (phoneFix?.accuracyM ?: 0f) > 15f
+        val profile = if (p1 > .62f && p2 > .62f && edgeStdL < 1.15f && edgeStdR < 1.15f &&
+            yL1 != null && yR1 != null && abs(yL1 + yR1) < 1.3f && !inTunnelPre) {
+            fun at(z: Float): Int {
+                fun y(line: Map<String, Any?>?): Float? {
+                    val last = ((line?.get("x") as? List<*>)?.lastOrNull() as? Number)?.toFloat() ?: return null
+                    return if (last >= z) sampleXyzYAt(line, z) else null
+                }
+                return LaneEvidence.section(y(modelLaneLines?.getOrNull(1)) ?: return 0,
+                    y(modelLaneLines?.getOrNull(2)) ?: return 0, y(edges?.getOrNull(0)) ?: return 0,
+                    y(edges?.getOrNull(1)) ?: return 0, hasEmergencyLane && !nearExit,
+                    p0 >= .52f, p3 >= .52f)
+            }
+            val near = at(6f)
+            if (near > 0 && at(15f) == near && (at(25f) == near || at(40f) == near)) near else 0
+        } else 0
+        val safeHistory = !weakMap && !drInTunnel && !nearExit && !inTunnelPre && !offlineRamp &&
+            !SrNavSimulator.running && !AmapSdkNavManager.isEmulatorMode && manualCnt == 0 &&
+            rawNavCnt == 0 && (!hasValidManeuverDist || maneuverDistM > 250) &&
+            offlineHit != null && offlineHit.wayKey != 0 && offlineHit.distM < 7f &&
+            offlineHit.signalDistM !in 1..180 && offlineHit.tollDistM !in 1..300 &&
+            offlineHit.forkDistM !in 1..180 && !offlineHit.isBridge && offlineHit.turnLanes.isEmpty() && now - lastRawGpsChangeMs in 0..1500L
+        val candidate = if (safeHistory && rawLcState == "off" && !leftBlinker && !rightBlinker &&
+            vEgoKph > 18f && neighbors.none { abs(it.xRight) in 1.95f..9f && it.zM in -9f..46f }) profile else 0
+        if (lastProfileSeq != modelV2?.sequence) {
+            lastProfileSeq = modelV2?.sequence
+            if (candidate != lastProfile || now - lastProfileAt !in 0..450L ||
+                lastProfileWay != offlineHit?.wayKey) stableProfileSince = now
+            lastProfileWay = offlineHit?.wayKey ?: 0
+            lastProfile = candidate
+            lastProfileAt = now
+        }
+        val learned = if (safeHistory && qLat != null && qLon != null && offlineHit != null)
+            LaneHistory.sample(act, now, offlineHit.wayKey, qLat, qLon,
+                if (lastProfileWay == offlineHit.wayKey && candidate == lastProfile && now - stableProfileSince >= 4500 && now - lastProfileAt < 350) candidate else 0)
+            else 0
+        val laneInput = SrLaneStabilizer.Input(
                 nowMs = now,
                 navCnt = effectiveNavCnt,
                 navEgoIdxHint = guardedNavEgoHint,
@@ -486,13 +550,18 @@ object SrStateAssembler {
                 rightSolid = (rightLineType == 1),
                 roadName = curRoadName.ifEmpty { offlineHit?.roadName.orEmpty() },
                 hasEmergencyLane = hasEmergencyLane,
-                offlineCnt = offlineHit?.laneCount ?: 0,
-                offlineFromLearned = offlineHit?.fromLearned == true,
+                offlineCnt = if (learned > 0) learned else offlineHit?.laneCount ?: 0,
+                offlineFromLearned = learned > 0 || offlineHit?.fromLearned == true,
+                profileCount = profile, modelSeq = modelV2?.sequence, weakMap = weakMap,
+                nearExit = nearExit, mapKey = offlineHit?.wayKey ?: 0, approachCount = rawNavCnt,
                 leftBlinker = leftBlinker,
                 rightBlinker = rightBlinker,
                 navIsJunction = navIsJunction,
             )
-        )
+        val stab = SrLaneStabilizer.update(laneInput)
+        lastPhysicalAt = now
+        lastPhysical = stab.physicalCount
+        LaneTrace.capture(laneInput, stab)
         val resolvedLaneCount = stab.laneCount
         val resolvedEgoIdx = stab.egoLaneIdx
         val hasAnyAdvised = rawNavCnt > 0 && nl.laneStrArray.take(rawNavCnt).any { it.contains("*") }
@@ -579,6 +648,7 @@ object SrStateAssembler {
             put("oppLaneCount", offlineHit?.oppLaneCount ?: 0)
             put("laneCount", resolvedLaneCount)
             put("egoLaneIdx", resolvedEgoIdx)
+            put("laneEvent", stab.event)
             put("laneWidthM", round2(stab.laneWidthM))
             put("laneArrows", laneArrows)
             put("lanes", lanesJson)
@@ -637,7 +707,7 @@ object SrStateAssembler {
                 put("activeLaneLine", activeLaneLine)
                 put("holdText", holdText)
             })
-        }
+        }.also { latestDisplay = it }
     }
 
     /** 组装高德底图导航位置/折线/轨迹载荷（供 window.updateNav，约 2Hz）。签名未变时提前返回 null。 */

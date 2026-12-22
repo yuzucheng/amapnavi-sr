@@ -83,6 +83,8 @@ object OfflineLaneDb {
         val signalDistM: Int = 0,
         val nextSapaDistM: Int = 0,
         val nextSapaName: String = "",
+        val wayKey: Int = 0,
+        val uncertainLanes: Boolean = true,
     )
 
     private class WayRecord(
@@ -188,6 +190,8 @@ object OfflineLaneDb {
         bearingDeg: Float,
         speedKph: Float,
         preferHighway: Boolean = false,
+        routeName: String = "",
+        previousWay: Int = 0,
     ): Hit? {
         if (!latWgs.isFinite() || !lonWgs.isFinite() || abs(latWgs) < 1.0 || abs(lonWgs) < 1.0) return null
         val hasBearing = bearingDeg.isFinite() && speedKph >= 5f
@@ -222,6 +226,8 @@ object OfflineLaneDb {
         var bestDistM = maxDistM
         var bestSegBearing = if (hasBearing) bearingDeg else 0f
         var bestScore = Float.MAX_VALUE
+        var secondScore = Float.MAX_VALUE
+        var wayKey = 0
 
         val localTiles = ArrayList<TileData>(4)
         for (dLat in latOffsets) {
@@ -231,6 +237,9 @@ object OfflineLaneDb {
                 for (w in td.ways) {
                     val pts = w.lats1e5.size
                     if (pts < 2) continue
+                    val identity = (((w.name.hashCode() * 31 + w.flags) * 31 +
+                        w.lats1e5.first()) * 31 + w.lons1e5.first()) * 31 +
+                        w.lats1e5.last() * 37 + w.lons1e5.last()
                     for (i in 0 until pts - 1) {
                         val aLat = w.lats1e5[i] / 1e5
                         val aLon = w.lons1e5[i] / 1e5
@@ -303,7 +312,13 @@ object OfflineLaneDb {
                                 else -> if (fastHw) 18f else 8f
                             }
                         }
+                        val id = if (isForward) identity else identity.inv()
+                        val onRoute = w.name.isNotBlank() && routeName == w.name
+                        if (onRoute) score -= 9f
+                        if (id == previousWay && distM < 12f && angleErr < 20f) score -= 3f
                         if (score < bestScore) {
+                            if (bestWay !== w) secondScore = bestScore
+                            wayKey = id
                             bestScore = score
                             bestWay = w
                             bestSegIdx = i
@@ -313,7 +328,7 @@ object OfflineLaneDb {
                             bestOppLanes = oppLanes
                             bestDistM = distM
                             bestSegBearing = if (isForward) segBearing else ((segBearing + 180f) % 360f)
-                        }
+                        } else if (bestWay !== w && score < secondScore) secondScore = score
                     }
                 }
             }
@@ -492,6 +507,10 @@ object OfflineLaneDb {
             hasEmergencyLane = mw.hasEmergency,
             maxSpeedKph = finalMaxSpeed,
             distM = bestDistM,
+            wayKey = wayKey,
+            uncertainLanes = !hasBearing || bestDistM > 11f || bestLanes == 0 ||
+                secondScore - bestScore < 4f || angleDiffDeg(bestSegBearing, bearingDeg) > 22f ||
+                (routeName.isNotEmpty() && mw.name.isNotEmpty() && routeName != mw.name),
             fromLearned = learnedHit != null,
             oppLaneCount = resolvedOppLanes,
             isTunnel = mw.isTunnel,
