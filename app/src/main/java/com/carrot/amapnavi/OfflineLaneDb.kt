@@ -294,11 +294,13 @@ object OfflineLaneDb {
                         var score = distM + angleErr * 0.30f
                         if (matchedLanes == 0) score += 2.5f
                         if (preferHighway) {
+                            val fastHw = speedKph >= 65f
                             score += when (w.roadClass) {
-                                1 -> -6f
+                                1 -> -7f
                                 3 -> -3f
-                                2, 4 -> 3f
-                                else -> 8f
+                                2 -> if (fastHw) 9f else 3f
+                                4 -> if (fastHw) 12f else 4f
+                                else -> if (fastHw) 18f else 8f
                             }
                         }
                         if (score < bestScore) {
@@ -473,10 +475,11 @@ object OfflineLaneDb {
         val rawTurns = if (bestForward) mw.fwdTurns else mw.bwdTurns
         val turnLanes = if (rawTurns.isNotEmpty()) IntArray(rawTurns.size) { rawTurns[it].toInt() and 0xFF } else IntArray(0)
 
-        // 自学习缓存优先覆写车道数（若有）
+        // 自学习缓存（真实高德历史） > OSM 显式 lanes > OSM 显式 turn:lanes 槽数 > 前方同路追踪显式 lanes
         val finalLanes = when {
             learnedHit != null && learnedHit.laneCount in 1..8 -> learnedHit.laneCount
             bestLanes in 1..8 -> bestLanes
+            turnLanes.size in 1..8 -> turnLanes.size
             traced.fallbackLanes in 1..8 -> traced.fallbackLanes
             else -> 0
         }

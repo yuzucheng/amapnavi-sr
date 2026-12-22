@@ -512,13 +512,20 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         }
 
         @JavascriptInterface
-        fun isHomeWidget(): Boolean {
-            return isEmbeddedHomeDisplay()
+        fun getFloatingWindowEnabled(): Boolean {
+            return FloatingNavOverlay.isEnabled(this@configureSrWebView)
         }
 
         @JavascriptInterface
-        fun openFullscreen() {
-            runOnUiThread { openFullscreenOnMainDisplay() }
+        fun setFloatingWindowEnabled(enabled: Boolean): Boolean {
+            FloatingNavOverlay.setEnabled(this@configureSrWebView, enabled)
+            if (enabled && !FloatingNavOverlay.canDrawOverlays(this@configureSrWebView)) {
+                runOnUiThread {
+                    Toast.makeText(this@configureSrWebView, "请授予悬浮窗权限以启用退后台小窗", Toast.LENGTH_LONG).show()
+                    FloatingNavOverlay.openOverlayPermissionSettings(this@configureSrWebView)
+                }
+            }
+            return FloatingNavOverlay.isEnabled(this@configureSrWebView)
         }
 
         @JavascriptInterface
@@ -533,32 +540,6 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
             return next
         }
     }, "NavBridge")
-}
-
-internal fun MainActivity.isEmbeddedHomeDisplay(): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        (display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
-    } else {
-        @Suppress("DEPRECATION")
-        (windowManager.defaultDisplay?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
-    }
-}
-
-internal fun MainActivity.openFullscreenOnMainDisplay() {
-    runCatching {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val opts = android.app.ActivityOptions.makeBasic()
-            opts.setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY)
-            startActivity(intent, opts.toBundle())
-        } else {
-            startActivity(intent)
-        }
-    }.onFailure {
-        Log.w(SR_TAG, "openFullscreenOnMainDisplay failed: ${it.message}")
-    }
 }
 
 internal fun MainActivity.bindSrSdkCallbacks() {
@@ -679,7 +660,7 @@ fun MainActivity.startSrPushLoops() {
                     srEvalInFlight.set(false)
                 }
             }
-            delay(50L) // 锁定 20 Hz 推帧，匹配 C3 20Hz modelV2 感知，低功耗且稳定不积压
+            delay(66L) // 稳控 15 Hz 推帧，前端 25fps 平滑插值，显著降低车机主线程与 WebView IPC 功耗
         }
     }
     if (srNavJob?.isActive != true) {
@@ -1071,7 +1052,11 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
             return
         }
         "navi_v2" -> {
-            NaviV2Bridge.setMode(this, if (asBool()) NaviV2Bridge.MODE_NAVI_V2 else NaviV2Bridge.MODE_LEGACY)
+            val enableV2 = asBool()
+            NaviV2Bridge.setMode(this, if (enableV2) NaviV2Bridge.MODE_NAVI_V2 else NaviV2Bridge.MODE_LEGACY)
+            if (enableV2) {
+                (carrotManIp ?: naviSrvIp)?.takeIf { it.isNotBlank() }?.let { NaviV2Bridge.start(it) }
+            }
             return
         }
         "road_limit_offset" -> {
@@ -1218,6 +1203,7 @@ private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
         put("gear", ego.optString("gear", "-"))
         put("laneCount", sr.optInt("laneCount", 0))
         put("egoLaneIdx", sr.optInt("egoLaneIdx", 0) + 1)
+        put("laneDebug", SrLaneStabilizer.debugSummary())
         put("navLaneCount", navLane.validCount)
         put("visLaneCount", vLaneResult.laneCnt)
         put("carCount", cars.length())

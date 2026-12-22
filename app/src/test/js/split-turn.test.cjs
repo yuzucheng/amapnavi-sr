@@ -519,3 +519,14 @@ test('V1.5.17 C3 HUD, gantry pillar outside emergency lane, all-road opposite la
  assert.equal(offSa.length,1);
  assert.equal(offSa[0].name,'西渡服务区');
 });
+test('V1.5.18 Amap-style 5-zone portrait HUD, green lower-left sapa card & clean landscape/split baselines',()=>{
+ assert.ok(html.includes('id="topLeftCol"') && html.includes('id="topRightCol"'),'flex top columns prevent alert/speed collisions');
+ assert.ok(html.includes('id="botNavSummary"') && html.includes('id="btnBotStop"'),'portrait active nav floating bottom bar with stop & ETA');
+ assert.ok(html.includes('id="btnOrientQ"'),'portrait right-side yellow-box quick stack includes orient toggle');
+ assert.ok(html.includes('.sapa-next-strip'),'two-tier green highway service area card');
+ assert.ok(html.includes("hudRoot.style.setProperty('--nav-h', navHStr)"),'dynamic --nav-h keeps portrait speed badge cleanly below nav card');
+ assert.ok(html.includes('id="navCamBadge"'),'portrait top nav card integrates camera alert');
+ assert.ok(html.includes('var ribAnchorS = (isTunnelNav && Number.isFinite(portalInS)) ? portalInS : (-rawScrollZ);'),'tunnel interior scrolls at exact vehicle speed with NaN guard');
+ assert.ok(!html.includes('in-home-widget'),'legacy home widget code removed');
+ assert.ok(html.includes("k: 'floating_window'"),'background floating window setting added');
+});

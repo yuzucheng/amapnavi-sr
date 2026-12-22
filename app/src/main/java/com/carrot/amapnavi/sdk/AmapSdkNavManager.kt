@@ -687,7 +687,8 @@ object AmapSdkNavManager {
             runCatching { navi.selectRouteId(selectedRouteId) }
         }
         val prefs = AmapSdkConfig.readRoutePrefs(ctx)
-        runCatching { navi.setUseInnerVoice(prefs.innerVoiceEnabled, false) }
+        val voiceOn = prefs.innerVoiceEnabled && prefs.broadcastMode != 3
+        runCatching { navi.setUseInnerVoice(voiceOn, false) }
         runCatching { navi.setEmulatorNaviSpeed(prefs.emulatorSpeedKph) }
         syncSelectedPathGeometry(navi.naviPath)
 
@@ -697,6 +698,7 @@ object AmapSdkNavManager {
         if (!emulator) runCatching { navi.startGPS() }
         activeRouteGeneration += 1L
         resetSectionLimit()
+        sectionLimit.markNavigationStarted(activeRouteGeneration)
         val started = runCatching { navi.startNavi(mode) }.getOrDefault(false)
         if (started) {
             isNavigating = true
@@ -1012,9 +1014,16 @@ object AmapSdkNavManager {
         return activeRoadClass
     }
 
-    private val sectionLimit=SectionLimit()
-    val roadLimitKph:Int? get()=if(isNavigating) sectionLimit.get(activeRouteGeneration) else null
-    private fun resetSectionLimit(){
+    private val sectionLimit = SectionLimit()
+    private fun currentSafeEgoKph(): Float {
+        val c3Kph = runCatching { com.carrot.amapnavi.carState.vEgo?.toFloat() ?: 0f }.getOrDefault(0f)
+        return maxOf(currentSpeedKph, c3Kph).coerceAtLeast(0f)
+    }
+    val roadLimitKph: Int?
+        get() = if (isNavigating) sectionLimit.getSafe(activeRouteGeneration, currentSafeEgoKph()) else null
+    fun isInLimitStartupHold(): Boolean =
+        isNavigating && sectionLimit.isInStartupHold(activeRouteGeneration)
+    private fun resetSectionLimit() {
         sectionLimit.clear()
         hostRef?.get()?.clearSdkRoadLimit()
     }
@@ -1277,7 +1286,7 @@ object AmapSdkNavManager {
                     put("arrivePOILatitude", dest.latGcj)
                     put("arrivePOILongitude", dest.lonGcj)
                 }
-                if (activeCameraType >= 0 && activeCameraDistM > 20) {
+                if (!isInLimitStartupHold() && activeCameraType >= 0 && activeCameraDistM > 20) {
                     put("CAMERA_TYPE", activeCameraType)
                     put("CAMERA_DIST", activeCameraDistM)
                     if (activeCameraSpeedKph > 0) {

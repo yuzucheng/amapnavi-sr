@@ -1196,6 +1196,9 @@ class MainActivity : AppCompatActivity() {
         receiver?.let { runCatching { unregisterReceiver(it) } }
         receiver = null // FIX
         if (isOwner) {
+            if (!keepRunning) {
+                FloatingNavOverlay.hide()
+            }
             com.carrot.amapnavi.sdk.AmapSdkNavManager.onStateChanged = null
             com.carrot.amapnavi.sdk.AmapSdkNavManager.onSearchResults = null
             com.carrot.amapnavi.sdk.AmapSdkNavManager.onToast = null
@@ -1229,6 +1232,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         instance = this
+        FloatingNavOverlay.onForeground()
         overtakeUiActivityRef = java.lang.ref.WeakReference(this)
         applyImmersiveFullscreen()
         bindSrSdkCallbacks()
@@ -1278,7 +1282,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun applyImmersiveFullscreen() {
-        if (isEmbeddedHomeDisplay()) return
         runCatching {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 val lp = window.attributes
@@ -1308,7 +1311,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySavedScreenOrientation() {
-        if (isEmbeddedHomeDisplay()) return
         val mode = getSharedPreferences("user_settings", Context.MODE_PRIVATE)
             .getString("sr_screen_orient", "auto") ?: "auto"
         val target = when (mode) {
@@ -1350,11 +1352,12 @@ class MainActivity : AppCompatActivity() {
         pendingSrResume = null
         stopSrPushLoops()
         srWebView?.evaluateJavascript("window.setSrPaused && window.setSrPaused(true)", null)
+        runCatching { srWebView?.onPause() }
         runCatching { if (::webView.isInitialized) webView.onPause() }
         super.onPause()
     }
 
-    // 返回键：超车诊断页显示时先关掉诊断页；经典主界面时一键返回 SR；否则退出 App
+    // 返回键：超车诊断页显示时先关掉诊断页；经典主界面时一键返回 SR；导航中退后台并弹悬浮窗
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (overtakeDebugEnable) {
@@ -1366,7 +1369,7 @@ class MainActivity : AppCompatActivity() {
             showSrFullscreen(true)
             return
         }
-        if (com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating || isEmbeddedHomeDisplay()) {
+        if (com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating) {
             moveTaskToBack(true)
             return
         }
@@ -1455,6 +1458,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isFinishing && !isChangingConfigurations) {
+            FloatingNavOverlay.showIfEligible(this)
+        }
         if (bound) {
             unbindService(serviceConnection)
             bound = false

@@ -145,7 +145,8 @@ fun MainActivity.rampSlowdownProcess() {
         rampPlanStartDist(userDist, forkDist, targetSpeed)
     }
 
-    val inZone = ramp_slowdown_en && isFork && targetSpeed > 0 &&
+    val inZone = !com.carrot.amapnavi.sdk.AmapSdkNavManager.isInLimitStartupHold() &&
+            ramp_slowdown_en && isFork && targetSpeed > 0 &&
             startDist > 0f && dist >= 0f && dist <= startDist
 
     if (inZone) {

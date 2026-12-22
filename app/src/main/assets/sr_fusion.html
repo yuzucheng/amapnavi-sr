@@ -21,9 +21,15 @@
     --amber: #f59e0b;
     --red: #ef4444;
     --pill-bg: #f1f5f9;
-    /* Legacy WebView compat: use plain 0px instead of env() which invalidates calc() on Chrome < 69 */
+    /* Legacy WebView compat: default 0px, upgraded via @supports for notch/Dynamic Island screens */
     --safe-top: 0px;
     --safe-bottom: 0px;
+  }
+  @supports (top: env(safe-area-inset-top)) {
+    :root {
+      --safe-top: env(safe-area-inset-top);
+      --safe-bottom: env(safe-area-inset-bottom);
+    }
   }
   body.theme-night {
     --bg: #0b1422;
@@ -67,77 +73,106 @@
     padding: calc(12px + var(--safe-top)) 14px calc(12px + var(--safe-bottom));
   }
 
-  /* 1. Top-Left Compact Frosted White Navigation Card (doesn't block road!) */
+  /* ── Top-Left Column (Nav Banner + Signal / Next-Turn Alerts, zero overlap) ── */
+  .top-left-col {
+    position: absolute; left: 14px; top: calc(12px + var(--safe-top));
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+    z-index: 12; pointer-events: none;
+  }
+  /* 1. Deep Navy Automotive Navigation Card (Amap style) */
   .nav-card {
-    position: absolute; left: 12px; top: calc(10px + var(--safe-top));
+    position: relative;
     pointer-events: auto; cursor: pointer;
-    width: 226px; max-width: 38vw; min-width: 192px;
-    border-radius: 13px; padding: 7px 10px 6px;
-    background: var(--card);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow);
+    width: 296px; max-width: 38vw; min-width: 224px;
+    border-radius: 18px; padding: 11px 14px 9px;
+    background: linear-gradient(180deg, rgba(17, 29, 52, 0.95), rgba(12, 22, 40, 0.92));
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 12px 32px rgba(8, 16, 32, 0.34);
+    color: #f8fafc;
     transition: transform .12s ease;
   }
-  .nav-card:active { transform: scale(.985); }
-  .nav-top { display: flex; align-items: flex-start; position: relative; }
-  .nav-top > .nav-main { margin-left: 7px; }
-  .nav-tag-loc {
-    position: absolute; right: 0; top: 0;
-    font-size: 9px; font-weight: 600; color: var(--muted);
-    display: inline-flex; align-items: center;
+  .nav-card:active { transform: scale(.988); }
+  .nav-top { display: flex; align-items: center; position: relative; gap: 8px; }
+  .nav-top > .nav-main { margin-left: 2px; }
+  .nav-right-stack {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+    flex-shrink: 0; margin-left: auto;
   }
-  .nav-tag-loc > * + * { margin-left: 3px; }
+  .nav-tag-loc {
+    position: relative;
+    font-size: 9.5px; font-weight: 700; color: rgba(203, 213, 225, 0.86);
+    display: inline-flex; align-items: center;
+    background: rgba(255, 255, 255, 0.09); padding: 2px 7px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .nav-tag-loc > * + * { margin-left: 4px; }
   .nav-tag-loc i {
     display: inline-block; width: 5px; height: 5px; border-radius: 50%;
-    background: #0891b2; box-shadow: 0 0 5px rgba(8, 145, 178, .5);
+    background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, .75);
   }
+  /* Speed camera / section camera badge integrated right inside the dark nav card */
+  .nav-cam-badge {
+    display: none; align-items: center; gap: 5px;
+    padding: 3px 8px 3px 4px; border-radius: 999px;
+    background: rgba(239, 68, 68, 0.22); border: 1px solid rgba(248, 113, 113, 0.55);
+    color: #fff; font-size: 11px; font-weight: 800; white-space: nowrap;
+  }
+  .nav-cam-badge.show { display: inline-flex; }
+  @media (min-width: 681px) { .nav-cam-badge { display: none !important; } }
+  .nav-cam-badge .cam-lim { width: 21px; height: 21px; font-size: 9px; border-width: 2px; }
+  .nav-cam-badge .ncam-d { color: #fecaca; font-size: 10.5px; font-weight: 800; }
   .nav-icon {
-    width: 30px; height: 30px; flex: 0 0 30px; margin-top: 1px;
-    display: flex; align-items: center; justify-content: center;
+    width: 38px; height: 38px; flex: 0 0 38px;
+    display: flex; align-items: center; justify-content: center; color: #ffffff;
   }
-  .nav-icon svg { width: 26px; height: 26px; }
-  .nav-main { min-width: 0; flex: 1; padding-right: 40px; }
-  .nav-dist-row { display: flex; align-items: baseline; gap: 3px; }
-  .nav-dist { font-size: 21px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.02; color: var(--text); }
-  .nav-unit { font-size: 11px; font-weight: 700; color: var(--text); }
-  .nav-road-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+  .nav-icon svg { width: 34px; height: 34px; }
+  .nav-main { min-width: 0; flex: 1; padding-right: 0; }
+  .nav-dist-row { display: flex; align-items: baseline; gap: 4px; }
+  .nav-dist { font-size: 27px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.0; color: #ffffff; }
+  .nav-unit { font-size: 13px; font-weight: 700; color: rgba(226, 232, 240, 0.88); }
+  .nav-road-row { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
   .exit-badge {
-    display: none; font-size: 9px; font-weight: 800;
-    padding: 1px 4px; border-radius: 3px;
-    background: var(--green); color: #fff; flex-shrink: 0;
+    display: none; font-size: 9.5px; font-weight: 800;
+    padding: 1px 5px; border-radius: 4px;
+    background: #10b981; color: #fff; flex-shrink: 0;
   }
   .exit-badge.show { display: inline-block; }
   .nav-road {
-    font-size: 11.5px; font-weight: 700; color: var(--text);
+    font-size: 13px; font-weight: 700; color: rgba(241, 245, 249, 0.94);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 
-  /* Integrated lane arrows inside nav card */
+  /* Integrated lane arrows inside nav card (exact Amap divider bar) */
   .nav-lanes {
-    display: flex; align-items: center; justify-content: center; gap: 3px;
-    margin: 5px 0 4px; padding: 1px 0;
+    display: flex; align-items: center; justify-content: center;
+    margin: 8px 0 6px; padding: 5px 4px 2px;
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
   }
   .nl-slot {
-    width: 22px; height: 20px; display: flex; align-items: center; justify-content: center;
-    font-size: 15px; font-weight: 800; line-height: 1;
-    color: rgba(120, 140, 165, 0.42); border-radius: 5px;
+    width: 30px; height: 26px; display: flex; align-items: center; justify-content: center;
+    font-size: 19px; font-weight: 900; line-height: 1; position: relative;
+    color: rgba(148, 163, 184, 0.45); border-radius: 7px;
     transition: color .2s ease, background .2s ease;
   }
-  .nl-slot.ok { color: #0d9488; }
-  .nl-slot.ego { background: rgba(13, 148, 136, 0.15); }
+  .nl-slot + .nl-slot::before {
+    content: ""; position: absolute; left: 0; top: 5px; bottom: 5px;
+    width: 1px; background: rgba(255, 255, 255, 0.16);
+  }
+  .nl-slot.ok { color: #ffffff; }
+  .nl-slot.ego { background: rgba(56, 189, 248, 0.22); }
 
-  /* Bottom summary row inside nav card */
+  /* Bottom summary row inside nav card (landscape) */
   .nav-foot {
     display: flex; align-items: center; justify-content: space-between;
-    padding-top: 4px; border-top: 1px solid var(--divider);
-    font-size: 10px; font-weight: 600; color: var(--muted);
+    padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.10);
+    font-size: 11px; font-weight: 600; color: rgba(203, 213, 225, 0.85);
   }
-  .nav-foot-l { display: inline-flex; align-items: center; gap: 5px; }
-  .nav-foot b { color: var(--text); font-weight: 700; }
+  .nav-foot-l { display: inline-flex; align-items: center; gap: 6px; }
+  .nav-foot b { color: #ffffff; font-weight: 800; }
 
-  /* Traffic light pill below nav card */
+  /* Traffic light pill stacked neatly under nav card */
   .signal-pill {
-    position: absolute; left: 12px; top: calc(110px + var(--safe-top));
+    position: relative; pointer-events: auto;
     display: none; align-items: center; gap: 10px;
     padding: 6px 13px; border-radius: 999px;
     background: var(--card); border: 1px solid var(--border);
@@ -152,18 +187,24 @@
   .sig-dist { font-size: 11px; color: var(--muted); font-weight: 600; }
 
   .next-turn-pill {
-    position: absolute; left: 12px; top: calc(146px + var(--safe-top));
+    position: relative; pointer-events: auto;
     display: none; align-items: center; gap: 7px;
     padding: 5px 12px; border-radius: 12px;
     background: var(--card); border: 1px solid var(--border);
     box-shadow: var(--shadow); font-size: 12px; font-weight: 700; color: var(--text);
-    max-width: 248px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 268px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .next-turn-pill.show { display: inline-flex; }
   .next-turn-tag { padding: 1px 6px; border-radius: 6px; background: rgba(16, 185, 129, 0.16); color: #10b981; font-size: 11px; font-weight: 800; flex-shrink: 0; }
 
+  /* ── Top-Right Column (Speed/Cruise Card + Camera Alert, zero overlap) ── */
+  .top-right-col {
+    position: absolute; right: 14px; top: calc(12px + var(--safe-top));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    z-index: 12; pointer-events: none;
+  }
   .cam-pill {
-    position: absolute; right: 14px; top: calc(108px + var(--safe-top));
+    position: relative; pointer-events: auto;
     display: none; align-items: center; gap: 7px;
     padding: 5px 12px; border-radius: 999px;
     background: var(--card); border: 1px solid rgba(239, 68, 68, 0.45);
@@ -171,65 +212,76 @@
     white-space: nowrap;
   }
   .cam-pill.show { display: inline-flex; }
-  .cam-lim { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ef4444; background: #fff; color: #0f172a; font-size: 10.5px; font-weight: 900; }
+  .cam-lim { display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 25px; border-radius: 50%; border: 2px solid #ef4444; background: #fff; color: #0f172a; font-size: 9.5px; font-weight: 900; letter-spacing: -0.04em; flex-shrink: 0; }
   .cam-dist { font-size: 11px; color: var(--muted); font-weight: 700; }
 
-  /* Next Highway Service Area Card (下一服务区实时距离与设施 - 大字高可读版) */
+  /* Ultra-Compact Chinese Highway Green Service Area Card (no ETA on collapsed card; shown on expand) */
   .sapa-card {
-    position: absolute; right: 40px; top: calc(108px + var(--safe-top)); z-index: 9;
+    position: absolute; left: 14px; bottom: calc(74px + var(--safe-bottom)); z-index: 11;
     display: none; flex-direction: column;
-    min-width: 224px; max-width: 316px; border-radius: 16px;
-    background: var(--card); border: 1.5px solid rgba(16, 185, 129, 0.48);
-    box-shadow: var(--shadow); color: var(--text);
+    width: 132px; max-width: 240px; border-radius: 12px;
+    background: linear-gradient(180deg, #0b8a5b 0%, #076c47 100%);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 6px 18px rgba(6, 78, 52, 0.30);
+    color: #ffffff;
     pointer-events: auto; cursor: pointer; overflow: hidden;
-    transition: top .18s ease, border-color .2s ease;
+    transition: width .16s ease, box-shadow .2s ease;
   }
   .sapa-card.show { display: flex; }
-  .sapa-card.near { border-color: rgba(16, 185, 129, 0.90); box-shadow: 0 8px 26px rgba(16, 185, 129, 0.28); }
-  .sapa-head { display: flex; align-items: center; gap: 10px; padding: 10px 13px; }
-  .sapa-ico {
-    width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
-    background: linear-gradient(135deg, #059669, #10b981); color: #fff;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 16px; font-weight: 900; letter-spacing: -0.02em;
-    box-shadow: 0 3px 10px rgba(16, 185, 129, 0.40);
+  .sapa-card.expanded { width: 248px; max-width: calc(100vw - 24px); }
+  .sapa-card.near { border-color: rgba(167, 243, 208, 0.90); box-shadow: 0 6px 22px rgba(16, 185, 129, 0.44); }
+  .sapa-head { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px 6px; }
+  .sapa-fac-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 3px;
+    font-size: 11px; line-height: 1; opacity: 0.95;
   }
-  .sapa-main { flex: 1; min-width: 0; }
-  .sapa-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .sapa-name { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sapa-dist { font-size: 16px; font-weight: 900; color: #059669; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-  body.theme-night .sapa-dist { color: #34d399; }
-  .sapa-sub { display: flex; align-items: center; gap: 7px; margin-top: 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .sapa-fac-icons { display: inline-flex; align-items: center; gap: 3px; letter-spacing: 0.02em; font-weight: 800; white-space: nowrap; }
+  .sapa-p-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 15px; height: 15px; border-radius: 3.5px;
+    background: rgba(255, 255, 255, 0.22); color: #fff; font-size: 10px; font-weight: 900;
+  }
+  .sapa-name {
+    font-size: 11.5px; font-weight: 700; color: rgba(255, 255, 255, 0.92);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
+  }
+  .sapa-dist-row { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; margin-top: 0; }
+  .sapa-dist { font-size: 16.5px; font-weight: 900; color: #ffffff; line-height: 1.08; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sapa-near-tag {
-    padding: 1px 6px; border-radius: 5px; background: rgba(16, 185, 129, 0.16); color: #059669;
-    font-size: 11px; font-weight: 800; flex-shrink: 0;
+    padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.24); color: #ffffff;
+    font-size: 9.5px; font-weight: 800; flex-shrink: 0; white-space: nowrap;
   }
-  body.theme-night .sapa-near-tag { color: #34d399; background: rgba(16, 185, 129, 0.22); }
-  .sapa-fac { letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; }
-  .sapa-chev { font-size: 12px; color: var(--muted); flex-shrink: 0; margin-left: 2px; transition: transform .15s ease; }
+  .sapa-chev { font-size: 10px; color: rgba(255, 255, 255, 0.78); flex-shrink: 0; transition: transform .15s ease; }
   .sapa-card.expanded .sapa-chev { transform: rotate(180deg); }
-  .sapa-list { display: none; flex-direction: column; border-top: 1px solid var(--border); background: rgba(16, 185, 129, 0.05); }
+  .sapa-next-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    padding: 4px 9px 5px; border-top: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.14); font-size: 10.5px; font-weight: 800; color: rgba(255, 255, 255, 0.92);
+    white-space: nowrap;
+  }
+  .sapa-card.expanded .sapa-next-strip { display: none; }
+  .sapa-next-strip span:last-child { font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sapa-list { display: none; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, 0.20); background: rgba(4, 47, 32, 0.34); }
   .sapa-card.expanded .sapa-list { display: flex; }
   .sapa-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 8px 13px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 11px; border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   }
   .sapa-row:last-child { border-bottom: 0; }
   .sapa-row-l { flex: 1; min-width: 0; }
-  .sapa-row-name { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sapa-row-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sapa-row-name { font-size: 12.5px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sapa-row-meta { font-size: 11px; color: rgba(209, 250, 229, 0.86); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sapa-wp-btn {
-    border: 1px solid rgba(16, 185, 129, 0.50); background: rgba(16, 185, 129, 0.14);
-    color: #059669; border-radius: 8px; padding: 5px 10px; font-size: 11.5px; font-weight: 800;
+    border: 1px solid rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.18);
+    color: #ffffff; border-radius: 8px; padding: 4px 9px; font-size: 11px; font-weight: 800;
     cursor: pointer; flex-shrink: 0; white-space: nowrap;
   }
-  body.theme-night .sapa-wp-btn { color: #34d399; background: rgba(16, 185, 129, 0.18); }
   .sapa-wp-btn:active { transform: scale(.94); }
 
   /* 2. Top-Center Floating ADAS Status Pill ("领航辅助中") */
   .adas-pill {
     position: absolute; left: 50%; top: calc(12px + var(--safe-top));
-    transform: translateX(-50%);
+    transform: translateX(-50%); z-index: 11;
     display: inline-flex; align-items: center;
     padding: 5px 13px 5px 7px; border-radius: 999px;
     background: var(--card);
@@ -239,9 +291,6 @@
     white-space: nowrap; transition: all .2s ease;
   }
   .adas-pill > * + * { margin-left: 6px; }
-  @media (max-width: 660px) {
-    .adas-pill { top: calc(112px + var(--safe-top)); }
-  }
   .adas-ico {
     width: 24px; height: 24px; border-radius: 50%;
     background: var(--blue); color: #fff;
@@ -257,9 +306,9 @@
   body.theme-night .adas-pill.danger { background: rgba(69, 10, 10, 0.92); color: #fca5a5; }
   .adas-pill.danger .adas-ico { background: var(--red); }
 
-  /* 3. Top-Right Enlarged Speed / Cruise Pill */
+  /* 3. Enlarged Speed / Cruise Pill (inside .top-right-col) */
   .speed-card {
-    position: absolute; right: 14px; top: calc(12px + var(--safe-top));
+    position: relative; pointer-events: auto;
     display: flex; align-items: center;
     padding: 12px 18px; border-radius: 20px;
     background: var(--card);
@@ -302,14 +351,14 @@
   .cruise-col.acc-only span { color: var(--blue); }
   .cruise-col.acc-only b { color: var(--blue); }
 
-  /* 4. Right Edge Vertical Traffic Light Bar (路况光柱) */
+  /* 4. Right Edge Slim Vertical Route Progress Bar (路况光柱：仅导航时显示) */
   .traffic-bar-wrap {
-    position: absolute; right: 16px; top: 50%; transform: translateY(-44%);
-    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+    position: absolute; right: 12px; top: 50%; transform: translateY(-42%);
+    display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 9;
   }
   .traffic-bar {
-    width: 11px; height: 240px; max-height: 38vh; border-radius: 999px;
-    background: #fff; padding: 2px; box-shadow: var(--shadow);
+    width: 9px; height: 230px; max-height: 36vh; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92); padding: 1.5px; box-shadow: var(--shadow);
     position: relative; display: flex; flex-direction: column; overflow: visible;
   }
   body.theme-night .traffic-bar { background: rgba(20, 32, 52, 0.92); border: 1px solid var(--border); }
@@ -323,7 +372,7 @@
   body.theme-night .tb-done { background: #475569; }
   .tb-cursor {
     position: absolute; left: 50%; bottom: 1%; transform: translate(-50%, 50%); z-index: 3;
-    width: 16px; height: 16px; border-radius: 50%;
+    width: 15px; height: 15px; border-radius: 50%;
     background: #fff; border: 2px solid var(--blue);
     box-shadow: 0 2px 6px rgba(37, 112, 235, .45);
     display: flex; align-items: center; justify-content: center;
@@ -334,59 +383,62 @@
     border-left: 3.5px solid transparent; border-right: 3.5px solid transparent;
     border-bottom: 5.5px solid var(--blue); margin-bottom: 1px;
   }
-  .scale-tag {
-    font-size: 10px; font-weight: 700; color: var(--muted);
-    background: var(--card-soft); padding: 2px 6px; border-radius: 5px;
-    border: 1px solid var(--border);
-  }
+  .scale-tag { display: none; }
 
-  /* 5. Bottom-Left Floating Controls (matches BYD x Amap) */
-  .bl-wrap {
-    position: absolute; left: 14px; bottom: calc(14px + var(--safe-bottom));
-    display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+  /* 5. Bottom-Right Quick Toggles (Landscape: horizontal baseline; Portrait: vertical yellow-box stack!) */
+  .quick-row {
+    position: absolute; right: 14px; bottom: calc(14px + var(--safe-bottom)); z-index: 12;
+    display: flex; flex-direction: row; align-items: center; gap: 8px;
+    pointer-events: auto;
   }
-  .quick-row { display: flex; pointer-events: auto; }
-  .quick-row > .q-sq { margin-right: 7px; }
-  .quick-row > .q-sq:last-child { margin-right: 0; }
   .q-sq {
-    min-width: 52px; padding: 6px 9px; border-radius: 12px;
+    min-width: 56px; height: 50px; padding: 6px 11px; border-radius: 15px;
     background: var(--card); border: 1px solid var(--border);
     box-shadow: var(--shadow); color: var(--text);
     font-size: 10.5px; font-weight: 700; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center;
-    transition: transform .1s ease;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: transform .1s ease, border-color .15s ease, color .15s ease;
   }
   .q-sq:active { transform: scale(.94); }
   .q-sq.on { border-color: var(--green); color: var(--green); }
-  .q-sq b { font-size: 14px; line-height: 1; margin-bottom: 2px; }
+  .q-sq b { font-size: 15px; line-height: 1; margin-bottom: 2px; }
+  .q-orient { display: none; }
 
+  /* 6. Bottom-Left Menu Dock (Landscape: clean pill dock; Portrait: full-width Amap floating bottom bar!) */
+  .bl-wrap {
+    position: absolute; left: 14px; bottom: calc(14px + var(--safe-bottom)); z-index: 12;
+    display: flex; align-items: center;
+  }
   .pill-dock {
-    pointer-events: auto; display: inline-flex; align-items: center; margin-top: 8px;
-    padding: 5px 6px; border-radius: 14px;
+    pointer-events: auto; display: inline-flex; align-items: center;
+    height: 50px; padding: 4px 7px; border-radius: 16px;
     background: var(--card);
     border: 1px solid var(--border); box-shadow: var(--shadow);
   }
   .pd-btn {
     border: 0; background: transparent; color: var(--text);
-    padding: 5px 10px; border-radius: 10px; cursor: pointer; margin-right: 2px;
-    display: flex; flex-direction: column; align-items: center;
-    font-size: 10px; font-weight: 600; min-width: 46px;
+    padding: 5px 10px; border-radius: 11px; cursor: pointer; margin-right: 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; min-width: 48px; height: 42px;
     transition: background .15s ease;
   }
   .pd-btn:last-child { margin-right: 0; }
   .pd-btn:hover { background: var(--pill-bg); }
   .pd-btn.active { color: var(--blue); background: rgba(37, 112, 235, 0.10); }
   .pd-btn i { font-style: normal; font-size: 15px; line-height: 1.1; margin-bottom: 2px; }
+  /* Portrait navigation center summary (hidden in landscape & idle) */
+  .bot-nav-summary { display: none; }
+  .bot-nav-stop { display: none; }
 
-  /* 6. Bottom-Center Road Name Badge ("中州大道") */
+  /* 7. Bottom-Center Current Road Name Badge ("呼北高速") */
   .road-pill {
-    position: absolute; left: 50%; bottom: calc(18px + var(--safe-bottom));
+    position: absolute; left: 50%; bottom: calc(18px + var(--safe-bottom)); z-index: 10;
     transform: translateX(-50%);
     padding: 6px 16px; border-radius: 999px;
     background: var(--card); border: 1px solid var(--border);
     box-shadow: var(--shadow);
-    font-size: 13px; font-weight: 700; color: var(--text);
-    white-space: nowrap;
+    font-size: 12.5px; font-weight: 700; color: var(--text);
+    white-space: nowrap; max-width: 44vw; overflow: hidden; text-overflow: ellipsis;
   }
 
   /* 7. Bottom-Right kept clean (rainbow moved beside overtake; C3 speed/cruise enlarged top-right) */
@@ -761,16 +813,22 @@
   }
   .poi-act-btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
   .nav-ctrl-bar {
-    display: none; flex-wrap: wrap; margin: 8px -3px -3px; padding-top: 8px;
-    border-top: 1px solid var(--border);
+    display: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 7px -2px -2px; padding-top: 7px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    gap: 5px;
   }
+  .nav-ctrl-bar::-webkit-scrollbar { display: none; }
   .nav-ctrl-bar.show { display: flex; }
   .nc-btn {
-    margin: 3px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--pill-bg); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer;
+    flex: 1 1 auto; text-align: center; white-space: nowrap;
+    padding: 4px 5px; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08); color: #f1f5f9;
+    font-size: 10px; font-weight: 700; cursor: pointer;
   }
-  .nc-btn.danger { background: rgba(239, 68, 68, .16); color: #ef4444; border-color: rgba(239, 68, 68, .35); }
-  .nc-btn.blue { background: rgba(37, 112, 235, .14); color: var(--blue); border-color: rgba(37, 112, 235, .32); }
+  .nc-btn.danger { background: rgba(239, 68, 68, .24); color: #fca5a5; border-color: rgba(239, 68, 68, .42); }
+  .nc-btn.blue { background: rgba(56, 189, 248, .20); color: #7dd3fc; border-color: rgba(56, 189, 248, .40); }
   .sdk-plan-box {
     margin-top: 10px; padding: 10px 12px; border-radius: 12px;
     background: var(--pill-bg); border: 1px solid var(--border);
@@ -815,76 +873,173 @@
     box-shadow: 0 8px 22px rgba(0, 0, 0, .28); white-space: nowrap;
   }
 
-  /* Responsive Portrait: single crisp aligned bottom row (menu dock + compact C3 speed/cruise pill side-by-side) */
+  /* ══ Responsive Portrait (Exact Amap-style 5-Zone Clean Architecture, notch/island safe) ══ */
   @media (max-width: 680px) {
-    .nav-card { width: calc(100% - 20px); max-width: none; left: 10px; top: calc(10px + var(--safe-top)); }
-    .nav-ctrl-bar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 7px -2px -2px; }
-    .nc-btn { white-space: nowrap; flex-shrink: 0; margin: 2px; padding: 4px 6px; font-size: 10px; }
-    .adas-pill { top: calc(164px + var(--safe-top)); font-size: 12px; padding: 5px 12px 5px 7px; }
-    .signal-pill { top: calc(204px + var(--safe-top)); left: 10px; }
-    .cam-pill { top: calc(204px + var(--safe-top)); right: 10px; }
-    .next-turn-pill { top: calc(242px + var(--safe-top)); left: 10px; }
-    .sapa-card { left: 10px; right: auto; top: calc(204px + var(--safe-top)); max-width: 228px; }
-    .road-pill { display: none; }
-    .traffic-bar-wrap { right: 10px; }
-    .traffic-bar { height: 150px; }
-    /* Compact single-row bottom bar: menu dock on left + C3 speed/cruise pill flush on right, same 44px height */
-    .bl-wrap { left: 8px; bottom: calc(10px + var(--safe-bottom)); gap: 6px; max-width: calc(100vw - 166px); }
-    .quick-row { gap: 5px; }
-    .quick-row > .q-sq { margin-right: 0; min-width: 44px; padding: 4px 7px; border-radius: 10px; font-size: 9.5px; }
-    .q-sq b { font-size: 12px; margin-bottom: 1px; }
-    .pill-dock {
-      height: 44px; margin-top: 0; padding: 3px 4px; border-radius: 13px;
-      max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    /* Zone 1: Top full-width dark navy nav banner shifted down cleanly to clear notch/Dynamic Island */
+    .top-left-col {
+      left: 12px; right: 12px;
+      top: calc(32px + var(--safe-top));
+      top: calc(max(32px, var(--safe-top)) + 6px);
+      align-items: stretch;
     }
-    .pill-dock::-webkit-scrollbar { display: none; }
-    .pd-btn { min-width: 34px; padding: 3px 4px; font-size: 9px; margin-right: 1px; border-radius: 8px; flex-shrink: 0; }
-    .pd-btn i { font-size: 13px; margin-bottom: 1px; }
+    .nav-card { width: 100%; max-width: none; min-width: 0; border-radius: 20px; padding: 11px 14px 9px; }
+    .nav-dist { font-size: 28px; }
+    .nav-road { font-size: 14px; }
+    .nav-lanes { margin: 7px 0 2px; padding-top: 6px; }
+    .nl-slot { width: 32px; height: 26px; font-size: 20px; }
+    /* Footer ETA moves to bottom floating white bar in portrait; ctrl bar expands only on tap */
+    .nav-foot { display: none; }
+    .nav-ctrl-bar { display: none !important; }
+    .nav-card.ctrl-open .nav-ctrl-bar.show { display: flex !important; }
+    .signal-pill, .next-turn-pill { align-self: flex-end; max-width: calc(100vw - 178px); }
+    /* Camera alert lives cleanly inside #navCard during portrait navigation (no extra floating bubble!) */
+    body.nav-active:not(.sr-split) .cam-pill { display: none !important; }
+
+    /* ADAS pill: top-right clearing notch when cruising; hidden during normal nav (shown inside navCard) */
+    .adas-pill {
+      top: calc(34px + var(--safe-top));
+      top: calc(max(34px, var(--safe-top)) + 6px);
+      left: auto; right: 12px; transform: none; font-size: 11.5px; padding: 4px 11px 4px 6px;
+    }
+    body.nav-active:not(.sr-split) .adas-pill { display: none; }
+    body.nav-active:not(.sr-split) .adas-pill.warn,
+    body.nav-active:not(.sr-split) .adas-pill.danger,
+    body.nav-active:not(.sr-split) .adas-pill.active {
+      display: inline-flex; left: 50%; right: auto; transform: translateX(-50%);
+      top: calc(var(--nav-h, 128px) + 38px + var(--safe-top));
+      top: calc(var(--nav-h, 128px) + max(32px, var(--safe-top)) + 12px);
+    }
+
+    /* Zone 2: Upper-Left Unified Frosted Speed / Limit / Cruise Card (below notch-safe navCard) */
+    body:not(.sr-split) .top-right-col {
+      left: 12px; right: auto;
+      top: calc(var(--nav-h, 0px) + 32px + var(--safe-top));
+      top: calc(var(--nav-h, 0px) + max(32px, var(--safe-top)) + 6px);
+      align-items: flex-start; gap: 7px;
+    }
     body:not(.sr-split) .speed-card {
-      top: auto; right: 8px; bottom: calc(10px + var(--safe-bottom));
-      height: 44px; padding: 4px 8px; border-radius: 13px;
+      padding: 7px 11px; border-radius: 18px; gap: 0;
     }
-    body:not(.sr-split) .speed-card > * + * { margin-left: 6px; }
-    body:not(.sr-split) .limit-ring { width: 26px; height: 26px; border-width: 2.5px; font-size: 10.5px; }
-    body:not(.sr-split) .ego-speed-wrap { min-width: 32px; }
-    body:not(.sr-split) .ego-speed { font-size: 21px; line-height: 0.95; }
-    body:not(.sr-split) .ego-sub-row { gap: 2px; margin-top: 1px; }
-    body:not(.sr-split) .ego-unit { font-size: 7.5px; }
-    body:not(.sr-split) .gear-pill { font-size: 8.5px; padding: 0 4px; }
-    body:not(.sr-split) .cruise-col { padding: 2px 6px; min-width: 42px; margin-left: 2px; border-radius: 8px; }
-    body:not(.sr-split) .cruise-col span { font-size: 8px; }
-    body:not(.sr-split) .cruise-col b { font-size: 13.5px; margin-top: 0; }
+    body:not(.sr-split) .speed-card > * + * { margin-left: 9px; }
+    body:not(.sr-split) .limit-ring { width: 34px; height: 34px; border-width: 3px; font-size: 13px; }
+    body:not(.sr-split) .ego-speed-wrap { min-width: 40px; align-items: center; }
+    body:not(.sr-split) .ego-speed { font-size: 28px; line-height: 0.96; color: var(--blue); }
+    body.theme-night:not(.sr-split) .ego-speed { color: #60a5fa; }
+    body:not(.sr-split) .ego-sub-row { gap: 3px; margin-top: 2px; }
+    body:not(.sr-split) .ego-unit { font-size: 8.5px; }
+    body:not(.sr-split) .gear-pill { font-size: 9px; padding: 1px 4px; }
+    body:not(.sr-split) .cruise-col { padding: 4px 8px; min-width: 50px; margin-left: 0; border-radius: 10px; }
+    body:not(.sr-split) .cruise-col span { font-size: 9px; }
+    body:not(.sr-split) .cruise-col b { font-size: 17px; margin-top: 0; }
+
+    /* Zone 3: Slim Right-Edge Vertical Progress Bar */
+    .traffic-bar-wrap {
+      right: 8px;
+      top: calc(var(--nav-h, 124px) + 84px + var(--safe-top));
+      top: calc(var(--nav-h, 124px) + max(32px, var(--safe-top)) + 56px);
+      transform: none;
+    }
+    .traffic-bar { width: 8px; height: 205px; max-height: 32vh; }
+
+    /* Zone 4 (RED BOX): Ultra-Compact Lower-Left Green Highway Service Area Card */
+    body:not(.sr-split) .sapa-card {
+      left: 12px; right: auto; top: auto;
+      bottom: calc(80px + var(--safe-bottom));
+      width: 116px;
+    }
+    body:not(.sr-split) .sapa-card.expanded { width: calc(100vw - 24px); max-width: 320px; }
+    body:not(.sr-split) .sapa-dist { font-size: 15.5px; }
+    body:not(.sr-split) .sapa-next-strip { font-size: 10px; padding: 4px 8px 4px; }
+    body:not(.sr-split) .sapa-next-strip span:last-child { font-size: 11.5px; }
+
+    /* Zone 5 (YELLOW BOX): Lower-Right Vertical Quick Controls Stack */
+    body:not(.sr-split) .quick-row {
+      right: 12px; bottom: calc(82px + var(--safe-bottom));
+      flex-direction: column; gap: 8px;
+    }
+    body:not(.sr-split) .q-sq {
+      min-width: 0; width: 50px; height: 50px; padding: 4px; border-radius: 15px;
+      font-size: 9.5px;
+    }
+    body:not(.sr-split) .q-sq b { font-size: 16px; margin-bottom: 1px; }
+    body:not(.sr-split) .q-orient.can-orient { display: flex; }
+
+    /* Bottom-Center subtle road name pill (matches 沅古坪服务区) */
+    body:not(.sr-split) .road-pill {
+      display: block; bottom: calc(78px + var(--safe-bottom));
+      padding: 5px 14px; font-size: 12px; max-width: 42vw;
+    }
+
+    /* Zone 6: Full-Width Amap Rounded Floating Bottom Bar */
+    body:not(.sr-split) .bl-wrap {
+      left: 12px; right: 12px; bottom: calc(10px + var(--safe-bottom));
+    }
+    body:not(.sr-split) .pill-dock {
+      width: 100%; height: 60px; padding: 6px 10px; border-radius: 22px;
+      justify-content: space-around; gap: 2px;
+    }
+    body:not(.sr-split) .pd-btn {
+      min-width: 44px; height: 46px; padding: 4px 6px; margin-right: 0;
+      font-size: 10px; border-radius: 13px;
+    }
+    body:not(.sr-split) .pd-btn i { font-size: 17px; margin-bottom: 2px; }
+    /* Portrait orientation button lives cleanly in the right yellow-box stack */
+    body:not(.sr-split) .pill-dock .orient-btn { display: none !important; }
+
+    /* Portrait Active Navigation Bottom Bar: [✕] [☰]  [7小时9分 623公里 / 18:27到达]  [🔍] [🗺️] */
+    body.nav-active:not(.sr-split) .pill-dock { justify-content: space-between; padding: 6px 12px; }
+    body.nav-active:not(.sr-split) .bot-nav-stop {
+      display: flex; width: 42px; min-width: 42px; height: 42px; border-radius: 50%;
+      background: rgba(148, 163, 184, 0.14); font-size: 18px; font-weight: 700; color: var(--text);
+      padding: 0; align-items: center; justify-content: center;
+    }
+    body.nav-active:not(.sr-split) .bot-nav-stop i { font-size: 19px; margin: 0; }
+    body.nav-active:not(.sr-split) .bot-nav-summary {
+      display: flex; flex: 1; min-width: 0; flex-direction: column;
+      align-items: center; justify-content: center; padding: 2px 6px;
+      cursor: pointer; border: 0; background: transparent; color: var(--text);
+    }
+    body.nav-active:not(.sr-split) .bns-main {
+      font-size: 15px; font-weight: 900; line-height: 1.2; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
+    body.nav-active:not(.sr-split) .bns-sub {
+      font-size: 11.5px; font-weight: 700; color: var(--muted); margin-top: 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
+    body.nav-active:not(.sr-split) .pill-dock [data-act="toggle_theme"],
+    body.nav-active:not(.sr-split) .pill-dock [data-act="close"] { display: none; }
+    body.nav-active:not(.sr-split) .pill-dock .pd-btn:not(.bot-nav-stop) {
+      min-width: 38px; padding: 4px 4px; font-size: 9.5px;
+    }
   }
-  /* The native panel supplies maneuvers, route traffic and alerts in split view. */
-  .sr-split .nav-card, .sr-split .traffic-bar-wrap, .sr-split .cam-pill,
-  .sr-split .next-turn-pill, .sr-split .signal-pill, .sr-split .road-pill { display:none !important; }
-  .sr-split .adas-pill { top:7px; left:8px; transform:scale(.88); transform-origin:top left; }
-  .sr-split .sapa-card { left:10px; right:auto; top:44px !important; min-width:236px; max-width:326px; transform:none; }
-  .sr-split .speed-card { top:8px; right:8px; bottom:auto; transform:scale(.95); transform-origin:top right; }
-  .sr-split .bl-wrap { left:6px; bottom:5px; gap:5px; align-items:flex-start; }
-  .sr-split .quick-row { gap:6px; flex-direction:row; }
-  .sr-split .q-sq { min-width:48px; margin-right:0; height:38px; padding:3px 8px; font-size:10.5px; }
+
+  /* ══ Split Screen (Left Amap Native Panel + Right Clean SR Pane) ══ */
+  .sr-split .top-left-col, .sr-split .nav-card, .sr-split .traffic-bar-wrap,
+  .sr-split .cam-pill, .sr-split .next-turn-pill, .sr-split .signal-pill, .sr-split .road-pill { display:none !important; }
+  .sr-split .adas-pill { top:10px; left:10px; right:auto; transform:none; font-size:11.5px; padding:4px 10px 4px 6px; max-width:44vw; }
+  .sr-split .top-right-col { top:10px; right:10px; left:auto; align-items:flex-end; }
+  .sr-split .speed-card { transform:scale(.90); transform-origin:top right; }
+  .sr-split .sapa-card { left:10px; right:auto; top:auto !important; bottom:calc(62px + var(--safe-bottom)); width:124px; }
+  .sr-split .sapa-card.expanded { width:246px; }
+  .sr-split .bl-wrap { left:10px; right:auto; bottom:calc(10px + var(--safe-bottom)); }
+  .sr-split .pill-dock { height:44px; padding:3px 6px; border-radius:14px; }
+  .sr-split .pd-btn { min-width:40px; height:36px; padding:2px 5px; font-size:9.5px; }
+  .sr-split .pd-btn i { font-size:13.5px; margin-bottom:1px; }
+  .sr-split .quick-row { right:10px; bottom:calc(10px + var(--safe-bottom)); flex-direction:row; gap:6px; }
+  .sr-split .q-sq { min-width:46px; width:auto; height:44px; padding:3px 8px; border-radius:13px; font-size:10px; }
   .sr-split .q-sq b { font-size:14px; }
-  .sr-split .pill-dock { padding:2px 5px; gap:2px; }
-  .sr-split .pd-btn { min-width:43px; height:34px; padding:2px 5px; font-size:10px; }
-  .sr-split .pd-btn i { font-size:13px; }
-  .sr-split .pill-dock { margin-top:2px; }
   .sr-split #btnFit { display:none; }
-  .sr-split .bl-wrap { align-items:flex-start; }
-  .sr-split .adas-pill { max-width:46vw; }
-  .sr-split .pd-btn { min-width:43px; }
   .sr-split .nav-stop { display:flex; color:var(--red); }
   body:not(.sr-split) .nav-stop { display:none; }
   .sr-split [data-act="close"] { display:none; }
-  body:not(.in-home-widget) .home-full-btn { display:none; }
-  body.in-home-widget [data-act="close"] { display:none; }
-  body.in-home-widget .orient-btn { display:none; }
   button, .nav-card, .sapa-card, .poi-item, .set-row, .set-nav-item { touch-action: manipulation; }
   @media (max-width:260px), (max-height:242px) {
-    .sr-split .bl-wrap { transform:scale(.8);transform-origin:left bottom; }
-    .sr-split .adas-pill {display:none;}
-    .sr-split .sapa-card { top:6px !important; left:6px; transform:scale(.74); }
-    .sr-split .speed-card {transform:scale(.76);}
+    .sr-split .bl-wrap { transform:scale(.82); transform-origin:left bottom; }
+    .sr-split .quick-row { transform:scale(.82); transform-origin:right bottom; }
+    .sr-split .adas-pill { display:none; }
+    .sr-split .sapa-card { bottom:46px; left:6px; transform:scale(.78); transform-origin:left bottom; }
+    .sr-split .speed-card { transform:scale(.74); }
   }
   @keyframes sheetUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
 </style>
@@ -897,40 +1052,40 @@
 <div id="hint"></div>
 
 <div id="hud">
-  <!-- Top-Left BYD x Amap Frosted White Navigation Card -->
-  <div class="nav-card" id="navCard" title="点击搜索目的地">
-    <div class="nav-top">
-      <div class="nav-tag-loc" id="navLocTag"><i></i><span id="navLocText">车道定位</span></div>
-      <div class="nav-icon" id="navIcon">
-        <svg viewBox="0 0 36 36" fill="none"><path d="M18 30V7M18 7L10 15M18 7L26 15" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <!-- Top-Left Column: Deep Navy Nav Banner + Stacked Signal & Next-Turn Alerts -->
+  <div class="top-left-col" id="topLeftCol">
+    <div class="nav-card" id="navCard" title="点击搜索目的地">
+      <div class="nav-top">
+        <div class="nav-icon" id="navIcon">
+          <svg viewBox="0 0 36 36" fill="none"><path d="M18 30V7M18 7L10 15M18 7L26 15" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="nav-main">
+          <div class="nav-dist-row"><span class="nav-dist" id="navDist">2.7</span><span class="nav-unit" id="navUnit">公里</span></div>
+          <div class="nav-road-row"><span class="exit-badge" id="exitBadge">出口</span><span class="nav-road" id="navRoad">中州大道南三环立交桥</span></div>
+        </div>
+        <div class="nav-right-stack">
+          <div class="nav-tag-loc" id="navLocTag"><i></i><span id="navLocText">车道定位</span></div>
+          <div class="nav-cam-badge" id="navCamBadge"></div>
+        </div>
       </div>
-      <div class="nav-main">
-        <div class="nav-dist-row"><span class="nav-dist" id="navDist">2.7</span><span class="nav-unit" id="navUnit">公里</span></div>
-        <div class="nav-road-row"><span class="exit-badge" id="exitBadge">出口</span><span class="nav-road" id="navRoad">中州大道南三环立交桥</span></div>
+      <div class="nav-lanes" id="navLanes"></div>
+      <div class="nav-foot">
+        <div class="nav-foot-l"><b id="navRemain">42.6公里 28分</b><span id="navLights">🚦 3</span></div>
+        <span id="navEta">12:18到</span>
+      </div>
+      <div class="nav-ctrl-bar" id="navCtrlBar">
+        <button class="nc-btn blue" data-nav-ctl="native_view" title="切到高德原生 3D 导航视图">🗺 高德</button>
+        <button class="nc-btn" data-nav-ctl="add_wp" title="顺路添加途经点">➕ 途经</button>
+        <button class="nc-btn" data-nav-ctl="recalc" title="重新规划路线">↻ 重算</button>
+        <button class="nc-btn" data-nav-ctl="voice" id="btnNavVoice" title="切换高德语音播报">🔊 语音</button>
+        <button class="nc-btn danger" data-nav-ctl="stop" title="结束当前导航">✕ 退出</button>
       </div>
     </div>
-    <div class="nav-lanes" id="navLanes"></div>
-    <div class="nav-foot">
-      <div class="nav-foot-l"><b id="navRemain">42.6公里 28分</b><span id="navLights">🚦 3</span></div>
-      <span id="navEta">12:18到</span>
-    </div>
-    <div class="nav-ctrl-bar" id="navCtrlBar">
-      <button class="nc-btn blue" data-nav-ctl="native_view" title="切到高德原生 3D 导航视图">🗺 高德视图</button>
-      <button class="nc-btn" data-nav-ctl="add_wp" title="顺路添加途经点">➕ 途经点</button>
-      <button class="nc-btn" data-nav-ctl="recalc" title="重新规划路线">↻ 重算</button>
-      <button class="nc-btn" data-nav-ctl="voice" id="btnNavVoice" title="切换高德语音播报">🔊 语音</button>
-      <button class="nc-btn danger" data-nav-ctl="stop" title="结束当前导航">✕ 退出导航</button>
-    </div>
+    <!-- Traffic light countdown pill -->
+    <div class="signal-pill" id="signalPill"></div>
+    <!-- Consecutive next-next turn pill ("随后右转 / 分叉再分叉") -->
+    <div class="next-turn-pill" id="nextTurnPill"></div>
   </div>
-
-  <!-- Traffic light countdown pill -->
-  <div class="signal-pill" id="signalPill"></div>
-  <!-- Consecutive next-next turn pill ("随后右转 / 分叉再分叉") -->
-  <div class="next-turn-pill" id="nextTurnPill"></div>
-  <!-- Speed camera / section speed pill -->
-  <div class="cam-pill" id="camPill"></div>
-  <!-- Next highway service area card -->
-  <div class="sapa-card" id="sapaCard" title="点击展开沿途服务区或添加途经点"></div>
 
   <!-- Top-Center Floating ADAS Status Pill -->
   <div class="adas-pill" id="adasPill">
@@ -938,17 +1093,21 @@
     <span id="adasText">领航辅助中</span>
   </div>
 
-  <!-- Top-Right Compact Speed / Cruise Pill -->
-  <div class="speed-card">
-    <button class="limit-ring empty" id="limitRing" aria-label="查看限速来源和 C3 回传">--</button>
-    <div class="ego-speed-wrap">
-      <div class="ego-speed" id="egoSpeed">0</div>
-      <div class="ego-sub-row"><span class="gear-pill empty" id="gearPill">D</span><span class="ego-unit">KM/H</span></div>
+  <!-- Top-Right Column (Landscape) / Upper-Left Column (Portrait): Unified Speed + Cruise + Camera Alert -->
+  <div class="top-right-col" id="topRightCol">
+    <div class="speed-card">
+      <button class="limit-ring empty" id="limitRing" aria-label="查看限速来源和 C3 回传">--</button>
+      <div class="ego-speed-wrap">
+        <div class="ego-speed" id="egoSpeed">0</div>
+        <div class="ego-sub-row"><span class="gear-pill empty" id="gearPill">D</span><span class="ego-unit">KM/H</span></div>
+      </div>
+      <div class="cruise-col" id="cruiseCol"><span id="cruiseTag">待机</span><b id="cruiseSpeed">--</b></div>
     </div>
-    <div class="cruise-col" id="cruiseCol"><span id="cruiseTag">待机</span><b id="cruiseSpeed">--</b></div>
+    <!-- Speed camera / section speed pill -->
+    <div class="cam-pill" id="camPill"></div>
   </div>
 
-  <!-- Right Edge Vertical Traffic Bar (路况光柱：仅导航开启时显示) -->
+  <!-- Right Edge Slim Vertical Route Progress Bar (路况光柱：仅导航开启时显示) -->
   <div class="traffic-bar-wrap">
     <div class="traffic-bar" id="trafficBar">
       <div class="tb-inner">
@@ -961,26 +1120,36 @@
     <div class="scale-tag" id="srcTag">高德 · C3</div>
   </div>
 
-  <!-- Bottom-Left Controls -->
-  <div class="bl-wrap">
-    <div class="quick-row">
-      <button class="q-sq on" id="btnOvtSq" data-act="toggle_overtake"><b>⚡</b>超车开</button>
-      <button class="q-sq" id="btnRainbow" data-act="toggle_rainbow" title="全长彩虹路径"><b>🌈</b>彩虹</button>
-    </div>
-    <div class="pill-dock">
-      <button class="pd-btn" id="btnMenu" data-act="open_menu"><i>☰</i>菜单<span class="ota-dot" id="menuOtaDot"></span></button>
-      <button class="pd-btn" id="btnFit" data-act="toggle_mode"><i>🗺️</i>全览</button>
-      <button class="pd-btn" id="btnTheme" data-act="toggle_theme"><i>🌙</i>夜间</button>
-      <button class="pd-btn orient-btn" id="btnOrient" data-act="toggle_orient"><i>⟳</i>横竖屏</button>
-      <button class="pd-btn" data-act="open_search"><i>🔍</i>搜地点</button>
-      <button class="pd-btn home-full-btn" id="btnHomeFull" data-act="open_fullscreen"><i>⛶</i>全屏</button>
-      <button class="pd-btn nav-stop" data-act="stop_route"><i>×</i>结束</button>
-      <button class="pd-btn" data-act="close"><i>↩</i>退出</button>
-    </div>
+  <!-- Lower-Left (RED BOX): Authentic Green Highway Service Area Card -->
+  <div class="sapa-card" id="sapaCard" title="点击展开沿途服务区或添加途经点"></div>
+
+  <!-- Lower-Right (YELLOW BOX in Portrait / Bottom-Right baseline in Landscape & Split): Quick Toggles -->
+  <div class="quick-row" id="quickRow">
+    <button class="q-sq on" id="btnOvtSq" data-act="toggle_overtake"><b>⚡</b>超车开</button>
+    <button class="q-sq" id="btnRainbow" data-act="toggle_rainbow" title="全长彩虹路径"><b>🌈</b>彩虹</button>
+    <button class="q-sq q-orient" id="btnOrientQ" data-act="toggle_orient" title="切换横竖屏"><b>⟳</b>横屏</button>
   </div>
 
   <!-- Bottom-Center Current Road Name Pill -->
   <div class="road-pill" id="roadPill">京港澳高速</div>
+
+  <!-- Bottom Floating Dock (Full-Width Amap Capsule in Portrait / Bottom-Left Dock in Landscape & Split) -->
+  <div class="bl-wrap">
+    <div class="pill-dock">
+      <button class="pd-btn bot-nav-stop" id="btnBotStop" data-act="stop_route" title="结束导航"><i>✕</i></button>
+      <button class="pd-btn" id="btnMenu" data-act="open_menu"><i>☰</i>菜单<span class="ota-dot" id="menuOtaDot"></span></button>
+      <button class="bot-nav-summary" id="botNavSummary" data-act="toggle_nav_ctrl" title="点击展开导航快捷操作">
+        <span class="bns-main" id="botNavRemain">28分钟 · 42.6公里</span>
+        <span class="bns-sub" id="botNavEta">12:18到达</span>
+      </button>
+      <button class="pd-btn" id="btnFit" data-act="toggle_mode"><i>🗺️</i>全览</button>
+      <button class="pd-btn" id="btnTheme" data-act="toggle_theme"><i>🌙</i>夜间</button>
+      <button class="pd-btn orient-btn" id="btnOrient" data-act="toggle_orient"><i>⟳</i>横竖屏</button>
+      <button class="pd-btn" data-act="open_search"><i>🔍</i>搜地点</button>
+      <button class="pd-btn nav-stop" data-act="stop_route"><i>×</i>结束</button>
+      <button class="pd-btn" data-act="close"><i>↩</i>退出</button>
+    </div>
+  </div>
 </div>
 
 <!-- Destination Search & Built-in Amap SDK Route Planner Modal -->
@@ -2132,7 +2301,7 @@
       glScene = new THREE.Scene();
       glScene.fog = new THREE.Fog(0xe6eef6, 200, 380);
       var glCtx = glRenderer.getContext();
-      var canPmrem = !!(glCtx && (glCtx.getExtension('EXT_color_buffer_half_float') || glCtx.getExtension('EXT_color_buffer_float')));
+      var canPmrem = !hasBridge && !!(glCtx && (glCtx.getExtension('EXT_color_buffer_half_float') || glCtx.getExtension('EXT_color_buffer_float')));
       if (canPmrem) {
         try {
           var envTex = buildStudioEnv(glRenderer);
@@ -2195,14 +2364,17 @@
   initThree();
 
   function resize() {
-    DPR = hasBridge ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth || 1280; H = window.innerHeight || 720;
-    srCanvas.width = Math.round(W * DPR); srCanvas.height = Math.round(H * DPR);
-    badgeCanvas.width = Math.round(W * DPR); badgeCanvas.height = Math.round(H * DPR);
-    rbCanvas.width = Math.max(2, Math.round(W * 0.5)); rbCanvas.height = Math.max(2, Math.round(H * 0.5));
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    rbCtx.setTransform(rbCanvas.width / Math.max(1, W), 0, 0, rbCanvas.height / Math.max(1, H), 0, 0);
+    // 车机大屏（如 1920x720）自适应降采样内部画布像素（~68万像素上限，降 50% GPU 负载，原生 HUD 文字依然 100% 锐利）
+    var area = Math.max(1, W * H);
+    DPR = hasBridge ? Math.min(1.0, Math.max(0.62, Math.sqrt(680000 / area))) : Math.min(window.devicePixelRatio || 1, 2);
+    srCanvas.width = Math.max(2, Math.round(W * DPR)); srCanvas.height = Math.max(2, Math.round(H * DPR));
+    badgeCanvas.width = Math.max(2, Math.round(W * DPR)); badgeCanvas.height = Math.max(2, Math.round(H * DPR));
+    var rbScale = hasBridge ? Math.min(0.40, DPR * 0.55) : 0.5;
+    rbCanvas.width = Math.max(2, Math.round(W * rbScale)); rbCanvas.height = Math.max(2, Math.round(H * rbScale));
+    ctx.setTransform(srCanvas.width / W, 0, 0, srCanvas.height / H, 0, 0);
+    bctx.setTransform(badgeCanvas.width / W, 0, 0, badgeCanvas.height / H, 0, 0);
+    rbCtx.setTransform(rbCanvas.width / W, 0, 0, rbCanvas.height / H, 0, 0);
     if (useGL && glRenderer) { glRenderer.setPixelRatio(DPR); glRenderer.setSize(W, H, false); }
   }
   window.addEventListener('resize', resize);
@@ -3585,7 +3757,7 @@
     observe('camera',camera,camera && (camera.kind||camera.type||'camera'));
     if(nav.active && (nav.turnType==='toll'||nav.turnType==='tunnel'))
       observe(nav.turnType,{distM:nav.distM,road:nav.road,length:nav.tunnelLenM},nav.srStepKey||nav.turnType);
-    if(!nav.active && nav.offlineTunnelDistM > 0 && nav.offlineTunnelDistM <= 320)
+    if((!nav.active || nav.turnType!=='tunnel') && nav.offlineTunnelDistM > 0 && nav.offlineTunnelDistM <= 320)
       observe('tunnel',{distM:nav.offlineTunnelDistM,road:nav.curRoad||'前方隧道',length:nav.tunnelLenM||220},'off_tunnel');
     if(!nav.active && nav.offlineTollDistM > 0 && nav.offlineTollDistM <= 320)
       observe('toll',{distM:nav.offlineTollDistM,road:nav.offlineTollName||'收费站'},'off_toll');
@@ -4871,6 +5043,10 @@
       var tunL = lOff - 2.35, tunR = rOff + emgW + 2.35, tunMid = (tunL + tunR) * 0.5, tunRad = (tunR - tunL) * 0.5;
       var wallH = 3.6, archH = 4.9; // grand 8.5m crown height
       var shellLo = Math.max(-28, portalInS), shellHi = Math.min(265, portalOutS);
+      // 关键修复：当导航处于普通高速段而离线/状态判定在隧道内（!isTunnelNav）时，portalInS 固定为 -40；
+      // 必须以 -smooth.scrollZ（真实累计行驶里程）作为世界锚点，且严格校验 finite 与循环上限，严防 NaN 死循环！
+      var rawScrollZ = Number.isFinite(smooth.scrollZ) ? smooth.scrollZ : 0;
+      var ribAnchorS = (isTunnelNav && Number.isFinite(portalInS)) ? portalInS : (-rawScrollZ);
       var curbW = 1.05, curbH = 0.52;
       // Silky 0 -> 1 -> 0 immersion factor as Ego & camera physically pass through the entrance & exit portals (NO flash!)
       var enterAlpha = smoothstep(clamp((8 - portalInS) / 30, 0, 1));
@@ -4930,38 +5106,42 @@
           drawPoly(tilePts, tileCol);
           drawPoly(stripPts, refCol);
 
-          // World-locked glowing amber road-stud cat's-eyes every 12m (anchored to portalInS -> ZERO jump on entry!)
+          // World-locked glowing amber road-stud cat's-eyes every 12m (scrolls at exact vehicle speed, bounded!)
           var studPer = 12;
-          var k0 = Math.max(0, Math.ceil((shellLo - portalInS) / studPer));
+          var k0 = Math.ceil((shellLo - ribAnchorS - 6) / studPer);
           ctx.save();
-          for (var sk = k0; ; sk++) {
-            var ss = portalInS + 6 + sk * studPer;
-            if (ss >= shellHi - 2 || ss > 210) break;
-            if (ss < -24) continue;
-            var sp = road.proj(ss, cIn, curbH + 0.06, cam);
-            if (sp) {
-              var sr = clamp(3.6 - Math.max(0, ss) * 0.015, 1.0, 4.2);
-              ctx.fillStyle = 'rgba(251, 191, 36, ' + (0.92 * smoothstep((ss + 24) / 8)).toFixed(2) + ')';
-              ctx.beginPath(); ctx.arc(sp.x, sp.y, sr, 0, Math.PI * 2); ctx.fill();
+          if (Number.isFinite(k0)) {
+            for (var sk = k0, skGuard = 0; skGuard < 40; sk++, skGuard++) {
+              var ss = ribAnchorS + 6 + sk * studPer;
+              if (ss >= shellHi - 2 || ss > 210) break;
+              if (ss < -24) continue;
+              var sp = road.proj(ss, cIn, curbH + 0.06, cam);
+              if (sp) {
+                var sr = clamp(3.6 - Math.max(0, ss) * 0.015, 1.0, 4.2);
+                ctx.fillStyle = 'rgba(251, 191, 36, ' + (0.92 * smoothstep((ss + 24) / 8)).toFixed(2) + ')';
+                ctx.beginPath(); ctx.arc(sp.x, sp.y, sr, 0, Math.PI * 2); ctx.fill();
+              }
             }
           }
           // World-locked green backlit emergency-exit icons every 56m
           var exPer = 56;
-          var ek0 = Math.max(0, Math.ceil((shellLo - portalInS - 28) / exPer));
-          for (var ek = ek0; ; ek++) {
-            var es = portalInS + 28 + ek * exPer;
-            if (es >= shellHi - 4 || es > 215) break;
-            if (es < -24) continue;
-            var ep = road.proj(es, wLat - sideS * 0.08, 2.55, cam);
-            if (ep) {
-              var ea = smoothstep((es + 24) / 8);
-              if (ea < 0.02) continue;
-              ctx.save(); ctx.globalAlpha *= ea;
-              var ew = clamp(24 - Math.max(0, es) * 0.08, 8, 26), eh = ew * 0.52;
-              roundRect(ctx, ep.x - ew * 0.5, ep.y - eh * 0.5, ew, eh, 2.5);
-              ctx.fillStyle = '#059669'; ctx.fill();
-              ctx.strokeStyle = '#a7f3d0'; ctx.lineWidth = 1.0; ctx.stroke();
-              ctx.restore();
+          var ek0 = Math.ceil((shellLo - ribAnchorS - 28) / exPer);
+          if (Number.isFinite(ek0)) {
+            for (var ek = ek0, ekGuard = 0; ekGuard < 16; ek++, ekGuard++) {
+              var es = ribAnchorS + 28 + ek * exPer;
+              if (es >= shellHi - 4 || es > 215) break;
+              if (es < -24) continue;
+              var ep = road.proj(es, wLat - sideS * 0.08, 2.55, cam);
+              if (ep) {
+                var ea = smoothstep((es + 24) / 8);
+                if (ea < 0.02) continue;
+                ctx.save(); ctx.globalAlpha *= ea;
+                var ew = clamp(24 - Math.max(0, es) * 0.08, 8, 26), eh = ew * 0.52;
+                roundRect(ctx, ep.x - ew * 0.5, ep.y - eh * 0.5, ew, eh, 2.5);
+                ctx.fillStyle = '#059669'; ctx.fill();
+                ctx.strokeStyle = '#a7f3d0'; ctx.lineWidth = 1.0; ctx.stroke();
+                ctx.restore();
+              }
             }
           }
           ctx.restore();
@@ -4987,70 +5167,74 @@
           }
         }
 
-        // 3) World-locked 3D Semicircular Structural Arch Ribs + Warm LED Ceiling Light Strips + Jet-Fans (anchored rigidly to portalInS!)
+        // 3) World-locked 3D Semicircular Structural Arch Ribs + Warm LED Ceiling Light Strips + Jet-Fans
         var ribPer = 16;
-        var rk0 = Math.max(0, Math.ceil((shellLo - portalInS - 10) / ribPer));
+        var rk0 = Math.ceil((shellLo - ribAnchorS - 10) / ribPer);
         ctx.save();
-        for (var rk = rk0; ; rk++) {
-          var rs = portalInS + 10 + rk * ribPer;
-          if (rs >= shellHi - 2) break;
-          if (rs < -25) continue;
-          var alphaR = clamp(1.0 - Math.max(0, rs) / 260, 0.14, 0.88) * smoothstep((rs + 25) / 8);
-          ctx.strokeStyle = isNight ? ('rgba(148, 163, 184, ' + (alphaR * 0.55).toFixed(2) + ')') : ('rgba(51, 65, 85, ' + (alphaR * 0.48).toFixed(2) + ')');
-          ctx.lineWidth = clamp(4.2 - Math.max(0, rs) * 0.015, 0.9, 4.2);
-          ctx.beginPath();
-          var started = false;
-          for (var ai = 0; ai <= 16; ai++) {
-            var a = Math.PI * (ai / 16);
-            var rp = road.proj(rs, tunMid - Math.cos(a) * tunRad, wallH + Math.sin(a) * archH, cam);
-            if (rp) { if (!started) { ctx.moveTo(rp.x, rp.y); started = true; } else ctx.lineTo(rp.x, rp.y); }
-          }
-          ctx.stroke();
-          var lightEnd = Math.min(shellHi - 1, rs + 6.8);
-          if (lightEnd > rs + 0.8) {
-            [-2.8, 2.8].forEach(function (lOffX) {
-              var la = road.proj(rs, tunMid + lOffX, wallH + archH * 0.86, cam);
-              var lb = road.proj(lightEnd, tunMid + lOffX, wallH + archH * 0.86, cam);
-              if (la && lb) {
-                ctx.strokeStyle = 'rgba(254, 249, 195, ' + clamp(alphaR * 0.96, 0.25, 0.96).toFixed(2) + ')';
-                ctx.lineWidth = clamp(5.2 - Math.max(0, rs) * 0.018, 1.3, 5.2);
-                ctx.beginPath(); ctx.moveTo(la.x, la.y); ctx.lineTo(lb.x, lb.y); ctx.stroke();
-                if (rs > -22 && rs < 120) {
-                  var mx = (la.x + lb.x) * 0.5, my = (la.y + lb.y) * 0.5;
-                  var gr = clamp(18 - Math.max(0, rs) * 0.12, 4, 20);
-                  var ga = 0.42 * smoothstep((rs + 22) / 8);
-                  var lg = ctx.createRadialGradient(mx, my, 0.5, mx, my, gr);
-                  lg.addColorStop(0, 'rgba(254, 240, 138, ' + ga.toFixed(2) + ')');
-                  lg.addColorStop(1, 'rgba(254, 240, 138, 0)');
-                  ctx.fillStyle = lg;
-                  ctx.beginPath(); ctx.arc(mx, my, gr, 0, Math.PI * 2); ctx.fill();
+        if (Number.isFinite(rk0)) {
+          for (var rk = rk0, rkGuard = 0; rkGuard < 36; rk++, rkGuard++) {
+            var rs = ribAnchorS + 10 + rk * ribPer;
+            if (rs >= shellHi - 2) break;
+            if (rs < -25) continue;
+            var alphaR = clamp(1.0 - Math.max(0, rs) / 260, 0.14, 0.88) * smoothstep((rs + 25) / 8);
+            ctx.strokeStyle = isNight ? ('rgba(148, 163, 184, ' + (alphaR * 0.55).toFixed(2) + ')') : ('rgba(51, 65, 85, ' + (alphaR * 0.48).toFixed(2) + ')');
+            ctx.lineWidth = clamp(4.2 - Math.max(0, rs) * 0.015, 0.9, 4.2);
+            ctx.beginPath();
+            var started = false;
+            for (var ai = 0; ai <= 16; ai++) {
+              var a = Math.PI * (ai / 16);
+              var rp = road.proj(rs, tunMid - Math.cos(a) * tunRad, wallH + Math.sin(a) * archH, cam);
+              if (rp) { if (!started) { ctx.moveTo(rp.x, rp.y); started = true; } else ctx.lineTo(rp.x, rp.y); }
+            }
+            ctx.stroke();
+            var lightEnd = Math.min(shellHi - 1, rs + 6.8);
+            if (lightEnd > rs + 0.8) {
+              [-2.8, 2.8].forEach(function (lOffX) {
+                var la = road.proj(rs, tunMid + lOffX, wallH + archH * 0.86, cam);
+                var lb = road.proj(lightEnd, tunMid + lOffX, wallH + archH * 0.86, cam);
+                if (la && lb) {
+                  ctx.strokeStyle = 'rgba(254, 249, 195, ' + clamp(alphaR * 0.96, 0.25, 0.96).toFixed(2) + ')';
+                  ctx.lineWidth = clamp(5.2 - Math.max(0, rs) * 0.018, 1.3, 5.2);
+                  ctx.beginPath(); ctx.moveTo(la.x, la.y); ctx.lineTo(lb.x, lb.y); ctx.stroke();
+                  if (rs > -22 && rs < 120) {
+                    var mx = (la.x + lb.x) * 0.5, my = (la.y + lb.y) * 0.5;
+                    var gr = clamp(18 - Math.max(0, rs) * 0.12, 4, 20);
+                    var ga = 0.42 * smoothstep((rs + 22) / 8);
+                    var lg = ctx.createRadialGradient(mx, my, 0.5, mx, my, gr);
+                    lg.addColorStop(0, 'rgba(254, 240, 138, ' + ga.toFixed(2) + ')');
+                    lg.addColorStop(1, 'rgba(254, 240, 138, 0)');
+                    ctx.fillStyle = lg;
+                    ctx.beginPath(); ctx.arc(mx, my, gr, 0, Math.PI * 2); ctx.fill();
+                  }
                 }
-              }
-            });
+              });
+            }
           }
         }
         // World-locked ceiling cylindrical jet-fans every 48m
         var fanPer = 48;
-        var fk0 = Math.max(0, Math.ceil((shellLo - portalInS - 24) / fanPer));
-        for (var fk = fk0; ; fk++) {
-          var fs = portalInS + 24 + fk * fanPer;
-          if (fs >= shellHi - 4 || fs > 220) break;
-          if (fs < -24) continue;
-          var fa = smoothstep((fs + 24) / 8);
-          if (fa < 0.02) continue;
-          [-1.3, 1.3].forEach(function (fx) {
-            var fp = road.proj(fs, tunMid + fx, wallH + archH * 0.84, cam);
-            if (fp) {
-              ctx.save(); ctx.globalAlpha *= fa;
-              var fr = clamp(11 - Math.max(0, fs) * 0.045, 2.2, 13);
-              ctx.fillStyle = isNight ? '#1e293b' : '#475569';
-              ctx.beginPath(); ctx.arc(fp.x, fp.y, fr, 0, Math.PI * 2); ctx.fill();
-              ctx.strokeStyle = isNight ? '#94a3b8' : '#cbd5e1'; ctx.lineWidth = 1.2; ctx.stroke();
-              ctx.fillStyle = '#0f172a';
-              ctx.beginPath(); ctx.arc(fp.x, fp.y, fr * 0.62, 0, Math.PI * 2); ctx.fill();
-              ctx.restore();
-            }
-          });
+        var fk0 = Math.ceil((shellLo - ribAnchorS - 24) / fanPer);
+        if (Number.isFinite(fk0)) {
+          for (var fk = fk0, fkGuard = 0; fkGuard < 16; fk++, fkGuard++) {
+            var fs = ribAnchorS + 24 + fk * fanPer;
+            if (fs >= shellHi - 4 || fs > 220) break;
+            if (fs < -24) continue;
+            var fa = smoothstep((fs + 24) / 8);
+            if (fa < 0.02) continue;
+            [-1.3, 1.3].forEach(function (fx) {
+              var fp = road.proj(fs, tunMid + fx, wallH + archH * 0.84, cam);
+              if (fp) {
+                ctx.save(); ctx.globalAlpha *= fa;
+                var fr = clamp(11 - Math.max(0, fs) * 0.045, 2.2, 13);
+                ctx.fillStyle = isNight ? '#1e293b' : '#475569';
+                ctx.beginPath(); ctx.arc(fp.x, fp.y, fr, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = isNight ? '#94a3b8' : '#cbd5e1'; ctx.lineWidth = 1.2; ctx.stroke();
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath(); ctx.arc(fp.x, fp.y, fr * 0.62, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+              }
+            });
+          }
         }
         ctx.restore();
       }
@@ -5671,6 +5855,7 @@
       navRoad: g('navRoad'), navRemain: g('navRemain'), navEta: g('navEta'), navLights: g('navLights'),
       navLocText: g('navLocText'), roadPill: g('roadPill'), navIcon: g('navIcon'), navLanes: g('navLanes'),
       navCtrlBar: g('navCtrlBar'), btnNavVoice: g('btnNavVoice'),
+      botNavRemain: g('botNavRemain'), botNavEta: g('botNavEta'), btnOrientQ: g('btnOrientQ'), navCamBadge: g('navCamBadge'),
       adasPill: g('adasPill'), adasText: g('adasText'), adasIco: g('adasIco'), signalPill: g('signalPill'),
       nextTurnPill: g('nextTurnPill'), camPill: g('camPill'), sapaCard: g('sapaCard'), btnOvtSq: g('btnOvtSq'), btnRainbow: g('btnRainbow')
     };
@@ -5817,7 +6002,13 @@
     else { hudText(lim, '--'); lim.classList.add('empty'); }
 
     var navActive = !!n.active;
-    if (h.navCard) hudDisp(h.navCard, navActive ? '' : 'none');
+    if (document.body.classList.contains('nav-active') !== navActive) {
+      document.body.classList.toggle('nav-active', navActive);
+    }
+    if (h.navCard) {
+      hudDisp(h.navCard, navActive ? '' : 'none');
+      if (!navActive) h.navCard.classList.remove('ctrl-open');
+    }
     if (h.trafficBar) hudDisp(h.trafficBar, navActive ? '' : 'none');
     var srcLabel = target.source === 'c3' ? ('C3 ' + Math.round(target.hz) + 'Hz') : null;
     if (h.srcTag) hudText(h.srcTag, srcLabel || '高德 · C3');
@@ -5830,6 +6021,12 @@
       hudText(h.navRoad, n.road || '沿当前道路行驶');
       hudText(h.navRemain, n.remainText || '导航中');
       hudText(h.navEta, n.etaText || '--');
+      if (h.botNavRemain) hudText(h.botNavRemain, n.remainText || '导航中');
+      if (h.botNavEta) {
+        var etaClean = (n.etaText && n.etaText !== '--') ? (n.etaText.indexOf('到') >= 0 ? n.etaText.replace(/到$/, '到达') : (n.etaText + '到达')) : '预计到达 --';
+        var bEta = etaClean + (n.lights > 0 ? (' · 🚦' + n.lights) : '');
+        hudText(h.botNavEta, bEta);
+      }
       // 右侧路线进度光柱：实时同步高德全程路况分段 + 总路程/剩余里程进度（支持中途切入单独 SR、重算、C3/广播回落）
       (function () {
         var cur = document.getElementById('tbCursor');
@@ -5925,7 +6122,7 @@
       hudHtml(sp, parts.join('')); sp.classList.add('show');
     } else sp.classList.remove('show');
 
-    // Consecutive next-next turn pill ("随后右转 / 分叉再分叉")
+    // Consecutive next-next turn pill ("随后右转 / 分叉再分叉", auto-stacked in .top-left-col)
     var ntp = h.nextTurnPill;
     if (ntp) {
       var nt = navActive ? n.nextTurn : null;
@@ -5933,36 +6130,46 @@
         var ntLbl = NEXT_TURN_LABELS[nt.turnType] || '转弯';
         var ntRoad = nt.road ? (' · ' + nt.road) : '';
         hudHtml(ntp, '<span class="next-turn-tag">随后' + ntLbl + '</span><span>' + Math.round(nt.distM) + 'm' + ntRoad + '</span>');
-        var ntpTop = hasSigData ? 'calc(146px + var(--safe-top))' : 'calc(110px + var(--safe-top))';
-        if (ntp.style.top !== ntpTop) ntp.style.top = ntpTop;
+        if (ntp.style.top) ntp.style.top = '';
         ntp.classList.add('show');
       } else {
         ntp.classList.remove('show');
       }
     }
 
-    // Speed / Red-Light / Section Camera Pill
+    // Speed / Red-Light / Section Camera Pill (also integrated directly inside #navCard right side!)
     var cp = h.camPill;
-    if (cp) {
+    var ncb = h.navCamBadge;
+    if (cp || ncb) {
       var co = target.camera;
       if (co && ((co.distM || 0) > 0 || (co.section && co.section.remainM > 0))) {
         var cHtml = '';
+        var nHtml = '';
         if (co.section && co.section.remainM > 0) {
-          cHtml += '<span class="cam-lim">' + Math.round(co.section.limitKph || co.speedLimit || 80) + '</span>';
-          cHtml += '<span>区间均速 ' + Math.round(co.section.avgKph || 0) + '</span>';
-          cHtml += '<span class="cam-dist">余 ' + (co.section.remainM >= 1000 ? ((co.section.remainM / 1000).toFixed(1) + 'km') : (Math.round(co.section.remainM) + 'm')) + '</span>';
+          var sLim = Math.round(co.section.limitKph || co.speedLimit || 80);
+          var sRem = co.section.remainM >= 1000 ? ((co.section.remainM / 1000).toFixed(1) + 'km') : (Math.round(co.section.remainM) + 'm');
+          cHtml += '<span class="cam-lim">' + sLim + '</span><span>区间均速 ' + Math.round(co.section.avgKph || 0) + '</span><span class="cam-dist">余 ' + sRem + '</span>';
+          nHtml += '<span class="cam-lim">' + sLim + '</span><span>均' + Math.round(co.section.avgKph || 0) + '</span><span class="ncam-d">' + sRem + '</span>';
         } else {
-          if (co.speedLimit > 0) cHtml += '<span class="cam-lim">' + Math.round(co.speedLimit) + '</span>';
-          var ct = co.type === 'red_light' ? '闯红灯拍照' : co.type === 'bus_lane' ? '公交车道' : co.type === 'emergency' ? '应急车道' : '前方测速';
-          cHtml += '<span>📷 ' + ct + '</span><span class="cam-dist">' + Math.round(co.distM) + 'm</span>';
+          var dCam = Math.round(co.distM) + 'm';
+          var ct = co.type === 'red_light' ? '闯红灯' : co.type === 'bus_lane' ? '公交道' : co.type === 'emergency' ? '应急道' : '测速';
+          if (co.speedLimit > 0) {
+            var cLim = Math.round(co.speedLimit);
+            cHtml += '<span class="cam-lim">' + cLim + '</span>';
+            nHtml += '<span class="cam-lim">' + cLim + '</span>';
+          }
+          cHtml += '<span>📷 前方' + ct + '</span><span class="cam-dist">' + dCam + '</span>';
+          nHtml += '<span>📷' + ct + '</span><span class="ncam-d">' + dCam + '</span>';
         }
-        hudHtml(cp, cHtml); cp.classList.add('show');
+        if (cp) { hudHtml(cp, cHtml); cp.classList.add('show'); }
+        if (ncb) { hudHtml(ncb, nHtml); ncb.classList.add('show'); }
       } else {
-        cp.classList.remove('show');
+        if (cp) cp.classList.remove('show');
+        if (ncb) ncb.classList.remove('show');
       }
     }
 
-    // Next Highway Service Area Card (下一服务区实时距离/ETA/设施/一键途经)
+    // Next Highway Service Area Card (超紧凑高速绿牌：卡片内不显示“约多少时间”，展开后完整展示 ETA 与一键途经)
     var sapaEl = h.sapaCard;
     if (sapaEl) {
       var sapaList = normalizeServiceAreas(n);
@@ -5970,23 +6177,25 @@
       if (sapaList.length) {
         var firstSa = sapaList[0];
         var isNearSa = firstSa.distM <= 2000;
-        var etaStr = formatServiceAreaEta(firstSa.timeSec);
         var facs = decodeServiceAreaFacilities(firstSa.detail);
-        var facIcos = facs.slice(0, 4).map(function (f) { return f.ico; }).join('');
-        var subParts = [];
-        if (isNearSa) subParts.push('<span class="sapa-near-tag">即将到达</span>');
-        else if (etaStr) subParts.push('<span>约' + etaStr + '</span>');
-        if (facIcos) subParts.push('<span class="sapa-fac">' + facIcos + '</span>');
-        else if (sapaList.length > 1) subParts.push('<span class="sapa-fac">下下个 ' + formatServiceAreaDist(sapaList[1].distM) + '</span>');
-        var canExpand = sapaList.length > 1 || (!!n.sdkActive && firstSa.lat !== null && firstSa.lon !== null) || facs.length > 0;
+        var facIcos = facs.slice(0, 3).map(function (f) { return f.ico; }).join('');
+        var shortName = firstSa.name.length > 4 ? firstSa.name.replace(/服务区$|停车区$/, '') : firstSa.name;
+        var canExpand = sapaList.length > 1 || (!!n.sdkActive && firstSa.lat !== null && firstSa.lon !== null) || facs.length > 0 || (firstSa.timeSec > 0);
         var sHtml = '<div class="sapa-head">'
-          + '<div class="sapa-ico">P</div>'
-          + '<div class="sapa-main">'
-          + '<div class="sapa-top"><span class="sapa-name">' + escHtml(firstSa.name) + '</span><span class="sapa-dist">' + formatServiceAreaDist(firstSa.distM) + '</span></div>'
-          + (subParts.length ? ('<div class="sapa-sub">' + subParts.join('') + '</div>') : '')
-          + '</div>'
+          + '<div class="sapa-fac-bar">'
+          + '<span class="sapa-fac-icons"><span class="sapa-p-badge">P</span>' + (facIcos ? ('<span>' + facIcos + '</span>') : '<span>⛽🚻</span>') + '</span>'
           + (canExpand ? '<span class="sapa-chev">▾</span>' : '')
+          + '</div>'
+          + '<div class="sapa-name">' + escHtml(shortName) + '</div>'
+          + '<div class="sapa-dist-row"><span class="sapa-dist">' + formatServiceAreaDist(firstSa.distM) + '</span>'
+          + (isNearSa ? '<span class="sapa-near-tag">即将</span>' : '')
+          + '</div>'
           + '</div>';
+        if (sapaList.length > 1) {
+          var secondSa = sapaList[1];
+          var s2Facs = decodeServiceAreaFacilities(secondSa.detail).slice(0, 2).map(function (f) { return f.ico; }).join('');
+          sHtml += '<div class="sapa-next-strip"><span>P' + (s2Facs || '⛽') + '</span><span>' + formatServiceAreaDist(secondSa.distM) + '</span></div>';
+        }
         if (canExpand) {
           sHtml += '<div class="sapa-list">';
           for (var si = 0; si < sapaList.length; si++) {
@@ -6004,17 +6213,7 @@
           sHtml += '</div>';
         }
         hudHtml(sapaEl, sHtml);
-        var isSplitView = document.body.classList.contains('sr-split');
-        var isPortraitView = window.innerWidth <= 680;
-        if (isSplitView) {
-          if (sapaEl.style.top) sapaEl.style.top = '';
-        } else if (isPortraitView) {
-          var pTop = (hasSigData || (ntp && ntp.classList.contains('show'))) ? 'calc(244px + var(--safe-top))' : 'calc(204px + var(--safe-top))';
-          if (sapaEl.style.top !== pTop) sapaEl.style.top = pTop;
-        } else {
-          var lTop = (cp && cp.classList.contains('show')) ? 'calc(150px + var(--safe-top))' : 'calc(108px + var(--safe-top))';
-          if (sapaEl.style.top !== lTop) sapaEl.style.top = lTop;
-        }
+        if (sapaEl.style.top) sapaEl.style.top = '';
         sapaEl.classList.toggle('near', isNearSa);
         sapaEl.classList.toggle('expanded', sapaExpanded && canExpand);
         sapaEl.classList.add('show');
@@ -6024,25 +6223,34 @@
       }
     }
 
+    // Measure navCard height for Portrait upper-left speed badge (mathematically zero overlap!)
+    var hudRoot = document.getElementById('hud');
+    if (hudRoot) {
+      var navH = (navActive && h.navCard && !document.body.classList.contains('sr-split'))
+        ? (h.navCard.offsetHeight + 10) : 0;
+      var navHStr = navH + 'px';
+      if (hudRoot._navH !== navHStr) {
+        hudRoot._navH = navHStr;
+        hudRoot.style.setProperty('--nav-h', navHStr);
+      }
+    }
+
     h.btnOvtSq.classList.toggle('on', overtakeEnabled);
     hudHtml(h.btnOvtSq, '<b>⚡</b>' + (overtakeEnabled ? '超车开' : '超车关'));
     if (h.btnRainbow) h.btnRainbow.classList.toggle('on', rainbowPath);
-    if (hasBridge && window.NavBridge.isHomeWidget) {
-      var inHw = !!window.NavBridge.isHomeWidget();
-      if (document.body.classList.contains('in-home-widget') !== inHw) {
-        document.body.classList.toggle('in-home-widget', inHw);
-      }
-    }
     var btnOrient = document.getElementById('btnOrient');
+    var btnOrientQ = h.btnOrientQ;
+    var canOrient = !!(hasBridge && window.NavBridge.toggleScreenOrientation);
+    var isLandNow = (hasBridge && window.NavBridge.getScreenOrientation)
+      ? (window.NavBridge.getScreenOrientation() === 'land')
+      : (window.innerWidth >= window.innerHeight);
     if (btnOrient) {
-      var canOrient = !!(hasBridge && window.NavBridge.toggleScreenOrientation);
       btnOrient.style.display = canOrient ? '' : 'none';
-      if (canOrient) {
-        var isLandNow = window.NavBridge.getScreenOrientation
-          ? (window.NavBridge.getScreenOrientation() === 'land')
-          : (window.innerWidth >= window.innerHeight);
-        hudHtml(btnOrient, '<i>⟳</i>' + (isLandNow ? '竖屏' : '横屏'));
-      }
+      if (canOrient) hudHtml(btnOrient, '<i>⟳</i>' + (isLandNow ? '竖屏' : '横屏'));
+    }
+    if (btnOrientQ) {
+      btnOrientQ.classList.toggle('can-orient', canOrient);
+      if (canOrient) hudHtml(btnOrientQ, '<b>⟳</b>' + (isLandNow ? '竖屏' : '横屏'));
     }
   }
 
@@ -6126,8 +6334,8 @@
     rafId = 0;
     if (srPaused || modalPaused) return;
     var wallGap = lastDrawMs > 0 ? (nowMs - lastDrawMs) : 34;
-    // 严格锁定硬件 VSync 2 帧步进（~30fps，零 setTimeout 抖动，兼顾流畅与低功耗！）
-    if (hasBridge && lastDrawMs > 0 && wallGap < 28) {
+    // 车机/移动端稳控 ~25fps（C3 原始感知 20Hz），兼顾顺滑与大幅降温降耗
+    if (hasBridge && lastDrawMs > 0 && wallGap < 36) {
       scheduleTick();
       return;
     }
@@ -7106,7 +7314,8 @@
       { sec: 'SR 视图与主题', rows: [
         { t: 'local_sel', k: 'view_mode', name: '显示模式', desc: '融合模式叠加高德 3D 矢量底图；纯 SR 专注智驾渲染', opts: [['fusion', 'SR + 地图融合'], ['sr', '纯 SR 视角'], ['map', '全览地图']] },
         { t: 'local_sel', k: 'theme_mode', name: '日间 / 夜间模式', desc: '自动模式随车机深色模式与日落时间 (18:30–06:30) 切换并自动开关大灯', opts: [['auto', '自动（跟随时间/系统）'], ['day', '浅色日间'], ['night', '深色夜间']] },
-        { t: 'local_sw', k: 'rainbow_path', name: 'C3 动态彩虹路径', desc: '按巡航/加速/减速/刹车/急刹/驻车自动切换彩虹流光、双侧边线与箭簇形态' }
+        { t: 'local_sw', k: 'rainbow_path', name: 'C3 动态彩虹路径', desc: '按巡航/加速/减速/刹车/急刹/驻车自动切换彩虹流光、双侧边线与箭簇形态' },
+        { t: 'local_sw', k: 'floating_window', name: '退后台悬浮窗', desc: '切换桌面或其他 App 时自动弹出轻量悬浮导航小窗，单击一键返回全屏' }
       ]},
       { sec: '语音与感知日志', rows: [
         { t: 'sw', k: 'app_speak', name: '全局语音播报', desc: '播报关键系统事件与限速变化' },
@@ -7126,7 +7335,9 @@
 
   function renderRowHtml(r) {
     var val = r.t.indexOf('local_') === 0
-      ? (r.k === 'view_mode' ? viewMode : (r.k === 'theme_mode' ? themeModePref : rainbowPath))
+      ? (r.k === 'view_mode' ? viewMode
+        : (r.k === 'theme_mode' ? themeModePref
+          : (r.k === 'floating_window' ? (hasBridge && window.NavBridge.getFloatingWindowEnabled ? !!window.NavBridge.getFloatingWindowEnabled() : true) : rainbowPath)))
       : cfgState[r.k];
     var ctrl = '';
     if (r.t === 'sw' || r.t === 'local_sw') {
@@ -7440,6 +7651,7 @@
       '<div class="diag-card"><div class="diag-k">激光雷达 (左 / 右)</div><div class="diag-v">' + (d.lidarL ? '在线' : '离线') + ' / ' + (d.lidarR ? '在线' : '离线') + '</div></div>' +
       '<div class="diag-card"><div class="diag-k">导航 / 超车阶段</div><div class="diag-v">' + (d.navActive ? '导航中' : '自由巡航') + ' · ' + escHtml(d.overtakeStage) + '</div></div>' +
       '</div>' +
+      (d.laneDebug ? ('<div class="set-sec">车道融合溯源</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name" style="font-size:12.5px;font-family:monospace;">' + escHtml(d.laneDebug) + '</div></div></div></div>') : '') +
       '<div class="set-sec">超车决策原因</div><div class="set-group">' +
       '<div class="set-row"><div class="set-txt"><div class="set-name">' + escHtml(d.overtakeDecision || '等待触发') + '</div>' +
       '<div class="set-desc">' + escHtml(d.overtakeReason || '无阻塞原因') + '</div></div>' +
@@ -7580,16 +7792,10 @@
           ctl.textContent = vOn ? '🔊 语音' : '🔇 静音';
         }
       } else if (ca === 'add_wp') {
-        if (hasBridge && window.NavBridge.isHomeWidget && window.NavBridge.isHomeWidget() && window.NavBridge.openFullscreen) {
-          window.NavBridge.openFullscreen();
-        }
         sdkSearchMode = 'waypoint';
         openSearchSheet();
       }
       return;
-    }
-    if (hasBridge && window.NavBridge.isHomeWidget && window.NavBridge.isHomeWidget() && window.NavBridge.openFullscreen) {
-      window.NavBridge.openFullscreen();
     }
     sdkSearchMode = 'dest';
     openSearchSheet();
@@ -7625,8 +7831,16 @@
   document.getElementById('hud').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-act]'); if (!b) return;
     var act = b.dataset.act;
-    if (act === 'stop_route' && hasBridge) { window.NavBridge.sdkStopNav(); return; }
-    if (act === 'open_fullscreen' && hasBridge && window.NavBridge.openFullscreen) { window.NavBridge.openFullscreen(); return; }
+    if (act === 'stop_route') {
+      if (hasBridge && window.NavBridge.sdkStopNav) window.NavBridge.sdkStopNav();
+      else dispatch('sdk_stop_nav', '退出导航');
+      return;
+    }
+    if (act === 'toggle_nav_ctrl') {
+      var nc = document.getElementById('navCard');
+      if (nc) nc.classList.toggle('ctrl-open');
+      return;
+    }
     if (act === 'toggle_orient' && hasBridge && window.NavBridge.toggleScreenOrientation) {
       var nextOrient = window.NavBridge.toggleScreenOrientation();
       showHint(nextOrient === 'land' ? '已切换为横屏' : '已切换为竖屏', 1400);
@@ -7639,10 +7853,6 @@
     if (act === 'toggle_overtake') { overtakeEnabled = !overtakeEnabled; target.overtake.enabled = overtakeEnabled; updateHudDom(true); }
     if (act === 'open_menu') { openModal('menuModal'); return; }
     if (act === 'open_search') {
-      if (hasBridge && window.NavBridge.isHomeWidget && window.NavBridge.isHomeWidget() && window.NavBridge.openFullscreen) {
-        // 车机桌面虚拟屏为 NOT_FOCUSABLE，无法弹出输入法；点搜地点时顺滑切主屏全屏以便输入
-        window.NavBridge.openFullscreen();
-      }
       sdkSearchMode = 'dest';
       openSearchSheet();
       return;
@@ -7714,6 +7924,14 @@
         rainbowPath = !rainbowPath;
         sw.classList.toggle('on', rainbowPath);
         updateHudDom(true);
+      } else if (isLocal && k === 'floating_window') {
+        var curFw = sw.classList.contains('on');
+        var nextFw = !curFw;
+        if (hasBridge && window.NavBridge.setFloatingWindowEnabled) {
+          nextFw = !!window.NavBridge.setFloatingWindowEnabled(nextFw);
+        }
+        sw.classList.toggle('on', nextFw);
+        showHint(nextFw ? '已开启退后台悬浮窗' : '已关闭退后台悬浮窗', 1500);
       } else {
         var next = !cfgState[k];
         saveSetting(k, next);

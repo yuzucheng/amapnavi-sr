@@ -193,19 +193,26 @@ class SrLaneStabilizerTest {
     }
 
     @Test
-    fun keepsAmapLaneCountMemoryOnSameRoadAfterDiagramHides() {
-        // 高德在京港澳高速给出 4 车道图，随后隐藏车道图(navCnt=0)
-        SrLaneStabilizer.update(baseInput(0, navCnt = 4).copy(roadName = "京港澳高速"))
-        var out = SrLaneStabilizer.update(baseInput(600, navCnt = 4).copy(roadName = "京港澳高速"))
+    fun keepsMainRoadAmapMemoryBrieflyAndReleasesJunctionFast() {
+        // 场景A：纯主路直行高德 4 车道图（无离线标注），隐藏后短期（12s内）保持 4 车道，换路后快速释放
+        SrLaneStabilizer.update(baseInput(0, navCnt = 4).copy(roadName = "京港澳高速", navIsJunction = false))
+        var out = SrLaneStabilizer.update(baseInput(600, navCnt = 4).copy(roadName = "京港澳高速", navIsJunction = false))
         assertEquals(4, out.laneCount)
 
-        // 仍在京港澳高速行驶 30 秒，即使高德隐藏车道图，也应记住 4 车道不回落视觉抖动
-        out = SrLaneStabilizer.update(baseInput(30_600, navCnt = 0).copy(roadName = "京港澳高速"))
+        out = SrLaneStabilizer.update(baseInput(12_000, navCnt = 0).copy(roadName = "京港澳高速"))
         assertEquals(4, out.laneCount)
 
-        // 转入另一条道路后，超过 3.2 秒释放旧道路记忆
-        out = SrLaneStabilizer.update(baseInput(35_000, navCnt = 0).copy(roadName = "南海大道"))
+        out = SrLaneStabilizer.update(baseInput(15_000, navCnt = 0).copy(roadName = "南海大道"))
         assertEquals(3, out.laneCount)
+
+        // 场景B：高速互通/收费站路口 5 车道图（navIsJunction=true），驶离后 2.5s 立刻回归离线库 2 车道主线（杜绝旧版 90s 死锁！）
+        SrLaneStabilizer.reset()
+        SrLaneStabilizer.update(baseInput(0, navCnt = 5).copy(roadName = "张南高速", navIsJunction = true, offlineCnt = 2))
+        out = SrLaneStabilizer.update(baseInput(500, navCnt = 5).copy(roadName = "张南高速", navIsJunction = true, offlineCnt = 2))
+        assertEquals(5, out.laneCount)
+
+        out = SrLaneStabilizer.update(baseInput(3200, navCnt = 0).copy(roadName = "张南高速", offlineCnt = 2))
+        assertEquals("Junction diagram must release within 2.5s instead of locking 90s", 2, out.laneCount)
     }
 
     @Test
@@ -301,5 +308,123 @@ class SrLaneStabilizerTest {
         }
         assertEquals(3, out.laneCount)
         assertEquals(0, out.egoLaneIdx)
+    }
+
+    @Test
+    fun authoritativeAmapAndOfflineCountsAreNeverInflatedBySideCarsOrVision() {
+        // 场景1：高德导航明确下发 2 车道，同时左右两旁雷达检测到辅道/对向车且视觉路沿报 4 车道
+        // -> 100% 实证优先，绝不能被旁车或视觉撑成 3 或 4 车道！
+        val noisyCars = listOf(
+            SrLaneStabilizer.NeighborCar(xRight = -3.4f, zM = 12f, vKph = 80f),
+            SrLaneStabilizer.NeighborCar(xRight = 3.6f, zM = 14f, vKph = 80f),
+            SrLaneStabilizer.NeighborCar(xRight = 7.0f, zM = 18f, vKph = 78f),
+        )
+        SrLaneStabilizer.update(baseInput(0, navCnt = 2, yEdgeL = -9.0f, yEdgeR = 9.0f, neighbors = noisyCars))
+        var out = SrLaneStabilizer.update(baseInput(400, navCnt = 2, yEdgeL = -9.0f, yEdgeR = 9.0f, neighbors = noisyCars))
+        assertEquals("Amap authoritative 2 lanes must NEVER be inflated by neighbor cars", 2, out.laneCount)
+
+        // 场景2：离线地图库显式标注 / 自学习缓存 2 车道（无高德导航时），同样绝不被旁车/视觉干扰
+        SrLaneStabilizer.reset()
+        SrLaneStabilizer.update(baseInput(0, navCnt = 0, yEdgeL = -9.0f, yEdgeR = 9.0f, neighbors = noisyCars).copy(offlineCnt = 2, offlineFromLearned = true))
+        out = SrLaneStabilizer.update(baseInput(300, navCnt = 0, yEdgeL = -9.0f, yEdgeR = 9.0f, neighbors = noisyCars).copy(offlineCnt = 2, offlineFromLearned = true))
+        assertEquals("Offline DB explicit/learned 2 lanes must NEVER be inflated by neighbor cars", 2, out.laneCount)
+
+        // 场景3：高德实时车道图到来时优先覆写离线库（如路口渠化加宽为 4 车道）
+        SrLaneStabilizer.update(baseInput(500, navCnt = 4, neighbors = noisyCars).copy(offlineCnt = 2))
+        out = SrLaneStabilizer.update(baseInput(900, navCnt = 4, neighbors = noisyCars).copy(offlineCnt = 2))
+        assertEquals("Live Amap nav count takes top priority over offline DB", 4, out.laneCount)
+    }
+
+    @Test
+    fun highwayEmergencyLaneHandlesBothWhiteLineAndGuardrailEdge() {
+        // 真实 2 车道高速 + 应急车道，自车在最左道(idx=0)，左护栏 yEdgeL=-2.4m，右外线 yR3=+5.3m (p3=0.75)
+        // 子场景：C3 右路沿直接贴在应急车道白实线上 (yEdgeR=+5.5m) -> 绝不能盲扣 2.95m 误判成最右道！
+        var out = SrLaneStabilizer.update(
+            baseInput(0, p0 = 0.08f, p3 = 0.75f, yEdgeL = -2.4f, yEdgeR = 5.5f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                .copy(hasEmergencyLane = true, yR3 = 5.3f, offlineCnt = 2)
+        )
+        for (t in 200L..4000L step 200L) {
+            out = SrLaneStabilizer.update(
+                baseInput(t, p0 = 0.08f, p3 = 0.75f, yEdgeL = -2.4f, yEdgeR = 5.5f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                    .copy(hasEmergencyLane = true, yR3 = 5.3f, offlineCnt = 2)
+            )
+            assertEquals("White-line roadEdge must NOT falsely flip leftmost car to rightmost at t=$t", 0, out.egoLaneIdx)
+        }
+        assertEquals(2, out.laneCount)
+        assertEquals(0, out.egoLaneIdx)
+    }
+
+    @Test
+    fun laneCountWideningAnchorsToStableRoadSide() {
+        // 场景A：2 车道高速最左道(idx=0)，前方右侧多出 1 条出口减速道(2->3)，左路沿不动、右路沿变宽 -> 保持 idx=0
+        for (t in 0L..1600L step 200L) {
+            SrLaneStabilizer.update(
+                baseInput(t, p0 = 0.1f, p3 = 0.7f, yEdgeL = -2.4f, yEdgeR = 5.5f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                    .copy(offlineCnt = 2)
+            )
+        }
+        var out = SrLaneStabilizer.update(
+            baseInput(1800, navCnt = 3, p0 = 0.1f, p3 = 0.7f, yEdgeL = -2.4f, yEdgeR = 9.0f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                .copy(offlineCnt = 2, navIsJunction = true)
+        )
+        out = SrLaneStabilizer.update(
+            baseInput(2100, navCnt = 3, p0 = 0.1f, p3 = 0.7f, yEdgeL = -2.4f, yEdgeR = 9.0f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                .copy(offlineCnt = 2, navIsJunction = true)
+        )
+        assertEquals(3, out.laneCount)
+        assertEquals("Right-side widening keeps ego anchored on left (idx=0)", 0, out.egoLaneIdx)
+
+        // 场景B：城区 2 车道最右道(idx=1)，路口左侧多出 1 条左转道(2->3)，右路沿不动、左路沿变宽 -> 保持最右道(idx=2)
+        SrLaneStabilizer.reset()
+        for (t in 0L..1600L step 200L) {
+            SrLaneStabilizer.update(
+                baseInput(t, p0 = 0.7f, p3 = 0.1f, yEdgeL = -5.5f, yEdgeR = 2.4f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                    .copy(isHighway = false, offlineCnt = 2)
+            )
+        }
+        SrLaneStabilizer.update(
+            baseInput(1800, navCnt = 3, p0 = 0.7f, p3 = 0.1f, yEdgeL = -9.0f, yEdgeR = 2.4f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                .copy(isHighway = false, offlineCnt = 2, navIsJunction = true)
+        )
+        out = SrLaneStabilizer.update(
+            baseInput(2100, navCnt = 3, p0 = 0.7f, p3 = 0.1f, yEdgeL = -9.0f, yEdgeR = 2.4f, edgeStdL = 0.6f, edgeStdR = 0.6f)
+                .copy(isHighway = false, offlineCnt = 2, navIsJunction = true)
+        )
+        assertEquals(3, out.laneCount)
+        assertEquals("Left-side widening keeps ego anchored on right (idx=2)", 2, out.egoLaneIdx)
+    }
+
+    @Test
+    fun fusesRecommendedAmapArrowsOntoActualRoadLanesBeforeJunction() {
+        // 1) 用户经典例子：高德给 3 车道 [推荐, 推荐, 灰]，实际现在是 2 车道 -> 去掉右侧灰槽，保留 [0, 1] 标到实际 2 车道
+        org.junit.Assert.assertArrayEquals(
+            intArrayOf(0, 1),
+            SrStateAssembler.fuseLaneSlotIndices(booleanArrayOf(true, true, false), 2)
+        )
+        // 2) 高速靠右出匝道：高德给 3 车道 [灰, 灰, 推荐]，实际 2 车道 -> 去掉最左灰槽，保留 [1, 2] 提示靠右
+        org.junit.Assert.assertArrayEquals(
+            intArrayOf(1, 2),
+            SrStateAssembler.fuseLaneSlotIndices(booleanArrayOf(false, false, true), 2)
+        )
+        // 3) 城区直行含左右渠化：高德给 4 车道 [灰, 推荐, 推荐, 灰]，实际 2 车道 -> 去掉两侧灰槽，保留 [1, 2]
+        org.junit.Assert.assertArrayEquals(
+            intArrayOf(1, 2),
+            SrStateAssembler.fuseLaneSlotIndices(booleanArrayOf(false, true, true, false), 2)
+        )
+        // 4) 城区左转：高德给 4 车道 [推荐, 灰, 灰, 灰]，实际 2 车道 -> 去掉右侧 2 个灰槽，保留 [0, 1] 提示靠左
+        org.junit.Assert.assertArrayEquals(
+            intArrayOf(0, 1),
+            SrStateAssembler.fuseLaneSlotIndices(booleanArrayOf(true, false, false, false), 2)
+        )
+        // 5) 数量一致：高德 3 车道，实际 3 车道 -> 原样 1:1 [0, 1, 2]
+        org.junit.Assert.assertArrayEquals(
+            intArrayOf(0, 1, 2),
+            SrStateAssembler.fuseLaneSlotIndices(booleanArrayOf(true, true, false), 3)
+        )
+        // 6) 高德少于实际车道：高德 2 车道 [灰, 推荐]，实际 3 车道 -> 推荐靠右对齐 [-1, 0, 1]
+        org.junit.Assert.assertArrayEquals(
+            intArrayOf(-1, 0, 1),
+            SrStateAssembler.fuseLaneSlotIndices(booleanArrayOf(false, true), 3)
+        )
     }
 }

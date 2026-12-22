@@ -203,13 +203,18 @@ fun MainActivity.buildGuideInput(): NaviV2Bridge.GuideInput {
         // 道路类型要传**高德原始 ROAD_TYPE**：v2 的 road_category 映射表是按原始值设计的
         // （0/6→高速类，1..5/7..9→普通）。传已转换的 roadcate 会把高速(0)误判成普通道路。
         roadType = rawRoadType.takeIf { it >= 0 },
-        // 限速：CP 的 v2 通道直接把 road_limit_kph 当 km/h 用，这里先换算好
-        roadLimitKph = if(AmapSdkNavManager.isNavigating) AmapSdkNavManager.roadLimitKph
-            else normalizeRoadLimitKph(nav.nRoadLimitSpeed),
-        policyLimitKph = if(AmapSdkNavManager.isNavigating) nav.nRoadLimitSpeed else null,
-        sdiType = nSdiTypeMain.takeIf { it >= 0 },
-        sdiDistanceM = sdiDist.takeIf { it >= 0 },
-        sdiSpeedLimitKph = normalizeSdiSpeedLimitKph(nav.nSdiSpeedLimit),
+        // 限速：导航启动前 4s 静默期暂不向 C3 下发限速与测速限速，避免刚开导航 GPS 未贴合瞬间误刹
+        roadLimitKph = when {
+            AmapSdkNavManager.isInLimitStartupHold() -> null
+            AmapSdkNavManager.isNavigating -> AmapSdkNavManager.roadLimitKph
+            else -> normalizeRoadLimitKph(nav.nRoadLimitSpeed)
+        },
+        policyLimitKph = if (AmapSdkNavManager.isNavigating && !AmapSdkNavManager.isInLimitStartupHold()) {
+            nav.nRoadLimitSpeed
+        } else null,
+        sdiType = if (AmapSdkNavManager.isInLimitStartupHold()) null else nSdiTypeMain.takeIf { it >= 0 },
+        sdiDistanceM = if (AmapSdkNavManager.isInLimitStartupHold()) null else sdiDist.takeIf { it >= 0 },
+        sdiSpeedLimitKph = if (AmapSdkNavManager.isInLimitStartupHold()) null else normalizeSdiSpeedLimitKph(nav.nSdiSpeedLimit),
         lat = if (posValid) lat else null,
         lon = if (posValid) lon else null,
         headingDeg = nav.nPosAngle?.takeIf { it.isFinite() && it >= 0f && it < 360f },

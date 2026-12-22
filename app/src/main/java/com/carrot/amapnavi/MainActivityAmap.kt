@@ -233,8 +233,9 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
 
     fun updateSpeedField(extras: Map<String, Any?>) {
         val limitedSpeed = extras["LIMITED_SPEED"]?.toString()?.toIntOrNull()
-        // Legacy receiver gates ALL guidance on the presence of nRoadLimitSpeed.
-        // Keep its historical control fallback isolated from SR and V2.
+        // Legacy 7706 通道必须携带 nRoadLimitSpeed，否则 C3 右下角全部导航引导信息会被 carrot_serv 跳过！
+        // 因此仅在 Navi v2 (7714) 下清空 nRoadLimitSpeed；经典 7706 下在 limitedSpeed==null（含启动4s静默与拦截40误限速）
+        // 时走下方安全定速兜底（优先当前定速/实际车速，绝不发 40/60 导致急刹，同时保证 C3 右下角正常显示导航！）。
         if(extras["SDK_SECTION"]==true && limitedSpeed==null && NaviV2Bridge.isNaviV2){
             if(naviState.nRoadLimitSpeed!=null || nRoadLimitSpeedRamp>0)clearSdkRoadLimit()
             return
@@ -319,22 +320,29 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
             // 2) 本次限速无效并且上一次限速也无效或者上次限速<=0
             lastSpeed == null || lastSpeed <= 0 -> {
                 nRoadLimitSpeedLast = limitedSpeed ?: -1
-                bLimitFromVCruise = true //没有道路限速，以定速为限速
-                var _limit_speed = 60
-                if(carState.vCruise > 0 && carState.vCruise <= 140){
-                    _limit_speed = carState.vCruise
+                bLimitFromVCruise = true //没有道路限速，以定速/当前车速为安全占位，保证 7706 显示导航且绝不急刹
+                val safeEgo = carState.vEgo.coerceIn(0, 150)
+                var _limit_speed = when {
+                    carState.vCruise in 1..150 -> carState.vCruise
+                    safeEgo >= 20 -> safeEgo
+                    else -> 60
                 }
                 _limit_speed
             }
             // 3)本次限速无效但是上一次限速有效
             else -> {
-                //本次没有道路限速,一律以定速为准(否则 CP 会把定速改成上一次的限速值/60,导致怎么调定速速度都上不去)
-                if(carState.vCruise > 0 && carState.vCruise <= 140){
+                //本次没有道路限速,一律以定速或当前实际车速为准(否则 CP 会把定速改成上一次的限速值/60,导致猛刹或速度上不去)
+                val safeEgo = carState.vEgo.coerceIn(0, 150)
+                if(carState.vCruise in 1..150){
                     bLimitFromVCruise = true //以定速为限速
                     nRoadLimitSpeedLast = carState.vCruise
                     carState.vCruise
+                } else if (safeEgo >= 20) {
+                    bLimitFromVCruise = true
+                    nRoadLimitSpeedLast = safeEgo
+                    safeEgo
                 } else {
-                    //定速未设定或不合法,退回原逻辑:保持上次限速
+                    //定速未设定且静止,退回原逻辑:保持上次限速
                     var _limit_speed = lastSpeed
                     //道路类型从高速变为低速，限速变为60
                     if((!bHighWay) && (nRoadCateLast != naviState.roadcate) && isHighway(nRoadCateLast)){

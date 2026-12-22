@@ -17,6 +17,8 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
     private var panel: AMapNaviView? = null
     private var root: FrameLayout? = null
     private var resumed = false
+    private var panelResumed = false
+    private var srPausedBySplit = false
     private var modal = false
     private var failed = false
     private var night=false
@@ -49,17 +51,22 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
         if (r-l!=or-ol || b-t!=ob-ot) layout()
     }
 
+    private fun setPanelActive(want: Boolean) {
+        val v = panel ?: return
+        val target = want && resumed
+        if (target == panelResumed) return
+        panelResumed = target
+        runCatching { if (target) v.onResume() else v.onPause() }
+    }
+
     fun resume() {
-        if (!resumed) {
-            resumed=true
-            panel?.onResume()
-        }
+        resumed = true
         sync()
     }
 
     fun pause() {
-        if(resumed) panel?.onPause()
-        resumed=false
+        setPanelActive(false)
+        resumed = false
     }
 
     fun modal(open:Boolean) {
@@ -86,7 +93,11 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
                 applyNativeOptions(host,v,night)
                 v.setAMapNaviViewListener(this)
                 v.onCreate(null)
-                v.onResume()
+                panelResumed = false
+                if (hidden != Hidden.MAP && !modal) {
+                    v.onResume()
+                    panelResumed = true
+                }
                 v.setTrafficLightsVisible(true)
                 v.setShowTrafficLightView(AmapSdkConfig.readRoutePrefs(host).trafficSignalEnabled)
                 syncNight(night)
@@ -211,7 +222,21 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
         val active=panel!=null && host.srVisible && Nav.keepPanel && !modal
         val split=active && hidden==Hidden.NONE
         val mapOnly=active && hidden==Hidden.SR
-        if(host.srVisible)web.visibility=if(mapOnly)View.INVISIBLE else View.VISIBLE
+        val wantMapRender = split || mapOnly
+        setPanelActive(wantMapRender)
+        if(host.srVisible) {
+            web.visibility=if(mapOnly)View.INVISIBLE else View.VISIBLE
+            if (mapOnly != srPausedBySplit) {
+                srPausedBySplit = mapOnly
+                if (mapOnly) {
+                    web.evaluateJavascript("window.setSrPaused && window.setSrPaused(true)", null)
+                    runCatching { web.onPause() }
+                } else {
+                    runCatching { web.onResume() }
+                    web.evaluateJavascript("window.setSrPaused && window.setSrPaused(false)", null)
+                }
+            }
+        }
         if(!loaded || wide!=(w>h)){
             wide=w>h
             loaded=true
@@ -293,9 +318,17 @@ internal class SrNaviSplit(private val host: MainActivity) : AMapNaviViewListene
         val v=panel ?: return
         panel=null
         hidden=Hidden.NONE
+        if (srPausedBySplit) {
+            srPausedBySplit = false
+            host.srWebView?.let { w ->
+                runCatching { w.onResume() }
+                w.evaluateJavascript("window.setSrPaused && window.setSrPaused(false)", null)
+            }
+        }
         root?.removeOnLayoutChangeListener(resize)
         v.setAMapNaviViewListener(null)
-        if(resumed) v.onPause()
+        if(panelResumed) runCatching { v.onPause() }
+        panelResumed=false
         v.onDestroy()
         handle?.let { root?.removeView(it) }
         handle=null
