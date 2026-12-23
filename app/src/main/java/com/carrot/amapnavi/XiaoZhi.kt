@@ -45,12 +45,13 @@ internal class XiaoZhi(private val host: MainActivity) {
         host.srWebView?.evaluateJavascript("window.xzReceive && window.xzReceive("+msg.toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029")+")",null)
     }
     private fun event(kind:String, text:String="") {
+        if(kind=="localDone" || kind=="localError")releaseMedia.run()
         if(kind in listOf("wakeReady","bargeIn","awakened","connected","fault","activate","drained","localText"))android.util.Log.i("SR-XZ",kind)
         emit(JSONObject().put("type",kind).put("text",text))
     }
     private fun fail(text:String) { close(); event("fault",text) }
     private fun request(url:String) = Request.Builder().url(url)
-        .header("Device-Id",device).header("Client-Id",uuid).header("User-Agent","AmapNaviSR/1.5.21")
+        .header("Device-Id",device).header("Client-Id",uuid).header("User-Agent","AmapNaviSR/1.5.22")
     private val local=LocalVoice(host,::event)
     fun background(){close();local.release();host.srSplit.showVoiceBubble(false)}
     private fun connect() {
@@ -58,7 +59,7 @@ internal class XiaoZhi(private val host: MainActivity) {
         val id = epoch
         val data = JSONObject().put("version",2).put("language","zh-CN").put("mac_address",device)
             .put("uuid",uuid).put("chip_model_name","android")
-            .put("application",JSONObject().put("name","AmapNaviSR").put("version","1.5.21"))
+            .put("application",JSONObject().put("name","AmapNaviSR").put("version","1.5.22"))
             .put("board",JSONObject().put("type","android").put("name","AmapNaviSR").put("mac",device))
         val req=request("https://api.tenclass.net/xiaozhi/ota/").header("Activation-Version","1")
             .post(data.toString().toRequestBody("application/json".toMediaType())).build()
@@ -114,20 +115,49 @@ internal class XiaoZhi(private val host: MainActivity) {
         override fun onClosing(ws:WebSocket,code:Int,reason:String){ main.post {if(id==epoch) fail("小智会话已结束")} }
         override fun onFailure(ws:WebSocket,t:Throwable,r:Response?){ main.post { if(id==epoch) fail("小智连接中断，请重试") } }
     }
+    // Let Android duck media from the box only for the duration of the reply.
+    private val focusListener=AudioManager.OnAudioFocusChangeListener { }
+    private var replyStarted=false
+    private var ducked=false
+    private val releaseMedia=Runnable {
+        replyStarted=false
+        if(ducked)runCatching {audioManager.abandonAudioFocus(focusListener)}
+        ducked=false
+    }
+    private fun duckMedia(){
+        if(!ducked && audioManager.isMusicActive){
+            ducked=runCatching {
+                audioManager.requestAudioFocus(focusListener,AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }.getOrDefault(false)
+        }
+        if(ducked){main.removeCallbacks(releaseMedia);main.postDelayed(releaseMedia,5000)}
+    }
     private fun play(bytes:ByteArray,hz:Int,seq:Int) {
+        if(!replyStarted){replyStarted=true;duckMedia()}
+        else if(ducked){main.removeCallbacks(releaseMedia);main.postDelayed(releaseMedia,5000)}
+
         speaker.execute {
             if(seq!=playback) return@execute
             try {
                 val dec=decoder ?: OpusDecoder(hz,1).also {decoder=it}
                 val pcm=ShortArray(hz*120/1000)
                 val n=dec.decode(bytes,0,bytes.size,pcm,0,pcm.size,false)
-                val out=output ?: AudioTrack(AudioManager.STREAM_MUSIC,hz,4,2,
-                    maxOf(hz*2/3,AudioTrack.getMinBufferSize(hz,4,2)),AudioTrack.MODE_STREAM).also { output=it }
+                val out=output ?: AudioTrack(xzMediaAttributes,
+                    AudioFormat.Builder().setSampleRate(hz).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
+                    maxOf(hz*2/3,AudioTrack.getMinBufferSize(hz,AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT)),AudioTrack.MODE_STREAM,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE).also { output=it }
                 if(n>0 && seq==playback) {
-                    val wrote=out.write(pcm,0,n)
-                    check(wrote>0)
-                    writtenFrames+=wrote
-                    if(out.playState!=AudioTrack.PLAYSTATE_PLAYING && writtenFrames>=hz*16/100)out.play()
+                    var offset=0
+                    while(offset<n && seq==playback){
+                        val wrote=out.write(pcm,offset,n-offset)
+                        check(wrote>0)
+                        offset+=wrote
+                        writtenFrames+=wrote
+                        if(out.playState!=AudioTrack.PLAYSTATE_PLAYING && writtenFrames>=hz*16/100)out.play()
+                    }
                 }
             } catch(e:Exception){main.post {if(seq==playback) fail("语音播放失败")}}
         }
@@ -138,42 +168,63 @@ internal class XiaoZhi(private val host: MainActivity) {
             if(seq!=playback)return@execute
             val track=output
             if(track!=null && writtenFrames>0){
-                if(track.playState!=AudioTrack.PLAYSTATE_PLAYING)track.play()
-                val deadline=SystemClock.elapsedRealtime()+1200
-                while(seq==playback && track.playbackHeadPosition.toLong()<writtenFrames && SystemClock.elapsedRealtime()<deadline)
-                    Thread.sleep(15)
+                try {
+                    // A short answer may never fill a streaming track's start threshold.
+                    // Pad to the track buffer before waiting for the last spoken frame.
+                    if(track.playState!=AudioTrack.PLAYSTATE_PLAYING)track.play()
+                    val capacity=if(Build.VERSION.SDK_INT>=23)track.bufferSizeInFrames else track.sampleRate/3
+                    val padding=(capacity-writtenFrames).coerceAtLeast(0).toInt()
+                    if(padding>0 && seq==playback)track.write(ShortArray(padding),0,padding)
+                    val deadline=SystemClock.elapsedRealtime()+maxOf(1500L,1000L*capacity/track.sampleRate+700)
+                    while(seq==playback && track.playbackHeadPosition.toLong()<writtenFrames && SystemClock.elapsedRealtime()<deadline)
+                        Thread.sleep(15)
+                    if(seq==playback && track.playbackHeadPosition.toLong()<writtenFrames){
+                        main.post{if(seq==playback)fail("媒体播放未完成，请检查音频输出")}
+                        return@execute
+                    }
+                }catch(e:Exception){
+                    main.post{if(seq==playback)fail("媒体播放失败，请重试")}
+                    return@execute
+                }
             }
             if(seq==playback) {
                 track?.release();output=null;decoder=null;writtenFrames=0
-                main.post {if(seq==playback)event("drained")}
+                main.post {if(seq==playback){releaseMedia.run();event("drained")}}
             }
         }
     }
     private fun silence(){
+        main.removeCallbacks(releaseMedia)
+        releaseMedia.run()
         playback++
         speaker.execute {output?.let { runCatching {it.pause();it.flush()};it.release() };output=null;decoder=null;writtenFrames=0}
     }
-    // Boost only the detector copy of quiet in-car speech, never the cloud audio.
-    private fun detectSpeech(detector:Vad,frame:FloatArray):Boolean {
-        val peak=frame.maxOfOrNull { kotlin.math.abs(it) } ?: return false
-        val gain=(.12f/peak.coerceAtLeast(.001f)).coerceIn(1f,5f)
-        detector.acceptWaveform(FloatArray(frame.size){frame[it]*gain})
-        return detector.isSpeechDetected()
+    private val audioManager=host.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+    private fun detectSpeech(gate:InterruptionGate,detector:Vad,frame:FloatArray):Boolean {
+        val nav=SystemClock.elapsedRealtime()<com.carrot.amapnavi.sdk.AmapSdkNavManager.voiceUntil
+        return gate.accept(frame,audioManager.isMusicActive,nav){
+            detector.acceptWaveform(it)
+            detector.isSpeechDetected()
+        }
     }
     private fun speechDetector()=Vad(host.assets,VadModelConfig(
         sileroVadModelConfig=SileroVadModelConfig("xzkws/silero_vad.onnx",
-            threshold=.42f,minSpeechDuration=.096f,minSilenceDuration=.20f)))
+            threshold=.62f,minSpeechDuration=.16f,minSilenceDuration=.20f)))
     private fun echo(input:AudioRecord)=runCatching {
         if(AcousticEchoCanceler.isAvailable())
             AcousticEchoCanceler.create(input.audioSessionId)?.apply{enabled=true}
         else null
     }.getOrNull()
+    private fun openDefaultMic():AudioRecord {
+        val size=maxOf(16384,AudioRecord.getMinBufferSize(16000,16,2))
+        return AudioRecord(MediaRecorder.AudioSource.MIC,16000,16,2,size)
+    }
     private fun voiceInput():AudioRecord {
         val size=maxOf(16384,AudioRecord.getMinBufferSize(16000,16,2))
-        val mic=AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,16,2,size)
+        val mic=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,size)
         if(mic.state==AudioRecord.STATE_INITIALIZED)return mic
         mic.release()
-        return AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,size)
+        return AudioRecord(MediaRecorder.AudioSource.MIC,16000,16,2,size)
     }
     @Volatile private var monitoring=false
     private var cloudCapture=-1
@@ -197,10 +248,13 @@ internal class XiaoZhi(private val host: MainActivity) {
                 val enc=OpusEncoder(16000,1,OpusApplication.OPUS_APPLICATION_VOIP)
                 val pcm=ShortArray(960)
                 val buf=ByteArray(1500)
-                val input=voiceInput()
+                var input=voiceInput()
+                var zeroFrames=0
+                var retryMic=input.audioSource==MediaRecorder.AudioSource.VOICE_RECOGNITION
                 mic=input
                 aec=echo(input)
                 val detector=speechDetector()
+                val gate=InterruptionGate()
                 vad=detector
                 if(seq!=capture)return@thread
                 input.startRecording()
@@ -218,13 +272,31 @@ internal class XiaoZhi(private val host: MainActivity) {
                         check(read>0);offset+=read
                     }
                     if(seq!=capture)break
+                    // A muted box input may return valid reads filled entirely with zeroes.
+                    // Retry only once at session start. Do not switch on quiet speech.
+                    if(retryMic && !monitoring){
+                        if(pcm.any{it.toInt()!=0})retryMic=false
+                        else if(++zeroFrames>=35){
+                            retryMic=false
+                            aec?.release();aec=null
+                            input.release()
+                            if(seq!=capture)break
+                            input=openDefaultMic()
+                            mic=input
+                            aec=echo(input)
+                            input.startRecording()
+                            check(input.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+                            android.util.Log.i("SR-XZ","silent input: MIC retry")
+                            continue
+                        }
+                    }
                     val n=enc.encode(pcm,0,960,buf,0,buf.size)
                     if(n<=0)continue
                     val packet=buf.toByteString(0,n)
                     if(monitoring){
-                        if(!wasMonitoring){detector.reset();lead.reset();wasMonitoring=true}
+                        if(!wasMonitoring){detector.reset();lead.reset();gate.reset();wasMonitoring=true}
                         if(lead.observe(packet){
-                            detectSpeech(detector,FloatArray(960){pcm[it]/32768f})
+                            detectSpeech(gate,detector,FloatArray(960){pcm[it]/32768f})
                         })main.post{if(seq==capture && monitoring){discardReply=true;silence();event("bargeIn")}}
                         continue
                     }
@@ -252,6 +324,7 @@ internal class XiaoZhi(private val host: MainActivity) {
             var aec:AcousticEchoCanceler?=null
             try{
                 val detector=speechDetector()
+                val gate=InterruptionGate()
                 vad=detector
                 if(seq!=capture)return@thread
                 val input=voiceInput()
@@ -264,7 +337,7 @@ internal class XiaoZhi(private val host: MainActivity) {
                     val n=input.read(pcm,0,pcm.size)
                     if(n<=0)break
                     val f=FloatArray(n){pcm[it]/32768f}
-                    if(lead.observe(f){detectSpeech(detector,f)}){
+                    if(lead.observe(f){detectSpeech(gate,detector,f)}){
                         val chunks=mutableListOf<FloatArray>()
                         lead.resume{chunks.add(it)}
                         val prefix=FloatArray(chunks.sumOf{it.size})
@@ -303,7 +376,8 @@ internal class XiaoZhi(private val host: MainActivity) {
                 val detector=KeywordSpotter(host.assets,KeywordSpotterConfig(modelConfig=model,keywordsFile="xzkws/keywords.txt",keywordsScore=2.0f,keywordsThreshold=.15f,numTrailingBlanks=1))
                 spotter=detector
                 detector.createStream().use { stream ->
-                    val input=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,maxOf(8192,AudioRecord.getMinBufferSize(16000,16,2)))
+                    var input=voiceInput()
+                    var retryMic=input.audioSource==MediaRecorder.AudioSource.VOICE_RECOGNITION
                     mic=input
                     if(seq!=capture)return@use
                     input.startRecording()
@@ -315,6 +389,16 @@ internal class XiaoZhi(private val host: MainActivity) {
                         val n=input.read(block,0,block.size)
                         check(n>0)
                         if((0 until n).all {block[it].toInt()==0})zero++ else zero=0
+                        if(zero==30 && retryMic){
+                            retryMic=false
+                            input.release()
+                            if(seq!=capture)return@use
+                            input=openDefaultMic();mic=input
+                            input.startRecording()
+                            check(input.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+                            zero=0
+                            continue
+                        }
                         if(zero==30)main.post{if(seq==capture) event("noInput")}
                         stream.acceptWaveform(FloatArray(n){block[it]/32768f},16000)
                         while(detector.isReady(stream)){
@@ -349,8 +433,8 @@ internal class XiaoZhi(private val host: MainActivity) {
             "localListen" -> {capture++;local.listen(localPrefix);localPrefix=FloatArray(0)}
             "monitor" -> monitoring=true
             "localMonitor" -> localMonitor()
-            "localSpeak" -> runCatching {local.speak(arg)}
-            "localCancel" -> local.cancel()
+            "localSpeak" -> runCatching {duckMedia();local.speak(arg)}
+            "localCancel" -> {releaseMedia.run();local.cancel()}
             "open" -> connect()
             "end" -> close()
             "mic" -> listen()

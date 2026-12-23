@@ -68,6 +68,13 @@ import java.lang.ref.WeakReference
  *    让 SR 3D 融合渲染、C3 领航、自动超车、临匝道实线放宽、限速偏移、隧道/收费站减速全部无缝生效！
  */
 object AmapSdkNavManager {
+    @Volatile var voiceUntil=0L
+        private set
+    private fun markSpeech(text:String){
+        val prefs=appContext?.let{AmapSdkConfig.readRoutePrefs(it)} ?: return
+        if(prefs.innerVoiceEnabled && prefs.broadcastMode!=3)
+            voiceUntil=android.os.SystemClock.elapsedRealtime()+(text.length*235L+550L).coerceIn(900L,9000L)
+    }
     private const val TAG = "AmapSdkNav"
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -145,6 +152,30 @@ object AmapSdkNavManager {
     @Volatile private var crossGeneration=-1L
     @Volatile private var crossMask=0
     fun srCrossVisible()=isNavigating && crossGeneration==activeRouteGeneration && crossMask!=0
+    private val crossSerial=java.util.concurrent.atomic.AtomicInteger()
+    private fun showJunction(bitmap:android.graphics.Bitmap?){
+        val version=crossSerial.incrementAndGet()
+        val generation=activeRouteGeneration
+        fun publish(encoded:String){
+            mainHandler.post{
+                if(version==crossSerial.get() && (encoded.isEmpty() || (generation==activeRouteGeneration && isNavigating)))
+                    hostRef?.get()?.srWebView?.evaluateJavascript("window.srCrossImage && window.srCrossImage('$encoded')",null)
+            }
+        }
+        if(bitmap==null || bitmap.isRecycled){ publish("");return }
+        val ratio=minOf(1f,540f/maxOf(bitmap.width,bitmap.height))
+        val copy=runCatching{
+            val scaled=android.graphics.Bitmap.createScaledBitmap(bitmap,(bitmap.width*ratio).toInt().coerceAtLeast(1),(bitmap.height*ratio).toInt().coerceAtLeast(1),true)
+            if(scaled===bitmap) bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false) else scaled
+        }.getOrNull() ?: return publish("")
+        kotlin.concurrent.thread(name="SR-Junction"){
+            try {
+                val buffer=java.io.ByteArrayOutputStream()
+                if(copy.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,buffer))
+                    publish(android.util.Base64.encodeToString(buffer.toByteArray(),android.util.Base64.NO_WRAP))
+            }finally{copy.recycle()}
+        }
+    }
     private fun crossEvent(bit:Int,visible:Boolean){
         if(crossGeneration!=activeRouteGeneration) crossMask=0
         crossGeneration=activeRouteGeneration
@@ -712,7 +743,7 @@ object AmapSdkNavManager {
                     longitude=lon+(x-lon)*f
                     accuracy=3f
                     bearing=((Math.toDegrees(Math.atan2((x-lon)*Math.cos(Math.toRadians(lat)),y-lat))+360)%360).toFloat()
-                    speed=if(f>=1)0f else simBase/3.6f
+                    speed=if(f>=1)0f else simBase*simRate/3.6f
                     time=System.currentTimeMillis()
                     elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
                 }
@@ -799,6 +830,7 @@ object AmapSdkNavManager {
 
     /** 退出导航并彻底撤流（同步清空 SR 导航态、车道引导、电子眼、C3 7714 导航流）。 */
     fun stopNavigation(clearPlan: Boolean = true) {
+        showJunction(null)
         val wasNav = isNavigating
         val finished=wasNav && !clearPlan
         arrivedInSimulation=finished && isEmulatorMode
@@ -1078,7 +1110,7 @@ object AmapSdkNavManager {
                 }
                 if(start>250)return null
                 val offset=if(pins.isNotEmpty())SrRoadContext.lightOffset(
-                    link.coords.orEmpty().map { it.latitude to it.longitude },pins,len,(-start).coerceAtLeast(0))
+                    link.coords.orEmpty().map { it.latitude to it.longitude },pins,len,(-start).coerceAtLeast(0),link.trafficLights)
                     else null
                 SrRoadContext.nextOnLink(start,len,offset,link.trafficLights)?.let { return it }
                 start+=len
@@ -1162,7 +1194,7 @@ object AmapSdkNavManager {
             currentLatGcj = lat
             currentLonGcj = lon
             currentBearing = loc.bearing
-            currentSpeedKph = loc.speed
+            currentSpeedKph = if(isEmulatorMode && loc.speed>0)simBase.toFloat() else loc.speed
             currentSpeedUpdatedAtMs = System.currentTimeMillis()
             curCoordIndex = loc.curPointIndex.coerceAtLeast(0)
 
@@ -1188,7 +1220,7 @@ object AmapSdkNavManager {
                             mapOf(
                                 "LATITUDE" to lat,
                                 "LONGITUDE" to lon,
-                                "SPEED" to loc.speed,
+                                "SPEED" to currentSpeedKph,
                                 "BEARING" to loc.bearing,
                             )
                         )
@@ -1199,13 +1231,14 @@ object AmapSdkNavManager {
 
         override fun onGetNavigationText(type: Int, text: String?) {
             if (!text.isNullOrBlank()) {
+                markSpeech(text)
                 lastVoiceText = text
                 Log.d(TAG, "TTS[$type]: $text")
             }
         }
 
         override fun onGetNavigationText(text: String?) {
-            if (!text.isNullOrBlank()) lastVoiceText = text
+            if (!text.isNullOrBlank()) {markSpeech(text);lastVoiceText = text}
         }
 
         override fun onEndEmulatorNavi() {
@@ -1498,23 +1531,21 @@ object AmapSdkNavManager {
             rawServiceAreas = parsed
             serviceAreaAnchorRouteRemainM = latestRemainDistM
         }
-        override fun showCross(cross: AMapNaviCross?) = crossEvent(1,cross!=null)
-        override fun hideCross() = crossEvent(1,false)
+        override fun showCross(cross: AMapNaviCross?) {crossEvent(1,cross!=null);showJunction(cross?.bitmap)}
+        override fun hideCross() {crossEvent(1,false);showJunction(null)}
         override fun showModeCross(cross: AMapModelCross?) = crossEvent(2,cross!=null)
         override fun hideModeCross() = crossEvent(2,false)
 
         override fun showLaneInfo(laneInfos: Array<AMapLaneInfo>?, bg: ByteArray?, fg: ByteArray?) {
             val bgArr = bg?.map { it.toInt() and 0xFF }?.toIntArray() ?: return
             val fgArr = fg?.map { it.toInt() and 0xFF }?.toIntArray()
-            recordSrLanes(bgArr,fgArr,null)
-            publishSdkLanes(bgArr, fgArr, null)
+            if(recordSrLanes(bgArr,fgArr,null))publishSdkLanes(bgArr, fgArr, null)
         }
 
         override fun showLaneInfo(laneInfo: AMapLaneInfo?) {
             val info = laneInfo ?: return
-            recordSrLanes(info.backgroundLane ?: intArrayOf(),info.frontLane,info.laneCount)
-            val bg = info.backgroundLane ?: return
-            if (bg.isEmpty()) return
+            val bg=info.backgroundLane ?: intArrayOf()
+            if(!recordSrLanes(bg,info.frontLane,info.laneCount))return
             publishSdkLanes(bg, info.frontLane, info.laneCount)
         }
 
@@ -1595,16 +1626,17 @@ object AmapSdkNavManager {
         cruiseCongestionAtMs = System.currentTimeMillis()
     }
 
-    private fun recordSrLanes(bg:IntArray,fg:IntArray?,count:Int?){
+    private fun recordSrLanes(bg:IntArray,fg:IntArray?,count:Int?):Boolean{
         val existing=srLanes
         val explicit=count!=null && count in 1..16
         val n=SrRoadContext.lanes(count,bg)
-        if(n==0 || !SrRoadContext.acceptDiagram(existing?.generation==activeRouteGeneration && existing.declared,explicit))return
+        if(n==0 || !SrRoadContext.acceptDiagram(existing?.generation==activeRouteGeneration && existing.declared,explicit))return false
         val arrows=if(bg.size>=n)AmapSdkMapper.convertSdkLanes(bg.copyOf(n),fg).laneStrings else emptyArray()
         srLanes=SrLanes(activeRouteGeneration,explicit,NavLane(arrows,n),List(n){ i ->
             fg?.getOrNull(i)?.let { AmapSdkMapper.laneActionToSemantics(it).joinToString("") }.orEmpty()
         })
         Log.d("SrRoad","lanes=$n declared=$count slots=${bg.size} bg=${bg.take(n)} fg=${fg?.take(n)}")
+        return true
     }
 
     private fun publishSdkLanes(bg: IntArray, fg: IntArray?, declaredCount: Int? = null) {
@@ -1625,9 +1657,11 @@ object AmapSdkNavManager {
         val trimmedBg = bg.copyOf(n)
         val trimmedFg = fg?.copyOf(minOf(fg.size, n))
         val conv = AmapSdkMapper.convertSdkLanes(trimmedBg, trimmedFg)
+        val snapshot=srLanes ?: return
         hostRef?.get()?.let {
             mainHandler.post {
                 runCatching {
+                    if(srLanes!==snapshot || snapshot.generation!=activeRouteGeneration)return@post
                     navi_lane_cnt = conv.laneStrings.size
                     navLane = NavLane(conv.laneStrings, conv.laneStrings.size)
                     vNavLaneText = conv.displayIconBar

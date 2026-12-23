@@ -555,3 +555,76 @@ test('position correction expands shoulders gradually without a lane-change glid
    assert.equal(smooth.laneGlideX>0,laneEvent==='cross');
  }
 });
+
+test('mapped turn uses light position and keeps geometry without a phase through 90s of idle and SDK handoff',()=>{
+ const e=fixturesRig(),nav=e.target.nav;
+ Object.assign(nav,{isExit:false,srTripKey:'a',srStepKey:'a/2',turnType:'left',distM:28});
+ e.target.signal={mapped:true,distM:12,stepKey:'a/2',red:7};
+ const raw=e.getIntersectionInfo();
+ assert.equal(raw.distM,12);
+ let state=e.advanceFixtures(null,nav,null,e.target.signal,0,.1);
+ let inter=e.retainCrossing(state,raw,nav,true,null);
+ assert.ok(Math.abs(inter.stopZ-2.65)<.001);
+ e.target.signal=null;
+ nav.srStepKey='';
+ for(let i=0;i<901;i++){
+   if(i===100)nav.srStepKey='a/3';
+   state=e.advanceFixtures(state,nav,null,null,0,.1);
+   inter=e.retainCrossing(state,null,nav,true,null);
+   assert.equal(inter.turnType,'left');
+   assert.equal(inter.sig.red,undefined);
+   assert.ok(Math.abs(inter.stopZ-2.65)<.001);
+ }
+ for(let i=0;i<3;i++){
+   const before=inter.stopZ;
+   state=e.advanceFixtures(state,nav,null,null,2,.1);
+   inter=e.retainCrossing(state,null,nav,false,null);
+   assert.ok(Math.abs(before-inter.stopZ-.2)<.001);
+   inter=e.retainCrossing(state,null,nav,true,null);
+ }
+ nav.srTripKey='b';
+ state=e.advanceFixtures(state,nav,null,null,0,.1);
+ assert.equal(e.retainCrossing(state,null,nav,true,null),null);
+});
+test('bounded stationary correction and independent next light',()=>{
+ const e=fixturesRig(),nav={active:true,srTripKey:'A',turnType:'straight'};
+ let st=e.advanceFixtures(null,nav,{distM:14},null,0,.1);
+ st=e.advanceFixtures(st,nav,{distM:10},null,0,.1);
+ for(let i=0;i<60;i++)st=e.advanceFixtures(st,nav,null,null,0,.1);
+ assert.ok(Math.abs(st.items[0].d-10)<.01);
+ st=e.advanceFixtures(st,nav,null,{distM:11,mapped:true},0,.1);
+ st=e.advanceFixtures(st,nav,null,{distM:65,mapped:true},0,.1);
+ assert.equal(st.items.filter(f=>f.kind==='signal').length,2);
+});
+test('exit projection starts at tangent and matches new curvature and width after 24 metres',()=>{
+ const e=fixturesRig();
+ vm.runInNewContext(html.slice(html.indexOf('  function joinExitRoad('),html.indexOf('  function exitFrame(')),e);
+ for(const [from,to] of [[2,3],[3,2],[4,2],[2,5]]){
+   const seam=from*3;
+   const road={pt:z=>({x:z*z*.002,z,th:Math.atan(.004*z)})};
+   const out=e.joinExitRoad(road,seam);
+   for(let lane=0;lane<=to;lane++){
+     const l=(lane-.5)*3.55;
+     const a=out.pt(seam,l),b=out.pt(seam+24,l),q=road.pt(seam+24);
+     assert.equal(a.x,l);assert.equal(a.z,seam);assert.equal(a.th,0);
+     assert.ok(Math.abs(b.x-q.x-l*Math.cos(q.th))<1e-6);
+     assert.ok(Math.abs(b.th-q.th)<1e-6);
+   }
+ }
+});
+test('replay clock tracks 5x with 60 km/h displayed and normal driving stops immediately',()=>{
+ const e=fixturesRig(),nav=e.target.nav;
+ vm.runInNewContext(html.slice(html.indexOf('  function travelSpeed('),html.indexOf('  function tick(nowMs)')),e);
+ Object.assign(nav,{sdkEmulator:true,simBase:60,simRate:5,isExit:false,turnType:'straight',distM:1400,srTripKey:'sim'});
+ const speed=e.travelSpeed(nav,{vKph:60},60);
+ assert.ok(Math.abs(speed-300/3.6)<.001);
+ assert.equal(e.travelSpeed({active:true},{vKph:0},12),0);
+ const pin=e.target.signal={mapped:true,distM:204};
+ let st,inter;
+ for(let i=0;i<80;i++){
+   st=e.advanceFixtures(st,nav,null,pin,speed,.05);
+   inter=e.retainCrossing(st,e.getIntersectionInfo(),nav,false,null);
+   if(i===45)assert.ok(inter.distM>15 && inter.distM<18);
+ }
+ assert.equal(inter,null);
+});

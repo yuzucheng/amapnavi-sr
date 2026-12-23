@@ -257,6 +257,8 @@ class MainActivity : AppCompatActivity() {
     //   LEFT_TURN/RIGHT_TURN(见 MainActivityNaviProcess 的 fork_dist_l 判断)。
     //   CP 侧并没有"转弯"命令(TURN 会被当成变道执行)，所以勾选后**只打转向灯**，
     //   不下发转弯/变道命令(见 doLaneChangeAction 的 TURN 分支)。默认关闭。
+    @Volatile internal var srLaneRequest = "未请求变道"
+    @Volatile internal var srLightRequest = "未请求打灯"
     internal var nav_turn = false
     internal var nav_mode = 2
     internal var smooth_speed_limit = false

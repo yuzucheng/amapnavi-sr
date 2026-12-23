@@ -12,6 +12,11 @@ import com.k2fsa.sherpa.onnx.*
 import java.util.Locale
 import java.util.concurrent.Executors
 
+internal val xzMediaAttributes:AudioAttributes = AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_MEDIA)
+    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+    .build()
+
 // One recognizer per foreground activity, never upload PCM. All UI events use the main thread.
 internal class LocalVoice(private val host:MainActivity,private val emit:(String,String)->Unit) {
     private val jobs=Executors.newSingleThreadExecutor()
@@ -21,6 +26,7 @@ internal class LocalVoice(private val host:MainActivity,private val emit:(String
     private var recognizer:OnlineRecognizer?=null
     private var tts:TextToSpeech?=null
     private var ttsReady=false
+    private var pendingPrompt=""
     private var player:MediaPlayer?=null
     private fun dispatch(id:Int,type:String,text:String=""){
         main.post { if(id==generation)emit(type,text) }
@@ -48,10 +54,13 @@ internal class LocalVoice(private val host:MainActivity,private val emit:(String
         tts=TextToSpeech(host.applicationContext){ status->main.post{
             val t=tts ?: return@post
             if(status!=TextToSpeech.SUCCESS || t.setLanguage(Locale.SIMPLIFIED_CHINESE)<0)return@post
+            if(t.setAudioAttributes(xzMediaAttributes)!=TextToSpeech.SUCCESS)return@post
             t.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
                 override fun onStart(id:String){}
                 override fun onDone(id:String){dispatch(id.toInt(),"localDone")}
-                override fun onError(id:String){dispatch(id.toInt(),"localDone")}
+                override fun onError(id:String){
+                    main.post { if(generation==id.toInt() && player==null)playPrompt(generation,pendingPrompt) }
+                }
             })
             ttsReady=true
         }}
@@ -61,21 +70,25 @@ internal class LocalVoice(private val host:MainActivity,private val emit:(String
         val id=generation
         val o=org.json.JSONObject(json)
         val text=o.optString("text").take(160)
+        pendingPrompt=o.optString("prompt")
         if(ttsReady && tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,id.toString())==TextToSpeech.SUCCESS)return
-        val prompt=o.optString("prompt")
+        playPrompt(id,pendingPrompt)
+    }
+    private fun playPrompt(id:Int,prompt:String){
         if(prompt in listOf("choose","confirm","retry","selected","again","arrived")){
             try{
                 val mp=MediaPlayer()
                 player=mp
+                mp.setAudioAttributes(xzMediaAttributes)
                 host.assets.openFd("srvoice/$prompt.wav").use{mp.setDataSource(it.fileDescriptor,it.startOffset,it.length)}
                 mp.setOnCompletionListener{dispatch(id,"localDone")}
-                mp.setOnErrorListener{_,_,_->dispatch(id,"localDone");true}
+                mp.setOnErrorListener{_,_,_->dispatch(id,"localError","提示音播放失败，请重试");true}
                 mp.setOnPreparedListener{if(generation==id)it.start()}
                 mp.prepareAsync()
                 return
             }catch(_:Exception){player?.release();player=null}
         }
-        main.postDelayed({dispatch(id,"localDone")},1300)
+        dispatch(id,"localError","提示音不可用，请重试")
     }
     fun listen(prefix:FloatArray=FloatArray(0)){
         cancel()

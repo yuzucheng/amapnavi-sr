@@ -29,6 +29,10 @@ class UdpService(
     var onUpdateStatus: (() -> Unit)? = null
 
     companion object {
+        @Volatile var lastLaneUdp="暂无变道 UDP 记录"
+            private set
+        @Volatile var lastLightUdp="暂无打灯 UDP 记录"
+            private set
         private data class Receipt(val time:Long,val kph:Int)
         @Volatile private var sentLimit:Receipt?=null
         fun recentLimit()=sentLimit?.takeIf { android.os.SystemClock.elapsedRealtime()-it.time in 0..3000 }?.kph
@@ -97,12 +101,19 @@ class UdpService(
     // ========= 发送循环 =========
     private suspend fun sendLoop() {
         for (item in sendChannel) {
+            val lane=item.port==carrotManOpPort && item.json.contains("\"carrotCmd\":\"LANECHANGE\"")
+            val light=item.port==naviOpPort && item.json.contains("\"ctrl\":\"blinker\"")
+            fun record(result:String){
+                if(lane)lastLaneUdp=nowTimeStr()+" 7706 "+result
+                if(light)lastLightUdp=nowTimeStr()+" 4211 "+result
+            }
             try {
                 val ip = item.host ?: remoteAddr?.hostAddress ?: "255.255.255.255"
                 val port = item.port ?: sendPort
                 val data = item.json.toByteArray()
 
-                val sender=socket ?: continue
+                val sender=socket
+                if(sender==null){record("套接字未就绪");continue}
                 sender.send(
                     DatagramPacket(
                         data,
@@ -112,6 +123,7 @@ class UdpService(
                     )
                 )
 
+                if(lane || light)record(if(ip=="255.255.255.255")"已交本机广播" else "已交本机发送至 "+ip)
                 if(port==carrotManOpPort && item.json.contains("\"nRoadLimitSpeed\"")){
                     val speed=JSONObject(item.json).optInt("nRoadLimitSpeed",0)
                     if(sentLimit?.kph!=speed) Log.d("SrLimit","udp sent=$speed")
@@ -122,6 +134,7 @@ class UdpService(
 
                 notifyStatus()
             } catch (e: Exception) {
+                record("本机发送失败")
                 Log.e(TAG, "Send error", e)
             }
         }

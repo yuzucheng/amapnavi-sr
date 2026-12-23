@@ -971,6 +971,7 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("app_road_navi", prefs.getBoolean("app_road_navi", false))
         put("navi_v2", NaviV2Bridge.isNaviV2)
         put("nav_mode", prefs.getInt("nav_mode", 2))
+        put("nav_turn",prefs.getBoolean("nav_turn",false))
         put("suggest_lane_en", prefs.getBoolean("suggest_lane_en", false))
         put("dis_lane_en", prefs.getBoolean("dis_lane_en", false))
         put("keep_left_en", prefs.getBoolean("keep_left_en", false))
@@ -1228,6 +1229,26 @@ private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
         put("laneCount", sr.optInt("laneCount", 0))
         put("egoLaneIdx", sr.optInt("egoLaneIdx", 0) + 1)
         put("laneDebug", SrLaneStabilizer.debugSummary())
+        val diagram=AmapSdkNavManager.srLaneDiagram()
+        val recommended=diagram?.let { lanes ->
+            (0 until lanes.validCount).filter { !AmapSdkNavManager.srHighlight(lanes,it).isNullOrBlank() }
+                .joinToString("/") { (it+1).toString() }
+        }.orEmpty()
+        val gate=when {
+            naviDataTimeout -> "导航数据超时"
+            !op.engaged -> "C3 未接管"
+            !op.lidar_l || !op.lidar_r -> "雷达未齐"
+            !(if(bHighWay) app_navi else app_road_navi) -> "当前道路领航关闭"
+            app_navi_valid==0 -> "低于领航速度"
+            app_navi_valid<0 -> "领航未生效"
+            else -> "基础条件通过"
+        }
+        put("laneStatus",listOf(
+            if(diagram==null)"无 SDK 车道图" else "推荐车道 "+recommended.ifEmpty{"未提供"},
+            if(suggest_lane_en)"跟随推荐开" else "跟随推荐关",
+            if(nav_turn)"转弯打灯开" else "转弯打灯关", gate,
+            "本次运行最近请求（不代表 C3 执行）",srLaneRequest,UdpService.lastLaneUdp,srLightRequest,UdpService.lastLightUdp
+        ).joinToString(" · "))
         put("navLaneCount", navLane.validCount)
         put("visLaneCount", vLaneResult.laneCnt)
         put("carCount", cars.length())

@@ -24,7 +24,7 @@ internal object SrRoadContext {
 
     // GCJ-02 positions from the same selected path. Use distance along the
     // link, never straight-line distance from the phone across a bend.
-    fun lightOffset(points:List<Pair<Double,Double>>,lights:List<Pair<Double,Double>>,length:Int,minOffset:Int=0):Int? {
+    fun lightOffset(points:List<Pair<Double,Double>>,lights:List<Pair<Double,Double>>,length:Int,minOffset:Int=0,flagged:Boolean=false):Int? {
         if(points.size<2 || lights.isEmpty() || length<=0)return null
         val east=111320*cos(Math.toRadians(points.first().first))
         var travelled=0.0
@@ -37,7 +37,7 @@ internal object SrRoadContext {
             for(light in lights){
                 val dx=(light.second-a.second)*east;val dy=(light.first-a.first)*111320
                 val u=((dx*x+dy*y)/(span*span)).coerceIn(0.0,1.0)
-                if(hypot(dx-x*u,dy-y*u)<=3.5){
+                if(hypot(dx-x*u,dy-y*u)<=(if(flagged)5.5 else 3.5)){
                     val along=travelled+u*span
                     if(along>1)matches.add(along)
                 }

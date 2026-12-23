@@ -1174,6 +1174,15 @@
   </div>
 
   <!-- Lower-Left (RED BOX): Authentic Green Highway Service Area Card -->
+  <img hidden id="sdkJunctionImage" alt="高德路口放大图" style="position:absolute;right:1.5%;top:30%;max-width:27vw;max-height:26vh;border-radius:10px;pointer-events:none;z-index:5">
+  <script>
+    window.srCrossImage=function(data){
+      var image=document.getElementById('sdkJunctionImage');
+      image.hidden=!data;
+      if(data)image.src='data:image/jpeg;base64,'+data;
+      else image.removeAttribute('src');
+    };
+  </script>
   <select id="simRate" hidden aria-label="模拟速度" onchange="window.NavBridge.sdkRate(Number(this.value))">
 <option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5">5×</option>
   </select>
@@ -2459,10 +2468,12 @@
     var landscape = W > H * 1.1;
     var p = smoothstep(smooth.interCam || 0);
     var ep = smoothstep(smooth.exitP || 0);
-    var baseH = landscape ? 14.5 : 16.0;
+    // Reduce apparent longitudinal separation at low speed without changing radar metres.
+    var nearView=1-smoothstep((smooth.vKph||0)/32);
+    var baseH = (landscape ? 14.5 : 16.0)-nearView*1.6;
     var baseBack = landscape ? 27.0 : 29.0;
     var baseFov = landscape ? 46 : 54;
-    var panoH = landscape ? 45.0 : 52.0;
+    var panoH = (landscape ? 45.0 : 52.0)-nearView*3;
     var panoBack = landscape ? 31.0 : 35.0;
     var panoFov = landscape ? 52 : 60;
     var preH = lerp(baseH, panoH, p);
@@ -2884,6 +2895,9 @@
     };
   }
 
+  function estimatedStop(dist,halfWidth){
+    return clamp(dist-halfWidth-4.4,-52,190);
+  }
   function getIntersectionInfo(overrideDist) {
     var nav = target.nav;
     var sig=target.signal;
@@ -2898,12 +2912,13 @@
     var isSig = !!(sig && typeof sig.distM === 'number' && sig.distM > -48 && sig.distM < 200);
     var hasInter = false, dist = 0;
     if(sig && sig.stepKey && sig.stepKey!==nav.srStepKey)isSig=false;
+    if(nav.sdkEmulator && sig && sig.mapped && sig.distM<=250 && sig.distM>=200 && (!sig.stepKey || sig.stepKey===nav.srStepKey))isSig=true;
     if(isTurn && isSig){
       if(sig.distM<nav.distM-24)isTurn=false;
       else if(sig.distM>nav.distM+24)isSig=false;
     }
     if(!isSig)sig=null;
-    if (isTurn && isSig) { hasInter = true; dist = nav.distM; }
+    if (isTurn && isSig) { hasInter = true; dist = sig.distM; }
     else if (isTurn) { hasInter = true; dist = nav.distM; }
     else if (isSig) { hasInter = true; dist = sig.distM; }
     if (!hasInter) return null;
@@ -2913,6 +2928,8 @@
     var lwRef = (typeof smooth !== 'undefined' && smooth && smooth.laneW) ? smooth.laneW : 3.55;
     var nRef = (typeof smooth !== 'undefined' && smooth && smooth.laneCount >= 1) ? smooth.laneCount : ((target && target.laneCount >= 1) ? target.laneCount : 3);
     var halfCrossW = clamp(Math.max(9.0, nRef * lwRef), 9.0, 22.0);
+    // A mapped light is a junction reference, not a surveyed stop line.
+    if(sig && sig.mapped && !isRoundabout)stopZ=estimatedStop(dist,halfCrossW);
     var cwStart = stopZ + 1.2, cwEnd = stopZ + 4.4, crossW = isRoundabout ? 32.0 : (halfCrossW * 2.0);
     return {
       stopZ: stopZ, cwStart: cwStart, cwEnd: cwEnd, crossW: crossW, farZ: cwEnd + crossW,
@@ -3685,6 +3702,21 @@
     }
     return join;
   }
+  // Preserve the sampled bend tangent at the joint, then introduce the
+  // outgoing road curvature over 24 metres. Lane offsets stay in road coordinates.
+  function joinExitRoad(outgoing,seam){
+    if(seam<=-24)return outgoing;
+    function pt(z,l){
+      var q=outgoing.pt(z,0),u=clamp((z-seam)/24,0,1);
+      var blend=smoothstep(u),slope=u*(1-u)/4;
+      var th=Math.atan2(blend*Math.sin(q.th)+slope*q.x,
+        1+blend*(Math.cos(q.th)-1)+slope*(q.z-z));
+      return {x:q.x*blend+Math.cos(th)*l,z:lerp(z,q.z,blend)-Math.sin(th)*l,th:th};
+    }
+    return Object.assign({},outgoing,{pt:pt,proj:function(z,l,y,c){
+      var q=pt(z,l);return project(q.x,q.z,y||0,c);
+    }});
+  }
   function exitFrame(cam,ego,road,d,ramp) {
     var arc=road.turnArc,join=exitTangent(arc);
     // Before reaching the tangent, anchor the road to the END of the bend,
@@ -3721,7 +3753,7 @@
         ctx.closePath();ctx.clip();
       } else if(seam>0) return;
       smooth.turnDist=0;
-      var outgoing=buildRoadGeometry(nextInter);
+      var outgoing=joinExitRoad(buildRoadGeometry(nextInter),seam);
       // Clip strictly to the outgoing carriageway corridor while the junction is visible
       // so the oncoming cross-street half is NEVER sliced by terrain or misaligned edges.
       if(seam>-22){
@@ -3802,12 +3834,27 @@
     state.wasActive=!!nav.active;
     if((!nav.active && !hasOfflineFix) || nav.replanning)return state;
     var advance=Math.max(0,velocity)*dt;
+    // Correct integrated travel against successive remaining-distance fixes.
+    // Reject discontinuities from reroutes, missing totals and GPS jumps.
+    var remain=nav.remainDistM;
+    if(nav.active && Number.isFinite(remain) && remain>0){
+      state.integral=(state.integral||0)+advance;
+      if(state.remain!==remain){
+        var delta=state.remain-remain;
+        if(velocity>.2 && delta>0 && Math.abs(delta-state.integral)<Math.max(8,state.integral*.6)){
+          state.items.forEach(function(f){f.error=clamp(f.error+state.integral-delta,-10,10)});
+        }
+        state.integral=0;state.remain=remain;
+      }
+    }else{state.remain=null;state.integral=0}
     if(state.inside && !nav.inTunnel)state.exitDistance=0;
     if(nav.inTunnel)state.exitDistance=null;
     if(state.exitDistance!=null)state.exitDistance-=advance;
     state.inside=!!nav.inTunnel;
     state.items.forEach(function(f){
-      var fix=clamp(f.error*(1-Math.exp(-3*dt)),-advance*.32,advance*.32);
+      var budget=advance*.48;
+      if(velocity<.2 && f.stationaryFix)budget=dt*1.8;
+      var fix=clamp(f.error*(1-Math.exp(-3*dt)),-budget,budget);
       f.d-=advance-fix;f.error-=fix;f.age+=dt;
     });
     function observe(kind,data,signature){
@@ -3820,6 +3867,7 @@
           Math.abs(it.d-d)<Math.max(12,velocity*1.35) && d-it.d<Math.max(10,velocity*.75);
       });
       if(f){
+        f.stationaryFix=velocity<.2 && Math.abs(d-f.d)<=6;
         f.error=d-f.d;f.age=0;f.data=data;
       }else{
         state.items.forEach(function(old){
@@ -3836,7 +3884,7 @@
     if(!nav.active && nav.offlineTollDistM > 0 && nav.offlineTollDistM <= 320)
       observe('toll',{distM:nav.offlineTollDistM,road:nav.offlineTollName||'收费站'},'off_toll');
     if(signal && (!nav.active || ((!signal.stepKey || signal.stepKey===nav.srStepKey) &&
-       ((!nav.isExit && !isTurningType(nav.turnType)) || (signal.distM+24<nav.distM && (!nav.isExit || signal.mapped))))))
+       ((!nav.isExit && (!isTurningType(nav.turnType) || signal.mapped)) || (signal.distM+24<nav.distM && (!nav.isExit || signal.mapped))))))
       observe('signal',signal,'crossing');
     state.items=state.items.filter(function(f){
       var behind=f.kind==='tunnel'?Math.max(0,f.data.length||0):0;
@@ -3846,6 +3894,52 @@
       return !f.retired || f.alpha>0;
     }).slice(0,10);
     return state;
+  }
+  function retainCrossing(state,inter,nav,stopped,live){
+    if(!nav.active || nav.replanning || nav.arrived || live){
+      if(live && state.held)state.held.pin.consumed=true;
+      state.held=null;return inter
+    }
+    if(nav.sdkEmulator && inter && inter.sig && inter.sig.mapped){
+      var source=inter.sig.stepKey+'/'+inter.sig.distM;
+      if(state.expired===source)return null;
+      var tracked=state.items.find(function(f){return f.kind==='signal' && f.data.distM===inter.sig.distM && f.data.stepKey===inter.sig.stepKey});
+      if(tracked && tracked.d < -22){state.expired=source;state.held=null;return null}
+    }
+    var h=state.held;
+    if(h && (!state.items.includes(h.pin) || h.pin.retired || h.pin.d < -22))h=state.held=null;
+    if(h && h.pin.d<0 && inter && Math.abs(inter.distM-h.pin.d)>24 && (!inter.sig || h.pin.data.distM!==inter.sig.distM)){
+      state.held=null;h=null;
+    }
+    if(h && (!inter || Math.abs(inter.distM-h.pin.d)>24 || !inter.sig)){
+      // Keep geometry across a missing SDK step. Never replay a phase or countdown.
+      var shift=h.pin.d-h.shape.distM;
+      var old=h.shape;
+      inter=Object.assign({},old,{distM:h.pin.d,stopZ:old.stopZ+shift,
+        cwStart:old.cwStart+shift,cwEnd:old.cwEnd+shift,farZ:old.farZ+shift,sig:{mapped:true}});
+    }
+    if(!inter || !inter.sig || !inter.sig.mapped || inter.isRoundabout)return inter;
+    var pin=state.items.find(function(f){return f.kind==='signal' && !f.retired && !f.consumed &&
+      (Math.abs(f.d-inter.distM)<12 || (nav.sdkEmulator && f.data.distM===inter.sig.distM))});
+    if(!pin)return inter;
+    if(nav.sdkEmulator && pin.d>=-22 && !stopped){
+      var delta=pin.d-inter.distM;
+      inter=Object.assign({},inter,{distM:pin.d,stopZ:inter.stopZ+delta,
+        cwStart:inter.cwStart+delta,cwEnd:inter.cwEnd+delta,farZ:inter.farZ+delta});
+    }
+    // Preserve the calibration on pull-away. Discarding it on the first
+    // moving frame would shift the whole crossing by half a road width.
+    if(stopped && pin.d>=0 && pin.d<=22 && inter.stopZ<2.65 && !pin.passed)
+      pin.stopBias=2.65-estimatedStop(pin.d,inter.crossW/2);
+    if(pin.d<0)pin.passed=true;
+    if(pin.stopBias!=null){
+      var adjusted=estimatedStop(pin.d,inter.crossW/2)+pin.stopBias;
+      var dz=adjusted-inter.stopZ;
+      inter=Object.assign({},inter,{stopZ:adjusted,cwStart:inter.cwStart+dz,cwEnd:inter.cwEnd+dz,farZ:inter.farZ+dz});
+    }
+    if(pin.d<=42 && pin.d>=0 && (!h || h.pin!==pin || inter.sig.stepKey))
+      state.held={pin:pin,shape:Object.assign({},inter,{sig:{mapped:true}})};
+    return inter;
   }
   function fixtureOpacity(f){
     return f.alpha*smoothstep((230-f.d)/35)*smoothstep((f.d+25)/10);
@@ -5040,7 +5134,7 @@
     }
 
     // 10. Intersection stop line, zebra crosswalks, 3D roundabout island & multi-phase overhead traffic light gantry
-    if (inter) {
+    if (inter && (inter.sig || inter.isRoundabout)) {
       if (inter.isRoundabout) {
         // 3D circular roundabout asphalt apron + green central island + white curb + triangular entry splitter channelizing island ("环岛导流线")
         var rcS = inter.cwEnd + inter.crossW * 0.5, rcL = (lOff + rOff) * 0.5;
@@ -6420,6 +6514,11 @@
       anchorDist:clamp(q.remaining,4.2,5.5),turnDist:.05,totalDist:q.isRoundabout?84:44};
   }
 
+  function travelSpeed(nav,ego,shown){
+    if(nav.sdkEmulator && nav.active && !nav.arrived && nav.simBase>0)
+      return nav.simBase*clamp(nav.simRate||1,1,5)/3.6;
+    return ego.vKph===0 ? 0 : shown/3.6;
+  }
   function tick(nowMs) {
     rafId = 0;
     if (srPaused || modalPaused) return;
@@ -6442,7 +6541,7 @@
     smooth.steerDeg = oeSmooth(smooth.steerDeg, target.ego.steerDeg || 0, dt, 6.0, 18.0, 6.0, 0.2);
     smooth.curvature = oeSmooth(smooth.curvature, target.ego.curvature || 0, dt, 4.5, 14.0, 0.003, 0.0001);
     smooth.laneW = lerp(smooth.laneW || LANE_W, clamp(target.laneWidthM || LANE_W, 3.1, 4.0), kSlow);
-    var vMps = smooth.vKph / 3.6;
+    var vMps = travelSpeed(target.nav,target.ego,smooth.vKph);
     if (vMps > 0.2 && !target.ego.scrollLock) { smooth.scrollZ += vMps * dt; smooth.chevZ += vMps * 0.85 * dt; }
     updateC3PathDynamics(dt);
 
@@ -6525,7 +6624,8 @@
     var rawInter = getIntersectionInfo();
     var rawRamp = getRampInfo(rawInter);
     var completed=stepKey && stepKey===smooth.doneStep;
-    if(target.nav.arrived || completed || (target.nav.sdkActive && !stepKey)){
+    if(target.nav.replanning || target.nav.arrived)smooth.liveArm=null;
+    if(target.nav.replanning || target.nav.arrived || completed || (target.nav.sdkActive && !stepKey)){
       rawInter=null;
       rawRamp=null;
     }
@@ -6549,7 +6649,7 @@
       } else if (rawInter && isTurningType(rawInter.turnType) && rawInter.distM <= 42 && rawInter.distM > -8) {
         var curInterD = (smooth.interDist !== null && Math.abs(smooth.interDist - rawInter.distM) < 28) ? smooth.interDist : rawInter.distM;
         smooth.liveArm = {
-          key:stepKey, kind: 'inter', mapped:!!rawInter.sig, skew:rawInter.skew, turnType: rawInter.turnType, isRoundabout: !!rawInter.isRoundabout,
+          key:stepKey, kind: 'inter', crossW:rawInter.crossW, mapped:!!rawInter.sig || !!(previousArm && previousArm.key===stepKey && previousArm.mapped && Math.abs(previousArm.distM-curInterD)<12), skew:rawInter.skew, turnType: rawInter.turnType, isRoundabout: !!rawInter.isRoundabout,
           distM: curInterD, ts: nowMs
         };
       } else if (rawRamp && rawRamp.distM <= 92 && rawRamp.distM > -8) {
@@ -6563,9 +6663,14 @@
       }
 
       // 2) 越过停止线/匝道口 或 高德 SDK 刚切到下一路段时，立即接管并播放完整平滑转场动画！
+      if(smooth.liveArm && vMps===0 && smooth.liveArm.mapped && smooth.liveArm.distM<=32 && !target.nav.replanning)
+        smooth.liveArm.ts=nowMs;
       if (smooth.liveArm && (nowMs - smooth.liveArm.ts) < 4800) {
         var arm = smooth.liveArm;
-        var crossedInter = (arm.kind === 'inter' && smooth.interDist !== null && smooth.interDist <= 5.5 && rawInter && isTurningType(rawInter.turnType));
+        var lineOffset=arm.mapped && arm.crossW ? arm.crossW/2+4.4 : 4;
+        var held=smooth.fixtures && smooth.fixtures.held;
+        var entryZ=held && arm.mapped ? held.shape.stopZ : arm.distM-lineOffset;
+        var crossedInter = (arm.kind === 'inter' && smooth.interDist !== null && entryZ <= 1.5 && rawInter && isTurningType(rawInter.turnType));
         var sdkSwitchedInter = (arm.kind === 'inter' && arm.distM <= 32 && (!rawInter || !isTurningType(rawInter.turnType) || rawInter.distM > arm.distM + 24));
         var crossedRamp = (arm.kind === 'ramp' && smooth.rampDist !== null && smooth.rampDist <= 66.0 && rawRamp);
         var sdkSwitchedRamp = (arm.kind === 'ramp' && arm.distM <= 36 && (!rawRamp || rawRamp.distM > arm.distM + 28));
@@ -6577,11 +6682,11 @@
             : arm.isRoundabout ? 84.0
             : (arm.turnType === 'uturn' || arm.turnType === 'right_uturn') ? 48.0 : 44.0;
           smooth.liveTurn = {
-            key:arm.key, kind: arm.kind, mapped:arm.mapped, skew:arm.skew,
+            key:arm.key, kind: arm.kind, crossW:arm.crossW, mapped:arm.mapped, skew:arm.skew,
             turnType: arm.turnType || 'left',
             isRoundabout: !!arm.isRoundabout,
             side: arm.side || 1,
-            anchorDist: rampAnchor || clamp(arm.distM,4.2,5.5),
+            anchorDist: rampAnchor || (arm.mapped ? 4+clamp(entryZ,-1,3) : clamp(arm.distM,4.2,5.5)),
             preview:arm.kind==='ramp' && stepKey===arm.key ? target.nav.srNextTurn : null,
             ramp:arm.kind==='ramp' ? getRampInfo(null,rampAnchor,arm.side) : null,
             turnDist: 0,
@@ -6595,7 +6700,7 @@
     var liveTurnJustFinished = false;
     if (smooth.liveTurn) {
       var lt = smooth.liveTurn;
-      var ltSpeed = clamp(vMps, 0, 36);
+      var ltSpeed = clamp(vMps, 0, target.nav.sdkEmulator?60:36);
       lt.turnDist += ltSpeed * dt;
       var chained=followRampTurn(lt,stepKey,rawInter,dt,ltSpeed);
       if(chained){
@@ -6631,7 +6736,7 @@
       smooth.unwrappedYaw = 0;
       if (explicitSnap) {
         smooth.vKph = target.ego.vKph || 0;
-        vMps = smooth.vKph / 3.6;
+        vMps = travelSpeed(target.nav,target.ego,smooth.vKph);
       }
     } else if (smooth.liveTurn) {
       // 转场播放中：锚定路口/匝道，严格推进 turnDist，不受高德切段影响！
@@ -6687,7 +6792,7 @@
     if (smooth.liveTurn) {
       var ltCur = smooth.liveTurn;
       if (ltCur.kind === 'inter') {
-        var ltStopZ = ltCur.anchorDist-4, ltCwStart = ltStopZ+1.2, ltCwEnd = ltStopZ+4.4, ltCrossW = ltCur.isRoundabout ? 32.0 : 18.0;
+        var ltStopZ = ltCur.anchorDist-4, ltCwStart = ltStopZ+1.2, ltCwEnd = ltStopZ+4.4, ltCrossW = ltCur.crossW || (ltCur.isRoundabout ? 32.0 : 18.0);
         inter = {
           stopZ: ltStopZ, cwStart: ltCwStart, cwEnd: ltCwEnd, crossW: ltCrossW, farZ: ltCwEnd + ltCrossW,
           skew:ltCur.skew, sig: ltCur.mapped?{mapped:true}:null, distM: ltCur.anchorDist, isRoundabout: ltCur.isRoundabout, turnType: ltCur.turnType
@@ -6701,11 +6806,13 @@
       inter = (rawInter && smooth.interDist !== null) ? getIntersectionInfo(smooth.interDist) : rawInter;
       ramp = (rawRamp && smooth.rampDist !== null) ? getRampInfo(inter, smooth.rampDist) : rawRamp;
     }
-    if(!inter && (!ramp || ramp.distM>125) && !smooth.liveTurn){
-      var crossing=smooth.fixtures.items.find(function(f){return f.kind==='signal' && f.d<42 && !f.retired});
+    inter=retainCrossing(smooth.fixtures,inter,target.nav,vMps<.2,smooth.liveTurn);
+    if(inter && inter.sig)ramp=null;
+    if(!inter && !target.nav.arrived && (!ramp || ramp.distM>125) && !smooth.liveTurn){
+      var crossing=smooth.fixtures.items.find(function(f){return f.kind==='signal' && f.d<42 && f.d>=-22 && !f.retired && !f.consumed});
       if(crossing){
         ramp=null;
-        var z=crossing.d-4;
+        var z=crossing.data.mapped?estimatedStop(crossing.d,9):crossing.d-4;
         inter={distM:crossing.d,stopZ:z,cwStart:z+1.2,cwEnd:z+4.4,crossW:18,farZ:z+22.4,
           sig:{mapped:true},isRoundabout:false,turnType:'straight'};
       }
@@ -6981,7 +7088,7 @@
           var rLim = road.rightOff - 0.65 + (ramp && ramp.side > 0 ? ramp.outerOffset(sCar) : 0);
           if (lat < lLim || lat > rLim) return;
           var wp = road.pt(sCar, lat);
-          if (Math.abs(wp.x) < 2.2 && wp.z > -5.2 && wp.z < 5.6) return;
+          if (Math.abs(wp.x) < 2.2 && wp.z > -5.2 && wp.z < (sc.role==='lead1'?4.6:5.6)) return;
           wx = wp.x; wz = wp.z; wth = wp.th;
         }
         var kRender = 1 - Math.exp(-14 * dt);
@@ -7354,6 +7461,7 @@
         { t: 'step', k: 'navi_min_speed', name: '领航最低车速', desc: '低于此车速时不主动触发领航变道', step: 5, min: 0, max: 120, unit: 'km/h' }
       ]},
       { sec: '车道偏好与提示', rows: [
+        ...(/Android/i.test(navigator.userAgent)?[{t:'sw', k:'nav_turn', name:'导航转弯打灯', desc:'仅在领航及转向条件满足时向 C3 请求打灯'}]:[]),
         { t: 'sw', k: 'suggest_lane_en', name: '自动变道至推荐车道', desc: '优先向高德标绿的推荐车道靠拢' },
         { t: 'sw', k: 'dis_lane_en', name: '避开不可通行车道', desc: '当前车道出现禁行/断头标识时提前变道' },
         { t: 'sw', k: 'keep_left_en', name: '偏好靠左行驶', desc: '非分岔路段尽量保持在左侧快车道' },
@@ -7741,6 +7849,8 @@
       '<div class="diag-card"><div class="diag-k">激光雷达 (左 / 右)</div><div class="diag-v">' + (d.lidarL ? '在线' : '离线') + ' / ' + (d.lidarR ? '在线' : '离线') + '</div></div>' +
       '<div class="diag-card"><div class="diag-k">导航 / 超车阶段</div><div class="diag-v">' + (d.navActive ? '导航中' : '自由巡航') + ' · ' + escHtml(d.overtakeStage) + '</div></div>' +
       '</div>' +
+      (window.xzTestMedia ? '<button class="set-row" onclick="window.xzTestMedia()">小智 · 试听媒体音量</button>' : '') +
+      (d.laneStatus ? '<div class="set-sec">C3 车道与打灯</div><div class="set-desc">'+escHtml(d.laneStatus)+'</div>' : '') +
       (d.laneDebug ? ('<div class="set-sec">车道融合溯源</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name" style="font-size:12.5px;font-family:monospace;">' + escHtml(d.laneDebug) + '</div></div></div></div>') : '') +
       (hasBridge && window.NavBridge && window.NavBridge.saveLaneTrace ? '<button class="set-row" onclick="window.NavBridge.saveLaneTrace()">保存最近车道回放到本机</button>' : '') +
       '<div class="set-sec">超车决策原因</div><div class="set-group">' +
@@ -8732,7 +8842,15 @@
       if(!q){state('localRetry','请说具体地点或地址','重新说');return;}
       lastQuery=q;page=1;localCall('search',{keyword:q,page:1});
     }
+    window.xzTestMedia=function(){
+      if(phase!=='idle'||otherMic){showHint('请先结束当前语音会话',1800);return;}
+      native('localSpeak',JSON.stringify({text:'这是小智的媒体音量测试。',prompt:'again'}));
+    };
     function localEvent(m){
+      if(m.type==='localError' && phase==='idle'){showHint(m.text,2500);return;}
+      if(m.type==='localError' && phase==='localSpeech'){
+        finish(m.text);return;
+      }
       if(official)return;
       if(m.type==='localDone'&&phase==='localSpeech'){
         clearTimeout(deadline);
@@ -8767,7 +8885,7 @@
     function handle(p){
       if(!p||p.id==null)return;
       var id=p.id, params=p.params||{}, a=params.arguments||{};
-      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.21'}});
+      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.22'}});
       if(p.method==='tools/list')return rpc(id,{tools:params.cursor?[]:tools});
       if(p.method==='ping')return rpc(id,{});
       if(p.method!=='tools/call')return rpc(id,null,{code:-32601,message:'Method not found'});

@@ -1177,8 +1177,10 @@ object SrStateAssembler {
                     out.put(JSONObject().apply {
                         put("id", "m_lead1")
                         put("x", round2(xRight))
-                        put("z", round2(d + 4.65f))
-                        put("dRel", round1(d))
+                        // Raw modelV2.x is camera referenced. radarState and UDP already use radar distance.
+                        val gap=(d-1.52f).coerceAtLeast(0f)
+                        put("z", round2(gap + 4.65f))
+                        put("dRel", round1(gap))
                         put("vKph", round1(vKph))
                         put("role", "lead1")
                         put("src", "c3")
@@ -1194,7 +1196,8 @@ object SrStateAssembler {
                 out.put(JSONObject().apply {
                     put("id", "op_lead1")
                     put("x", 0.0)
-                    put("z", op.drel!!.toDouble())
+                    put("z", op.drel!!.toDouble()+4.65)
+                    put("dRel",op.drel)
                     put("vKph", (op.vlead ?: (vEgoKph.toInt() + (op.vrel ?: 0))).coerceAtLeast(0))
                     put("role", "lead1")
                     put("src", "radar")

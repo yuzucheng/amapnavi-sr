@@ -285,6 +285,7 @@ fun MainActivity.sendLaneCmd(index: Int, cmd: String, arg: String) {
     val jsonStr = json.toString()
     cmUdpServiceSend(jsonStr, port = carrotManOpPort)
     // 运行时自检：同一条命令被重复下发(并发/误重发)时告警
+    srLaneRequest = nowTimeStr()+" "+cmd+" "+arg
     HealthMonitor.onCmdSent(index, cmd, arg)
 }
 
@@ -295,6 +296,7 @@ fun MainActivity.sendBlinkerCtrlComm(index: Int, ctrl: String, state: String) {
     json.put("state", state) //LEFT/RIGHT
     val jsonStr = json.toString()
     cmUdpServiceSend(jsonStr, port = naviOpPort)
+    srLightRequest = nowTimeStr()+" 打灯 "+state
 }
 
 fun MainActivity.sendLaneActionCmd(action: LaneChangeAction) {
