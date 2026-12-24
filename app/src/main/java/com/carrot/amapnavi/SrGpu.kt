@@ -53,7 +53,9 @@ internal object SrGpu {
         },"CL-warmup")
     }
     @Volatile private var busyUntil=0L
-    fun busy()=SystemClock.elapsedRealtime()<busyUntil
+    @Volatile private var warming=0
+    fun busy()=warming>0 || SystemClock.elapsedRealtime()<busyUntil
+    fun isReady(model:Model)=supported && Client.isReady(model)
     private val supported = Build.VERSION.SDK_INT>=28 && Build.SUPPORTED_ABIS.any {it.startsWith("arm")}
     fun infer(ctx:Context, model:Model, input:FloatBuffer, output:()->FloatBuffer): FloatBuffer? =
         if(supported) Client.request(ctx.applicationContext,model,input,output,null) else null
@@ -85,6 +87,7 @@ internal object SrGpu {
             bound=ctx.bindService(Intent(ctx,SrGpuService::class.java),this,Context.BIND_AUTO_CREATE)
             failed=!bound
         }
+        fun isReady(model:Model)=!failed && service!=null && slots[model.ordinal].readyStable()
         fun request(ctx:Context,model:Model,input:FloatBuffer,output:(()->FloatBuffer)?,reference:(()->FloatArray)?):FloatBuffer? {
             if(failed)return null
             val slot=slots[model.ordinal]
@@ -109,6 +112,8 @@ internal object SrGpu {
         private var count=0
         private var slow=0
         private var retryAt=0L
+
+        fun readyStable()=state==2 && count>=3 && SystemClock.elapsedRealtime()>=retryAt
 
         fun disable(e:Throwable) {
             state=-1
@@ -148,6 +153,7 @@ internal object SrGpu {
                 buffer.clear()
                 buffer.put(input.duplicate().apply { rewind() })
                 state=1
+                warming++
                 warmup.execute {
                     try {
                         transact(remote)
@@ -155,14 +161,21 @@ internal object SrGpu {
                         state=2
                         Log.i(TAG,"$model OpenCL ready 416")
                     } catch(e:Exception) { disable(e) }
+                    finally { warming=(warming-1).coerceAtLeast(0) }
                 }
                 return null
             }
-            if(state!=2 || reference!=null || SystemClock.elapsedRealtime()<retryAt)return null
+            if(state!=2 || reference!=null || warming>0 || SystemClock.elapsedRealtime()<retryAt)return null
             val start=SystemClock.elapsedRealtime()
             buffer.clear()
             buffer.put(input.duplicate().apply { rewind() })
-            executor.submit { transact(remote) }.get(650,TimeUnit.MILLISECONDS)
+            try {
+                executor.submit { transact(remote) }.get(1200,TimeUnit.MILLISECONDS)
+            } catch(e:java.util.concurrent.TimeoutException) {
+                retryAt=SystemClock.elapsedRealtime()+3000
+                Log.w(TAG,"$model GPU busy, skip 3s")
+                return null
+            }
             val ms=SystemClock.elapsedRealtime()-start
             // A costly frame can still be correct. Avoid doing the same work twice.
             // Back off the auxiliary networks first. Persistent stalls use CPU for 30 s.

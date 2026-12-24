@@ -132,8 +132,8 @@ fun startLaneDetectInternal(
                 continue
             }
 
-            val rgb = lane_color
-            val url = if (rgb)
+            var rgb = lane_color
+            var url = if (rgb)
                 "http://$serverIp:8888/roadrgb.jpg"
             else
                 "http://$serverIp:8888/roadgray.jpg"
@@ -141,12 +141,20 @@ fun startLaneDetectInternal(
             val t0 = System.currentTimeMillis()
 
             try {
-                val request = Request.Builder().url(url).get().build()
+                var request = Request.Builder().url(url).get().build()
+                var response = client.newCall(request).execute()
+                if (rgb && response.code == 404) {
+                    response.close()
+                    rgb = false
+                    url = "http://$serverIp:8888/roadgray.jpg"
+                    request = Request.Builder().url(url).get().build()
+                    response = client.newCall(request).execute()
+                }
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use
+                response.use { res ->
+                    if (!res.isSuccessful) return@use
 
-                    val bytes = response.body?.bytes() ?: return@use
+                    val bytes = res.body?.bytes() ?: return@use
                     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                             ?: return@use
 
@@ -167,12 +175,19 @@ fun startLaneDetectInternal(
                     // ======================
                     // 推理（保持在后台 IO 线程 + 严格遵守最小间隔，避免切到 Dispatchers.Default 抢占遥测与 UI）
                     // ======================
-                    val minInterval = lane_detect_interval.coerceAtLeast(350)
+                    val baseInterval = lane_detect_interval.coerceAtLeast(350)
+                    // 仅在盒子温控告警时温和降频（始终远低于 2000ms 有效期，保证虚实线不断档、不丢精度）
+                    val minInterval = when (SrBoxThermal.level) {
+                        2 -> maxOf(baseInterval, 950)
+                        1 -> maxOf(baseInterval, 650)
+                        else -> baseInterval
+                    }
                     if ((lane_detect && lane_detect_enable > 0) && infer_gap >= minInterval) {
                         try {
                             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
                             val detector = yolo ?: LaneDetect(appCtx).also { yolo = it }
-                            results = detector.infer(bitmap)
+                            val needFullMask = video_show && lane_show_enable > 0 && lane_show
+                            results = detector.infer(bitmap, fullMask = needFullMask)
                             runCatching { SrVision.offer(appCtx,bitmap,results,t0,rgb) }.onFailure { Log.w("SrVision","Frame skipped",it) }
                             inferTimeMs = System.currentTimeMillis() - t0
                             inferPrevTimeMs = System.currentTimeMillis()

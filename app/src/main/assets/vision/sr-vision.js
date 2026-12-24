@@ -105,19 +105,62 @@ function combine(a,b){
   if(a.count===1)return a;
   return a.left===b.left && a.right===b.right?a:null;
 }
-let people=[],peopleStamp=0;
+let people=[],peopleStamp=0,visualActors=[],visualActorsStamp=0,personLocks=[];
+function estPos(o,rgb){
+  const f=rgb?204:465,hor=rgb?186:177,sy=rgb?1.60:1;
+  const dy=Math.max(10,(o.b-hor)/sy);
+  const z=Math.max(4.5,Math.min(36,1.4*f/dy));
+  const x=Math.max(-9.5,Math.min(9.5,(o.x-208)*z/f));
+  return {x,z};
+}
 function updatePeople(det,d,rgb){
   const riders=det.filter(o=>o.kind==='motorcycle'||o.kind==='bicycle');
-  const previous=d.stamp-peopleStamp<=1700?people:[];
-  people=det.filter(o=>o.kind==='person' && o.p>=.48 && o.h>=(rgb?1.8:1.15)*o.w &&
+  const previous=d.stamp-peopleStamp<=3000?people:[];
+  people=det.filter(o=>o.kind==='person' && o.p>=.45 && o.h>=(rgb?1.6:1.15)*o.w &&
     !riders.some(r=>Math.abs(o.x-r.x)<r.w*.65 && o.b>r.t && o.b<r.b+10))
     .map(o=>{
-      const prior=previous.find(q=>Math.abs(q.x-o.x)<36 && Math.abs(q.b-o.b)<48);
+      const prior=previous.find(q=>Math.abs(q.x-o.x)<96 && Math.abs(q.b-o.b)<64);
       // COCO person includes riders. Use a generic label for uncertain silhouettes.
-      const upright=o.h/o.w>(rgb?3.8:2.4);
-      return {...o,upright,valid:o.p>=.67 || !!prior,walkingShape:upright && prior && prior.upright};
+      const upright=o.h/o.w>(rgb?3.4:2.4);
+      const pos=estPos(o,rgb);
+      return {...o,x3d:pos.x,z3d:pos.z,upright,valid:o.p>=.64 || !!prior,walkingShape:upright && prior && prior.upright};
     });
   peopleStamp=d.stamp;
+}
+function updateVisualActors(det,matched,d,rgb){
+  const matchedSet=new Set(matched.values());
+  const out=[];
+  const nowStamp=d.stamp;
+  const freshPeople=[];
+  for(const p of people){
+    if(p.valid || (p.p>=.50 && p.h/p.w>=(rgb?2.4:1.7))){
+      const actor={kind:'person',x:p.x3d,z:p.z3d,p:p.p,stamp:nowStamp};
+      freshPeople.push(actor);
+      out.push(actor);
+    }
+  }
+  // Hold recent pedestrians briefly (1.6s) so a dropped frame never pops a person into a car
+  personLocks=personLocks.filter(l=>nowStamp-l.stamp<=1600 && !freshPeople.some(f=>Math.abs(f.x-l.x)<1.5 && Math.abs(f.z-l.z)<4.5));
+  for(const l of personLocks)out.push(l);
+  for(const f of freshPeople)personLocks.push(f);
+  for(const o of det){
+    if(matchedSet.has(o) || o.kind==='person' || o.kind==='car')continue;
+    if((o.kind==='motorcycle'||o.kind==='bicycle') && o.p>=.40 && o.b>=170){
+      const pos=estPos(o,rgb);
+      out.push({kind:o.kind,x:pos.x,z:pos.z,p:o.p});
+    } else if((o.kind==='bus'||o.kind==='truck') && o.p>=.48 && o.b>=170){
+      const pos=estPos(o,rgb);
+      // Never spawn a truck/bus right on top of a locked pedestrian
+      if(!personLocks.some(l=>Math.abs(pos.x-l.x)<1.6 && Math.abs(pos.z-l.z)<5.0))
+        out.push({kind:o.kind,x:pos.x,z:pos.z,p:o.p});
+    }
+  }
+  visualActors=out.slice(0,8);
+  visualActorsStamp=nowStamp;
+}
+function getVisualActors(now){
+  if(now-visualActorsStamp>2800||now<visualActorsStamp)return [];
+  return visualActors;
 }
 function bearing(o){return o.x<155?-1:o.x>261?1:0;}
 function personLabel(dir){
@@ -125,7 +168,7 @@ function personLabel(dir){
   return ['左前方','前方','右前方'][dir+1]+(group.length && group.every(o=>o.walkingShape)?'行人':'有人');
 }
 function directions(now){
-  if(now-peopleStamp>1650||now<peopleStamp)return [];
+  if(now-peopleStamp>2600||now<peopleStamp)return [];
   return Array.from(new Set(people.filter(o=>o.valid).map(bearing)));
 }
 // A bearing only. Never place a pedestrian at a made-up distance or feed it to C3.
@@ -152,20 +195,20 @@ function drawPeople(ctx,w,h,now){
 }
 let voteStamp,last,mode,seen,streak,hold,tracks,info;
 function reset(){
-  people=[];peopleStamp=voteStamp=last=seen=0;streak=[];hold=null;tracks=new Map();info='等待 C3 前视画面';
+  people=[];peopleStamp=visualActorsStamp=voteStamp=last=seen=0;visualActors=[];personLocks=[];streak=[];hold=null;tracks=new Map();info='等待 C3 前视画面';
 }
 reset();
 function fuse(s,now){
   const v=s.vision;
-  if(!v || !v.stamp || now-v.stamp>2000 || now<v.stamp){reset();return s;}
-  if(mode!==v.rgb || v.stamp<last || v.stamp-last>2100){reset();mode=v.rgb;}
+  if(!v || !v.stamp || now-v.stamp>3000 || now<v.stamp){reset();return s;}
+  if(mode!==v.rgb || v.stamp<last || v.stamp-last>3100){reset();mode=v.rgb;}
   const cars=s.cars||[],d=v.d;
   const lock=s.laneLocked || (s.laneArrows||[]).length || s.signal ||
       (s.nav && s.nav.active && s.nav.distM>=0 && s.nav.distM<75);
   const moving=s.ego && s.ego.vKph>4;
   if(lock){hold=null;streak=[];}
-  const fresh=d && now>=d.stamp && now-d.stamp<1800;
-  const neural=fresh && v.rgb && Array.isArray(d.curves) && Math.abs(v.stamp-d.stamp)<1100;
+  const fresh=d && now>=d.stamp && now-d.stamp<3000;
+  const neural=fresh && v.rgb && Array.isArray(d.curves) && Math.abs(v.stamp-d.stamp)<1500;
   const id=neural?d.stamp:v.stamp;
   last=v.stamp;
   if(id>voteStamp){
@@ -190,17 +233,18 @@ function fuse(s,now){
   }
   for(const [id,t] of tracks){
     const c=cars.find(c=>c.id===id);
-    if(!c || now-t.time>2300 || Math.abs(c.x-t.x)>2 || Math.abs(c.z-t.z)>12)tracks.delete(id);
+    if(!c || now-t.time>3500 || Math.abs(c.x-t.x)>2 || Math.abs(c.z-t.z)>12)tracks.delete(id);
   }
   if(fresh && d.stamp>seen){
     const previous=seen; seen=d.stamp;
     const det=boxes(d.objects),matched=match(cars,det,v.rgb);
     updatePeople(det,d,v.rgb);
+    updateVisualActors(det,matched,d,v.rgb);
     for(const [id,o] of matched){
       const c=cars.find(c=>c.id===id),prev=tracks.get(id);
       const n=prev && prev.candidate===o.kind && prev.seen===previous ? prev.n+1:1;
       const confirmed=n>=2?d.stamp:(prev && prev.confirmed);
-      const kind=n>=2?o.kind:(prev && d.stamp-confirmed<2300?prev.kind:null);
+      const kind=n>=2?o.kind:(prev && d.stamp-confirmed<3500?prev.kind:null);
       tracks.set(id,{candidate:o.kind,n,kind,confirmed,x:c.x,z:c.z,time:d.stamp,seen});
     }
     for(const [id,t] of tracks)if(!matched.has(id))t.n=0;
@@ -209,16 +253,16 @@ function fuse(s,now){
   if(s.cars)out.cars=cars.map(c=>{const t=tracks.get(c.id);return t && t.kind?{...c,kind:t.kind}:c;});
   return out;
 }
-root.SrVision={fromCurves,combine,directions,personLabel,drawPeople,boxes,lanes,match,fuse,reset,summary:()=>info+' · '+(hold?'可见至少 '+hold.count+' 车道':'沿用原车道估计')};
+root.SrVision={fromCurves,combine,directions,personLabel,drawPeople,getVisualActors,boxes,lanes,match,fuse,reset,summary:()=>info+' · '+(hold?'可见至少 '+hold.count+' 车道':'沿用原车道估计')};
 })(typeof window==='undefined'?module.exports:window);
 
 // Merge static primitives by material once per model. Local +Z is the rear bumper.
 (function(V){
 const templates={};
 function build(T,kind){
-  const parts=new Map(),bus=kind==='bus',bike=kind==='bicycle',small=bike||kind==='motorcycle';
-  const w=small ? 0.62:2.36,L=small?1.96:bus?9.4:6.6,H=small?1.72:bus?3.15:3.1;
-  const back=small ? 0.77:2.25,front=back-L,mid=(back+front)/2;
+  const parts=new Map(),person=kind==='person',bus=kind==='bus',bike=kind==='bicycle',small=bike||kind==='motorcycle';
+  const w=person ? 0.56 : small ? 0.62:2.36,L=person ? 0.56 : small?1.96:bus?9.4:6.6,H=person ? 1.72 : small?1.72:bus?3.15:3.1;
+  const back=person ? 0.28 : small ? 0.77:2.25,front=back-L,mid=(back+front)/2;
   function add(key,g,x,y,z,rx=0,ry=0,rz=0){
     g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);
     if(g.index)g=g.toNonIndexed();
@@ -232,7 +276,16 @@ function build(T,kind){
     add('alloy',new T.CylinderGeometry(r*.58,r*.58,width+.018,16),x,r,z,0,0,Math.PI/2);
     add('trim',new T.CylinderGeometry(r*.29,r*.29,width+.03,10),x,r,z,0,0,Math.PI/2);
   }
-  if(small){
+  if(person){
+    // 3D standing/walking pedestrian silhouette (Tesla/ADS style)
+    add('helmet',new T.SphereGeometry(.14,14,10),0,1.56,0);
+    add('accent',new T.CylinderGeometry(.17,.14,.56,12),0,1.12,0);
+    for(const s of [-1,1]){
+      box('accent',s*.22,1.10,s*.04,.09,.46,.09,s*.16);
+      box('trim',s*.09,.44,s*-.06,.11,.78,.12,s*-.12);
+    }
+    box('bodyMat',0,1.12,0,.01,.01,.01);
+  }else if(small){
     box('trim',0,.783,.61,bike ? 0.2:.46,.087,.49);
     box('trim',0,.683,.61,.089,.26,.22,-.57);
     for(const z of [-.65,.65]){
@@ -290,12 +343,17 @@ function build(T,kind){
     box('plate',0,.69,back+.08,.52,.17,.028);
     for(const s of [-1,1])box('hlMat',s*.87,.87,front-.018,.44,.14,.055);
   }
-  const y=small ? 0.78:bus?1.12:.68;
+  const y=person ? 0.5 : small ? 0.78:bus?1.12:.68;
   for(const s of [-1,1]){
-    box('tlMat',s*w*(small ? 0.135:.395),y,back+.093,small ? 0.11:.29,bus ? 0.6:.123,.06);
-    box(s<0?'blLMat':'blRMat',s*w*(small ? 0.25:.45),y+.13,back+.135,small ? 0.088:.18,.08,.046);
+    if(person){
+      box('tlMat',0,0,0,.001,.001,.001);
+      box(s<0?'blLMat':'blRMat',0,0,0,.001,.001,.001);
+    } else {
+      box('tlMat',s*w*(small ? 0.135:.395),y,back+.093,small ? 0.11:.29,bus ? 0.6:.123,.06);
+      box(s<0?'blLMat':'blRMat',s*w*(small ? 0.25:.45),y+.13,back+.135,small ? 0.088:.18,.08,.046);
+    }
   }
-  box('chmslMat',0,small ? 0.85:H-.15,back+.09,small ? 0.14:.65,.07,.039);
+  box('chmslMat',0,person ? 0 : small ? 0.85:H-.15,person ? 0 : back+.09,person ? .001 : small ? 0.14:.65,person ? .001 : .07,person ? .001 : .039);
   const geos={};
   for(const [key,a] of parts){
     const g=geos[key]=new T.BufferGeometry();

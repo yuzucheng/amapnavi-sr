@@ -2,6 +2,15 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
+## V1.5.27 · 双端体验版 · build 75
+
+[Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.27.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.27-unsigned.ipa)
+
+- **目标检测升级 YOLO11n FP16**：替换旧版 NanoDet，显著提升过街行人、两轮车与货车/客车检出率；Android OpenCL 启用 FP16 加速与冷启动编译避让，修复多模型并发超时回退 CPU 的问题，整机内存较上版降低约 200 MB。
+- **3D 行人渲染与防抖**：SR 道路直接渲染 3D 行人模型并在头顶显示黄色向下箭头（取消顶部文字弹窗），新增行人短时保持与同位置未分类车互斥，避免行人闪变成轿车。
+- **车道线与车道数最高优先级**：`LANE` 虚实线分割零回退稳定运行，`LSTR` 每帧参与总车道数与自车车道纠偏，不干扰高德导航路线与 C3 控车。
+- **iOS 同步跟进**：同步 YOLO11n 模型、3D 行人箭头渲染、防抖互斥与融合窗口优化。
+
 ## V1.5.26 · 双端体验版 · build 74
 
 [Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.26.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.26-unsigned.ipa)

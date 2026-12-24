@@ -36,7 +36,7 @@ for(let i=0;i<6;i++)assert.equal(frame(lines,{signal:{distM:16}}).laneCount,2);
 assert.equal(frame(lines,{cars:[]}).cars.length,0);
 assert.equal(V.match([car,{...car,id:'other'}],V.boxes(obs),true).size,0);
 assert.equal(V.match([{...car,x:4}],V.boxes(obs),true).size,0);
-assert.equal(V.fuse({...state,vision:{stamp:now-3000}},now).laneCount,2);
+assert.equal(V.fuse({...state,vision:{stamp:now-3500}},now).laneCount,2);
 for(const file of process.argv.slice(2)){
   const frames=JSON.parse(fs.readFileSync(file));
   V.reset();
@@ -62,7 +62,7 @@ frame([],{},person);
 assert.deepEqual(V.directions(now),[]);
 frame([],{},person);
 assert.deepEqual(V.directions(now),[-1]);
-assert.deepEqual(V.directions(now+1800),[]);
+assert.deepEqual(V.directions(now+2700),[]);
 assert.equal(V.match([car],V.boxes(person),true).size,0);
 V.reset();
 frame([],{},[75,160,105,258,.89,0,65,220,110,269,.75,3]);

@@ -51,6 +51,14 @@ internal object SrVision {
     private val gpuOutput by lazy { FloatBuffer.allocate(48*7) }
     private fun outputs(ctx: Context, kind: SrGpu.Model, tensor: OnnxTensor): Pair<FloatBuffer,FloatBuffer> {
         SrGpu.infer(ctx,kind,input) { gpuOutput }?.let { values ->
+            // OpenCL 稳定接管后释放闲置 CPU ONNX Session，节省 Native 内存
+            if (SrGpu.isReady(kind)) {
+                if (kind==SrGpu.Model.LSTR) {
+                    laneSession?.let { runCatching { it.close() }; laneSession = null }
+                } else {
+                    session?.let { runCatching { it.close() }; session = null }
+                }
+            }
             val a=values.duplicate().apply { limit(kind.n) }
             values.limit(kind.n+kind.m)
             values.position(kind.n)
@@ -89,25 +97,26 @@ internal object SrVision {
     fun snapshot(): JSONObject? {
         val f = frame ?: return null
         val now = System.currentTimeMillis()
-        if (!lane_detect || lane_detect_enable <= 0 || now-f.getLong("stamp") !in 0..2000L) return null
+        if (!lane_detect || lane_detect_enable <= 0 || now-f.getLong("stamp") !in 0..3000L) return null
         val result = JSONObject().put("lines", f.getJSONArray("lines")).put("stamp", f.getLong("stamp")).put("rgb", f.getBoolean("rgb"))
         detection?.let {
-            if (it.getBoolean("rgb")==f.getBoolean("rgb") && now-it.getLong("stamp") in 0..1800L)
+            if (it.getBoolean("rgb")==f.getBoolean("rgb") && now-it.getLong("stamp") in 0..3000L)
                 result.put("d",it)
         }
         return result
     }
 
     fun cameraReady(image: Bitmap): Boolean {
-        // The C3 server returns an all-black JPEG while the camera is offline.
-        var visible = false
-        outer@ for (y in 1..12) for (x in 1..12) {
+        // The C3 server returns an all-black (or flat gray placeholder) JPEG while camera is offline.
+        var minL = 255
+        var maxL = 0
+        for (y in 1..12) for (x in 1..12) {
             val p = image.getPixel(x*image.width/13,y*image.height/13)
-            if (Color.green(p)>8 || Color.red(p)>8 || Color.blue(p)>8) {
-                visible=true
-                break@outer
-            }
+            val l = (Color.red(p) + Color.green(p) + Color.blue(p)) / 3
+            if (l < minL) minL = l
+            if (l > maxL) maxL = l
         }
+        val visible = maxL > 8 && (maxL - minL) >= 12
         if (!visible) { frame=null; detection=null }
         return visible
     }
@@ -166,7 +175,8 @@ internal object SrVision {
                     }
                     val afterCars=System.currentTimeMillis()
                     result.put("ms",afterCars-start).put("objects",boxes)
-                    if (rgb && start>=retryLane && afterCars-stamp<1150L) {
+                    // Lane count & ego-lane (LSTR) is highest priority: run every frame
+                    if (rgb && start>=retryLane && afterCars-stamp<1250L) {
                         try {
                             result.put("curves",inferLanes(ctx,tensor))
                             result.put("laneMs",System.currentTimeMillis()-afterCars)
@@ -178,12 +188,13 @@ internal object SrVision {
                 }
                 val ms = System.currentTimeMillis()-start
                 detection=result
-                // C3 JPEG acquisition is already rate limited. Never queue stale frames.
-                val base=if (isBox) maxOf(1200L,ms*2) else maxOf(850L,ms*3)
+                // Keep generous GPU headroom for LANE (dashed/solid) so LANE never times out
+                val gpuFast = SrGpu.isReady(SrGpu.Model.VEHICLE)
+                val base=if (gpuFast) maxOf(950L,ms+450L) else if (isBox) maxOf(1000L,ms*2) else maxOf(850L,ms*3)
                 val warm=Build.VERSION.SDK_INT>=29 && power.currentThermalStatus>=PowerManager.THERMAL_STATUS_MODERATE
                 next=start+when {
-                    SrBoxThermal.level==2 -> maxOf(base,1800L)
-                    warm || SrGpu.busy() || SrBoxThermal.level==1 -> maxOf(base,1650L)
+                    SrBoxThermal.level==2 -> maxOf(base,1550L)
+                    warm || SrGpu.busy() || SrBoxThermal.level==1 -> maxOf(base,1200L)
                     else -> base
                 }
             } catch(e:Exception) {

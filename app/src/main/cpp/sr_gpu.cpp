@@ -28,12 +28,12 @@ struct Model {
         if (!asset || !AAsset_getBuffer(asset.get())) return false;
         net.reset(Interpreter::createFromBuffer(AAsset_getBuffer(asset.get()), AAsset_getLength(asset.get())));
         if (!net) return false;
-        net->setCacheFile(cache.c_str());
+        net->setCacheFile((cache + "-fp16").c_str());
         ScheduleConfig config;
         config.type = MNN_FORWARD_OPENCL;
-        config.mode = MNN_GPU_TUNING_NONE;
+        config.mode = MNN_GPU_TUNING_FAST;
         BackendConfig backend;
-        backend.precision = BackendConfig::Precision_Normal;
+        backend.precision = BackendConfig::Precision_Low;
         config.backendConfig = &backend;
         session = net->createSession(config);
         int backends[8] = {-1};

@@ -7182,7 +7182,9 @@
         glEgo.blGlowLMat.opacity = egoBL ? (isNight ? 0.95 : 0.82) : 0;
         glEgo.blGlowRMat.opacity = egoBR ? (isNight ? 0.95 : 0.82) : 0;
 
-        var anyBadge = !!(window.SrVision && SrVision.directions(Date.now()).length);
+        var vActorsNow = (window.SrVision && SrVision.getVisualActors) ? SrVision.getVisualActors(Date.now()) : [];
+        var pedActorsNow = vActorsNow.filter(function(va){ return va.kind === 'person'; });
+        var anyBadge = pedActorsNow.length > 0;
         for (var bki = 0; bki < accepted.length; bki++) {
           var bac = accepted[bki];
           if (bac.role === 'lead1' || bac.cutIn || (bac.src === 'lidar' && bac.danger)) { anyBadge = true; break; }
@@ -7194,6 +7196,18 @@
         var ti = 0;
         for (var ki = 0; ki < accepted.length && ti < glPool.length; ki++) {
           var ac = accepted[ki], mesh;
+          var acX = (typeof ac.renderX === 'number') ? ac.renderX : ac.x;
+          var acZ = (typeof ac.renderZ === 'number') ? ac.renderZ : ac.z;
+          // Never render a default car mesh on top of a detected 3D pedestrian (prevents person<->car morphing)
+          if (ac.role !== 'lead1' && !ac.kind && pedActorsNow.length) {
+            var overlapsPed = false;
+            for (var pi = 0; pi < pedActorsNow.length; pi++) {
+              if (Math.abs(acX - pedActorsNow[pi].x) < 1.4 && Math.abs(acZ - pedActorsNow[pi].z) < 4.5) {
+                overlapsPed = true; break;
+              }
+            }
+            if (overlapsPed) continue;
+          }
           if (window.SrVision && ['truck','bus','motorcycle','bicycle'].indexOf(ac.kind)>=0) {
             var pool = fleet[ac.kind] || (fleet[ac.kind]=[]);
             var slot = usage[ac.kind] || 0;
@@ -7204,8 +7218,6 @@
             }
             mesh=pool[slot];
           } else mesh=glPool[ti++];
-          var acX = (typeof ac.renderX === 'number') ? ac.renderX : ac.x;
-          var acZ = (typeof ac.renderZ === 'number') ? ac.renderZ : ac.z;
           var slopeAng = (typeof ac.renderTh === 'number') ? ac.renderTh : 0;
           var cutAng = ac.cutIn ? clamp(Math.atan2(ac.vx || 0, Math.max(10, (ac.vKph || 50) / 3.6)), -0.35, 0.35) : 0;
           mesh.root.visible = true;
@@ -7261,7 +7273,58 @@
           }
         }
         for (; ti < glPool.length; ti++) glPool[ti].root.visible = false;
-        if (window.SrVision) SrVision.drawPeople(bctx,W,H,Date.now());
+        // Render visual-only 3D pedestrians & near-field unmatched two-wheelers/buses directly on the 3D road
+        if (vActorsNow.length) {
+          for (var vai = 0; vai < vActorsNow.length; vai++) {
+            var va = vActorsNow[vai];
+            var vpool = fleet[va.kind] || (fleet[va.kind] = []);
+            var vslot = usage[va.kind] || 0;
+            usage[va.kind] = vslot + 1;
+            if (!vpool[vslot]) {
+              vpool[vslot] = SrVision.create(THREE, va.kind, glShadowTex, glBrakeGlowTex, glBlinkGlowTex);
+              glScene.add(vpool[vslot].root);
+            }
+            var vmesh = vpool[vslot];
+            vmesh.root.visible = true;
+            var vScale = va.kind === 'person' ? 1.2 : 1.0;
+            vmesh.root.scale.setScalar(vScale);
+            vmesh.root.position.set(va.x, 0, -va.z);
+            vmesh.root.rotation.y = 0;
+            if (vmesh.shMat) vmesh.shMat.opacity = 0.85;
+            if (vmesh.bodyMat) vmesh.bodyMat.color.setHex(va.kind === 'person' ? 0xf59e0b : (isNight ? 0x7c90a8 : 0x64748b));
+            if (vmesh.tlMat) vmesh.tlMat.opacity = va.kind === 'person' ? 0 : 1;
+            if (vmesh.chmslMat) vmesh.chmslMat.opacity = 0;
+            if (vmesh.brkGlowMat) vmesh.brkGlowMat.opacity = 0;
+            if (vmesh.blLMat) vmesh.blLMat.opacity = 0;
+            if (vmesh.blRMat) vmesh.blRMat.opacity = 0;
+            if (vmesh.blGlowLMat) vmesh.blGlowLMat.opacity = 0;
+            if (vmesh.blGlowRMat) vmesh.blGlowRMat.opacity = 0;
+            // Clean downward amber arrow directly above each 3D pedestrian's head (no text pill)
+            if (va.kind === 'person') {
+              var ptp = project(va.x, va.z, (vmesh.height || 1.72) * vScale + 0.35, cam);
+              if (ptp) {
+                bctx.save();
+                bctx.translate(ptp.x, ptp.y - 6);
+                bctx.fillStyle = '#ffbe3d';
+                bctx.strokeStyle = 'rgba(20,16,10,0.82)';
+                bctx.lineWidth = 2;
+                bctx.lineJoin = 'round';
+                bctx.beginPath();
+                bctx.moveTo(0, 6);
+                bctx.lineTo(-9, -6);
+                bctx.lineTo(-3.5, -6);
+                bctx.lineTo(-3.5, -14);
+                bctx.lineTo(3.5, -14);
+                bctx.lineTo(3.5, -6);
+                bctx.lineTo(9, -6);
+                bctx.closePath();
+                bctx.fill();
+                bctx.stroke();
+                bctx.restore();
+              }
+            }
+          }
+        }
         glRenderer.render(glScene, glCam);
       }
     }
@@ -8906,7 +8969,7 @@
     function handle(p){
       if(!p||p.id==null)return;
       var id=p.id, params=p.params||{}, a=params.arguments||{};
-      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.26'}});
+      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.27'}});
       if(p.method==='tools/list')return rpc(id,{tools:params.cursor?[]:tools});
       if(p.method==='ping')return rpc(id,{});
       if(p.method!=='tools/call')return rpc(id,null,{code:-32601,message:'Method not found'});

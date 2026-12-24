@@ -39,14 +39,14 @@ data class SegResult(
 class LaneDetect(context: Context) {
     private val app = context.applicationContext
     private val gpuOutput by lazy { FloatBuffer.allocate(42*3549+32*104*104) }
-    private val gpuPreds by lazy { Array(42) { FloatArray(3549) } }
-    private val gpuProto by lazy { Array(32) { Array(104) { FloatArray(104) } } }
+    private val cpuPredsFlat by lazy { FloatArray(42 * 3549) }
+    private val cpuProtoFlat by lazy { FloatArray(32 * 104 * 104) }
 
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession
+    private var session: OrtSession? = null
 
-    init {
-        val modelBytes = context.assets.open("lane.onnx").use { it.readBytes() }
+    private fun openCpuSession(): OrtSession {
+        val modelBytes = app.assets.open("lane.onnx").use { it.readBytes() }
 
         // 线程数限制为 2 且关闭 ONNX 忙等自旋(allow_spinning=0)，防止吃满全部 CPU 核心拖死 UI/WebView 引发 ANR
         val threadNum = Runtime.getRuntime().availableProcessors().coerceIn(1, 2)
@@ -62,7 +62,7 @@ class LaneDetect(context: Context) {
 
         // XNNPACK：ARM 上有手写汇编 kernel，对 fp32 Conv 明显加速（显式限制线程数，避免多开一套 4 线程自旋池）
         // 失败（个别 ABI / 版本不支持）时回退纯 CPU EP，不影响功能
-        session = try {
+        return try {
             opts.addXnnpack(mapOf("intra_op_num_threads" to threadNum.toString()))
             env.createSession(modelBytes, opts)
         } catch (e: Exception) {
@@ -77,6 +77,10 @@ class LaneDetect(context: Context) {
             }
             env.createSession(modelBytes, cpuOpts)
         }
+    }
+
+    init {
+        session = openCpuSession()
     }
 
     // 复用 Bitmap 和 Canvas，避免每次缩放分配
@@ -129,19 +133,21 @@ class LaneDetect(context: Context) {
     // ----------------------------
     // 优化 infer()
     // ----------------------------
-    fun infer(bitmap: Bitmap): List<SegResult> {
+    fun infer(bitmap: Bitmap, fullMask: Boolean = true): List<SegResult> {
         // 复用同一块 direct 输入内存（tensor 已在 init 阶段建好，不再每帧创建）
         fillInputBuffer(bitmap)
 
         SrGpu.infer(app,SrGpu.Model.LANE,inputFloatBuffer) { gpuOutput }?.let { values ->
-            for (row in gpuPreds) values.get(row)
-            for (plane in gpuProto) for (row in plane) values.get(row)
-            return postProcess(gpuPreds,gpuProto)
+            if (SrGpu.isReady(SrGpu.Model.LANE)) {
+                session?.let { runCatching { it.close() }; session = null }
+            }
+            return postProcessFlat(values.array(), 0, 42 * 3549, 3549, fullMask)
         }
         var outputs: OrtSession.Result? = null
 
         try {
-            val result = session.run(inputFeed)
+            val activeSession = session ?: openCpuSession().also { session = it }
+            val result = activeSession.run(inputFeed)
             outputs = result
 
             // 调试输出模型形状（默认关闭，避免每帧日志 I/O 拖慢推理）
@@ -166,13 +172,15 @@ class LaneDetect(context: Context) {
             }
 
             SrGpu.check(app,SrGpu.Model.LANE,inputFloatBuffer,predsTensor,protoTensor)
-            // 类型 cast 安全
-            @Suppress("UNCHECKED_CAST")
-            val preds = predsTensor.value as Array<Array<FloatArray>>       // [1,42,3549]
-            @Suppress("UNCHECKED_CAST")
-            val proto = protoTensor.value as Array<Array<Array<FloatArray>>> // [1,32,104,104]
+            val pBuf = predsTensor.floatBuffer
+            val mBuf = protoTensor.floatBuffer
+            val numAnchors = pBuf.remaining() / 42
+            val predsArr = if (pBuf.remaining() == cpuPredsFlat.size) cpuPredsFlat else FloatArray(pBuf.remaining())
+            val protoArr = if (mBuf.remaining() == cpuProtoFlat.size) cpuProtoFlat else FloatArray(mBuf.remaining())
+            pBuf.get(predsArr)
+            mBuf.get(protoArr)
 
-            return postProcess(preds[0], proto[0])
+            return postProcessFlat(predsArr, 0, protoArr, 0, numAnchors, fullMask)
 
         } finally {
             try { outputs?.close() } catch (_: Exception) {}
@@ -185,7 +193,7 @@ class LaneDetect(context: Context) {
     // ----------------------------
     fun close() {
         try { inputTensor.close() } catch (_: Throwable) {}
-        try { session.close() } catch (_: Throwable) {}
+        try { session?.close(); session = null } catch (_: Throwable) {}
     }
 
     // ----------------------------
@@ -265,33 +273,38 @@ class LaneDetect(context: Context) {
         return sb.toString()
     }
 
-    private fun composeMask(
+    private fun composeMaskFlat(
         coeff: FloatArray,
-        proto: Array<Array<FloatArray>>, // [32][104][104]
+        proto: FloatArray,
+        protoOffset: Int,
         bbox: RectF,
-        mask: ByteArray // 传入数组
+        mask: ByteArray,
+        fullMask: Boolean
     ): ByteArray {
 
         val mw = protoSize
         val mh = protoSize
-        mask.fill(0)  //清空为0
+        val planeSize = mw * mh
+        mask.fill(0)
 
-        // ---- bbox 映射到 proto 坐标 ----
         val x0 = ((bbox.left / inputSize) * mw).toInt().coerceIn(0, mw - 1)
-        val y0 = ((bbox.top / inputSize) * mh).toInt().coerceIn(0, mh - 1)
+        val rawY0 = ((bbox.top / inputSize) * mh).toInt().coerceIn(0, mh - 1)
+        // 不显示调试叠图时，selectLanes(>=52) 与 SrVision(50..100) 均只用下半屏，跳过无用上半屏零精度损失
+        val y0 = if (fullMask) rawY0 else max(rawY0, 50)
         val x1 = ((bbox.right / inputSize) * mw).toInt().coerceIn(0, mw - 1)
         val y1 = ((bbox.bottom / inputSize) * mh).toInt().coerceIn(0, mh - 1)
+        if (y0 > y1) return mask
 
-        // ---- ROI 内做 matmul ----
         for (y in y0..y1) {
             val rowBase = y * mw
             for (x in x0..x1) {
                 var sum = 0f
-                // 手动展开 32 通道（JIT 更容易优化）
+                var idx = protoOffset + rowBase + x
                 for (k in 0 until 32) {
-                    sum += coeff[k] * proto[k][y][x]
+                    sum += coeff[k] * proto[idx]
+                    idx += planeSize
                 }
-                if (sum > 0f) { // sigmoid(x) > 0.5 等价于 x > 0
+                if (sum > 0f) {
                     mask[rowBase + x] = 1
                 }
             }
@@ -302,46 +315,63 @@ class LaneDetect(context: Context) {
 
     private val maskPool = mutableListOf<ByteArray>()
 
-    private fun postProcess(
-        preds: Array<FloatArray>,          // [42][8400]
-        proto: Array<Array<FloatArray>>,   // [32][104][104]
+    private fun postProcessFlat(
+        combined: FloatArray,
+        predsOffset: Int,
+        protoOffset: Int,
+        numAnchors: Int,
+        fullMask: Boolean,
+        confThreshold: Float = 0.25f,
+        iouThreshold: Float = 0.5f
+    ): List<SegResult> = postProcessFlat(combined, predsOffset, combined, protoOffset, numAnchors, fullMask, confThreshold, iouThreshold)
+
+    private fun postProcessFlat(
+        preds: FloatArray,
+        predsOffset: Int,
+        proto: FloatArray,
+        protoOffset: Int,
+        numAnchors: Int,
+        fullMask: Boolean,
         confThreshold: Float = 0.25f,
         iouThreshold: Float = 0.5f
     ): List<SegResult> {
 
-        val numAnchors = preds[0].size
         val numClasses = 6
         val candidates = ArrayList<FastAnchor>(128)
+        val row0 = predsOffset
+        val row1 = predsOffset + numAnchors
+        val row2 = predsOffset + 2 * numAnchors
+        val row3 = predsOffset + 3 * numAnchors
+        val clsBase = predsOffset + 4 * numAnchors
+        val coeffBase = predsOffset + 10 * numAnchors
 
         for (i in 0 until numAnchors) {
-
-            // ---------- class score（没有 objectness） ----------
             var bestCls = -1
             var bestScore = 0f
-            val clsBase = 4   // ✅ 和 Debug 一致
-
+            var cIdx = clsBase + i
             for (c in 0 until numClasses) {
-                val s = preds[clsBase + c][i]
+                val s = preds[cIdx]
                 if (s > bestScore) {
                     bestScore = s
                     bestCls = c
                 }
+                cIdx += numAnchors
             }
             if (bestScore < confThreshold) continue
 
-            // ---------- mask coeff ----------
             val coeff = FloatArray(32)
-            val coeffBase = 10   // ✅ 和 Debug 一致
+            var kIdx = coeffBase + i
             for (k in 0 until 32) {
-                coeff[k] = preds[coeffBase + k][i]
+                coeff[k] = preds[kIdx]
+                kIdx += numAnchors
             }
 
             candidates.add(
                 FastAnchor(
-                    cx = preds[0][i],
-                    cy = preds[1][i],
-                    w  = preds[2][i],
-                    h  = preds[3][i],
+                    cx = preds[row0 + i],
+                    cy = preds[row1 + i],
+                    w  = preds[row2 + i],
+                    h  = preds[row3 + i],
                     cls = bestCls,
                     score = bestScore,
                     coeff = coeff
@@ -351,10 +381,8 @@ class LaneDetect(context: Context) {
 
         if (candidates.isEmpty()) return emptyList()
 
-        // ---------- 2. score 排序 ----------
         candidates.sortByDescending { it.score }
 
-        // ---------- 3. NMS ----------
         val keep = ArrayList<FastAnchor>(candidates.size)
         for (a in candidates) {
             var keepIt = true
@@ -367,7 +395,6 @@ class LaneDetect(context: Context) {
             if (keepIt) keep.add(a)
         }
 
-        // ---------- 4. 输出结果（此处不算 mask） ----------
         val results = ArrayList<SegResult>(keep.size)
         for (idx in keep.indices) {
             val a = keep[idx]
@@ -378,17 +405,13 @@ class LaneDetect(context: Context) {
                 a.cy + a.h * 0.5f
             )
 
-            // 从池里按索引取数组复用（池不够才新建）。
-            // 注意：数组会被下一帧 infer() 覆盖，消费方必须在本帧内用完——
-            // 生产是 infer 后同步绘制，测试页也在下次 infer 前画完，均满足。
             val mask = if (idx < maskPool.size) {
                 maskPool[idx]
             } else {
                 ByteArray(protoSize * protoSize).also { maskPool.add(it) }
             }
 
-            // mask 延迟计算（如非必须，可传空数组）
-            composeMask(a.coeff, proto, box, mask)
+            composeMaskFlat(a.coeff, proto, protoOffset, box, mask, fullMask)
 
             results.add(
                 SegResult(
@@ -400,7 +423,6 @@ class LaneDetect(context: Context) {
             )
         }
 
-        // 池按需增长，收缩到本帧实际用量，避免偶发的多目标帧把容量永久撑大
         while (maskPool.size > results.size) {
             maskPool.removeAt(maskPool.size - 1)
         }
