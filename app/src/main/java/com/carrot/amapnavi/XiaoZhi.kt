@@ -51,7 +51,7 @@ internal class XiaoZhi(private val host: MainActivity) {
     }
     private fun fail(text:String) { close(); event("fault",text) }
     private fun request(url:String) = Request.Builder().url(url)
-        .header("Device-Id",device).header("Client-Id",uuid).header("User-Agent","AmapNaviSR/1.5.22")
+        .header("Device-Id",device).header("Client-Id",uuid).header("User-Agent","AmapNaviSR/${BuildConfig.VERSION_NAME}")
     private val local=LocalVoice(host,::event)
     fun background(){close();local.release();host.srSplit.showVoiceBubble(false)}
     private fun connect() {
@@ -59,7 +59,7 @@ internal class XiaoZhi(private val host: MainActivity) {
         val id = epoch
         val data = JSONObject().put("version",2).put("language","zh-CN").put("mac_address",device)
             .put("uuid",uuid).put("chip_model_name","android")
-            .put("application",JSONObject().put("name","AmapNaviSR").put("version","1.5.22"))
+            .put("application",JSONObject().put("name","AmapNaviSR").put("version",BuildConfig.VERSION_NAME))
             .put("board",JSONObject().put("type","android").put("name","AmapNaviSR").put("mac",device))
         val req=request("https://api.tenclass.net/xiaozhi/ota/").header("Activation-Version","1")
             .post(data.toString().toRequestBody("application/json".toMediaType())).build()

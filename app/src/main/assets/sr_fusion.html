@@ -1304,6 +1304,7 @@
 </div>
 
 <script src="three.min.js"></script>
+<script src="vision/sr-vision.js"></script>
 <script>
 (function () {
   var rawKey = '__JS_KEY__', rawSec = '__SECURITY_CODE__';
@@ -1685,8 +1686,11 @@
   }
 
   var demoLcState = null, demoStickyLane = null, c3LcSwitchedDir = 'none';
+  var srDrawGap = 36;
   window.updateSr = function (s) {
     if (!s) return;
+    srDrawGap = s.srHeat === 2 ? 62 : s.srHeat === 1 ? 47 : 36;
+    if (window.SrVision) s = SrVision.fuse(s, Date.now());
     if (s.source) target.source = s.source;
     if (typeof s.hz === 'number') target.hz = s.hz;
     if (s.ego) Object.assign(target.ego, s.ego);
@@ -1768,6 +1772,7 @@
   var rbCanvas = document.createElement('canvas'), rbCtx = rbCanvas.getContext('2d');
   var W = 1, H = 1, DPR = 1;
   var useGL = false, glRenderer = null, glScene = null, glCam = null, glProjVec = null;
+  var fleet = {};
   var glEgo = null, glPool = [], glShadowTex = null, glBrakeGlowTex = null, glBlinkGlowTex = null, glGlassTex = null, glBreathTex = null, glBeamTex = null, glPlateTex = null, glHemi = null, glKey = null;
 
   function makeShadowTex() {
@@ -2375,7 +2380,7 @@
         try { glRenderer.dispose(); } catch (eD) {}
         glRenderer = null;
       }
-      glPool = [];
+      fleet = {}; glPool = [];
       glRenderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: !hasBridge, preserveDrawingBuffer: false, powerPreference: 'default' });
       glRenderer.setClearColor(0x000000, 0);
       glRenderer.outputEncoding = THREE.sRGBEncoding;
@@ -6524,7 +6529,7 @@
     if (srPaused || modalPaused) return;
     var wallGap = lastDrawMs > 0 ? (nowMs - lastDrawMs) : 34;
     // 车机/移动端稳控 ~25fps（C3 原始感知 20Hz），兼顾顺滑与大幅降温降耗
-    if (hasBridge && lastDrawMs > 0 && wallGap < 36) {
+    if (hasBridge && lastDrawMs > 0 && wallGap < srDrawGap) {
       scheduleTick();
       return;
     }
@@ -6958,6 +6963,7 @@
         sc.role = tc.role || sc.role; sc.src = tc.src || sc.src; sc.fcw = !!tc.fcw; sc.cutIn = !!tc.cutIn; sc.danger = !!tc.danger;
         sc.brakeLights = !!tc.brakeLights; sc.leftBlinker = !!tc.leftBlinker; sc.rightBlinker = !!tc.rightBlinker;
       }
+      smooth.cars.get(id).kind = tc.kind || "car";
     }
     // 消失车辆：先按相对速度平滑惯性滑行 380ms（防雷达/视觉 1-3 帧闪烁突消），再 420ms 柔和淡出！
     smooth.cars.forEach(function (sc, id) {
@@ -7107,7 +7113,7 @@
       for (var ai = 0; ai < cands.length && accepted.length < 8; ai++) {
         var c = cands[ai], bad = false;
         for (var bi = 0; bi < accepted.length; bi++) {
-          if (Math.abs(c.renderLat - accepted[bi].renderLat) < 2.45 && Math.abs(c.z - accepted[bi].z) < 6.8) {
+          if (Math.abs(c.renderLat - accepted[bi].renderLat) < 2.45 && Math.abs(c.z - accepted[bi].z) < ((c.z < accepted[bi].z ? c : accepted[bi]).kind === "bus" ? 10 : 6.8)) {
             bad = true; break;
           }
         }
@@ -7176,16 +7182,28 @@
         glEgo.blGlowLMat.opacity = egoBL ? (isNight ? 0.95 : 0.82) : 0;
         glEgo.blGlowRMat.opacity = egoBR ? (isNight ? 0.95 : 0.82) : 0;
 
-        var anyBadge = false;
+        var anyBadge = !!(window.SrVision && SrVision.directions(Date.now()).length);
         for (var bki = 0; bki < accepted.length; bki++) {
           var bac = accepted[bki];
           if (bac.role === 'lead1' || bac.cutIn || (bac.src === 'lidar' && bac.danger)) { anyBadge = true; break; }
         }
         if (anyBadge || badgeDirty) { bctx.clearRect(0, 0, W, H); badgeDirty = anyBadge; }
         // Traffic 3D cars (CIPV sapphire-blue, cut-in amber, danger red, others matte silver-gray!)
+        var usage = {};
+        for (var key in fleet) fleet[key].forEach(function(m){m.root.visible=false;});
         var ti = 0;
         for (var ki = 0; ki < accepted.length && ti < glPool.length; ki++) {
-          var ac = accepted[ki], mesh = glPool[ti++];
+          var ac = accepted[ki], mesh;
+          if (window.SrVision && ['truck','bus','motorcycle','bicycle'].indexOf(ac.kind)>=0) {
+            var pool = fleet[ac.kind] || (fleet[ac.kind]=[]);
+            var slot = usage[ac.kind] || 0;
+            usage[ac.kind]=slot+1;
+            if (!pool[slot]) {
+              pool[slot]=SrVision.create(THREE,ac.kind,glShadowTex,glBrakeGlowTex,glBlinkGlowTex);
+              glScene.add(pool[slot].root);
+            }
+            mesh=pool[slot];
+          } else mesh=glPool[ti++];
           var acX = (typeof ac.renderX === 'number') ? ac.renderX : ac.x;
           var acZ = (typeof ac.renderZ === 'number') ? ac.renderZ : ac.z;
           var slopeAng = (typeof ac.renderTh === 'number') ? ac.renderTh : 0;
@@ -7227,7 +7245,7 @@
 
           // Tiny crisp pill ONLY for lead1 / cutIn / LiDAR danger
           if (ac.role === 'lead1' || ac.cutIn || (ac.src === 'lidar' && ac.danger)) {
-            var tp = project(acX, acZ, 1.8, cam);
+            var tp = project(acX, acZ, mesh.height || 1.8, cam);
             if (tp) {
               var showDist = (ac.dRel != null) ? ac.dRel : ac.z;
               var txt = ac.role === 'lead1' ? (Math.max(0, Math.round(showDist)) + 'm · ' + Math.round(ac.vKph || 0))
@@ -7243,6 +7261,7 @@
           }
         }
         for (; ti < glPool.length; ti++) glPool[ti].root.visible = false;
+        if (window.SrVision) SrVision.drawPeople(bctx,W,H,Date.now());
         glRenderer.render(glScene, glCam);
       }
     }
@@ -7321,7 +7340,7 @@
     road_speed_limit_percent: 0, tunnel_dec_speed: true, smooth_speed_limit: false,
     navi_traffic_assist: false, cp_traffic_assist: false, redlight_traffic_assist: false,
     navi_traffic_assist_time: 10, vision_lane_mode: 1,
-    app_speak: false, app_log: true, drive_log_en: true, lane_detect: true, lane_type_publish_en: true,
+    app_speak: false, app_log: true, drive_log_en: true, lane_detect: true, lane_color: true, lane_type_publish_en: true,
     c3_ip: '', c3_connected: false,
     amap_android_key: '', amap_android_pkg: 'com.carrot.amapnavi.community', amap_android_sha1: '',
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
@@ -7518,6 +7537,7 @@
       { sec: '语音与感知日志', rows: [
         { t: 'sw', k: 'app_speak', name: '全局语音播报', desc: '播报关键系统事件与限速变化' },
         { t: 'sw', k: 'lane_detect', name: '视觉实线/车道检测', desc: '持续识别左右车道实虚线状态' },
+        { t: 'sw', k: 'lane_color', name: 'C3 彩色全景', desc: '默认开启双网络车道识别、行人与车型检测。关闭改用中心灰度图和单车道模型' },
         { t: 'sw', k: 'lane_type_publish_en', name: '向 C3 同步实线类型', desc: '将实线检测结果上报给 CarrotPilot 控制端' },
         { t: 'sw', k: 'drive_log_en', name: '记录行车与超车日志', desc: '落盘保存行车日志，可在「实时诊断」中直接查看' }
       ]}
@@ -7842,6 +7862,7 @@
     var logs = (d.recentLogs && d.recentLogs.length) ? d.recentLogs.join('\n') : '暂无行车日志记录（开启「记录行车日志」后自动采集）';
     return '<div class="set-sec">实时遥测与融合状态（每秒自动刷新）</div>' +
       '<div class="diag-grid">' +
+      '<div class="diag-card" style="grid-column:1/-1"><div class="diag-k">前视感知 · 仅用于 SR 显示</div><div class="diag-v">' + escHtml(window.SrVision ? SrVision.summary() : '模块未加载') + '</div></div>' +
       '<div class="diag-card"><div class="diag-k">C3 连接 / 帧率</div><div class="diag-v">' + escHtml(d.c3Ip) + ' · ' + Math.round(d.hz || 0) + 'Hz</div></div>' +
       '<div class="diag-card"><div class="diag-k">车速 / 巡航 / 挡位</div><div class="diag-v">' + Math.round(d.vKph || 0) + ' / ' + (d.cruiseKph > 0 ? Math.round(d.cruiseKph) : '--') + ' · ' + escHtml(d.gear || '-') + '</div></div>' +
       '<div class="diag-card"><div class="diag-k">巡航控制状态</div><div class="diag-v">' + escHtml(cmMap[d.cruiseMode] || d.cruiseMode) + '</div></div>' +
@@ -8885,7 +8906,7 @@
     function handle(p){
       if(!p||p.id==null)return;
       var id=p.id, params=p.params||{}, a=params.arguments||{};
-      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.22'}});
+      if(p.method==='initialize')return rpc(id,{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'AmapNaviSR',version:'1.5.26'}});
       if(p.method==='tools/list')return rpc(id,{tools:params.cursor?[]:tools});
       if(p.method==='ping')return rpc(id,{});
       if(p.method!=='tools/call')return rpc(id,null,{code:-32601,message:'Method not found'});

@@ -589,6 +589,8 @@ fun MainActivity.loadSrHtml() {
     val cfg = JsMapConfig.read(this)
     val html = runCatching {
         assets.open("sr_fusion.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("""<script src="vision/sr-vision.js"></script>""",
+                "<script>" + assets.open("vision/sr-vision.js").bufferedReader().use { it.readText() } + "</script>")
             .replace("__JS_KEY__", cfg.key)
             .replace("__SECURITY_CODE__", cfg.securityCode)
     }.getOrElse {
@@ -673,7 +675,8 @@ fun MainActivity.startSrPushLoops() {
                 srEvalStartMs = nowMs
                 val payload = runCatching {
                     withContext(Dispatchers.Default) {
-                        SrStateAssembler.buildSrJson(this@startSrPushLoops).toString()
+                        SrStateAssembler.buildSrJson(this@startSrPushLoops)
+                            .put("srHeat",SrBoxThermal.sample()).toString()
                     }
                 }.getOrNull()
                 if (payload != null) {
@@ -684,7 +687,7 @@ fun MainActivity.startSrPushLoops() {
                     srEvalInFlight.set(false)
                 }
             }
-            delay(66L) // 稳控 15 Hz 推帧，前端 25fps 平滑插值，显著降低车机主线程与 WebView IPC 功耗
+            delay(when(SrBoxThermal.level) { 2 -> 130L; 1 -> 100L; else -> 66L })
         }
     }
     if (srNavJob?.isActive != true) {
@@ -1010,6 +1013,7 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("app_log", prefs.getBoolean("app_log", true))
         put("drive_log_en", prefs.getBoolean("drive_log_en", true))
         put("lane_detect", prefs.getBoolean("lane_detect", true))
+        put("lane_color", prefs.getBoolean("lane_color", true))
         put("lane_type_publish_en", prefs.getBoolean("lane_type_publish_en", true))
 
         // 连接与高德 Key

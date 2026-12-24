@@ -34,6 +34,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AmapNavi"
         android:usesCleartextTraffic="true">
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <service android:name=".SrGpuService" android:process=":sr_gpu" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask"

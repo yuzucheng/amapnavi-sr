@@ -132,7 +132,8 @@ fun startLaneDetectInternal(
                 continue
             }
 
-            val url = if (lane_color)
+            val rgb = lane_color
+            val url = if (rgb)
                 "http://$serverIp:8888/roadrgb.jpg"
             else
                 "http://$serverIp:8888/roadgray.jpg"
@@ -150,6 +151,17 @@ fun startLaneDetectInternal(
                             ?: return@use
 
                     infer_flag = false
+                    if (!SrVision.cameraReady(bitmap)) {
+                        lane_detect_valid=false
+                        results=emptyList()
+                        left_lane_type=-1
+                        right_lane_type=-1
+                        resetLaneTypeFilter()
+                        if(video_show && lane_show_enable>0) withContext(Dispatchers.Main) {
+                            imageViewRef?.get()?.setImageBitmap(bitmap)
+                        }
+                        return@use
+                    }
                     val infer_gap = System.currentTimeMillis() - inferPrevTimeMs
 
                     // ======================
@@ -161,6 +173,7 @@ fun startLaneDetectInternal(
                             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
                             val detector = yolo ?: LaneDetect(appCtx).also { yolo = it }
                             results = detector.infer(bitmap)
+                            runCatching { SrVision.offer(appCtx,bitmap,results,t0,rgb) }.onFailure { Log.w("SrVision","Frame skipped",it) }
                             inferTimeMs = System.currentTimeMillis() - t0
                             inferPrevTimeMs = System.currentTimeMillis()
                             infer_flag = true

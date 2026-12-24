@@ -1,5 +1,6 @@
 package com.carrot.lane
 
+import com.carrot.amapnavi.SrGpu
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -36,6 +37,10 @@ data class SegResult(
 // YOLOv8-Seg Kotlin 推理类
 // ----------------------------
 class LaneDetect(context: Context) {
+    private val app = context.applicationContext
+    private val gpuOutput by lazy { FloatBuffer.allocate(42*3549+32*104*104) }
+    private val gpuPreds by lazy { Array(42) { FloatArray(3549) } }
+    private val gpuProto by lazy { Array(32) { Array(104) { FloatArray(104) } } }
 
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
@@ -128,6 +133,11 @@ class LaneDetect(context: Context) {
         // 复用同一块 direct 输入内存（tensor 已在 init 阶段建好，不再每帧创建）
         fillInputBuffer(bitmap)
 
+        SrGpu.infer(app,SrGpu.Model.LANE,inputFloatBuffer) { gpuOutput }?.let { values ->
+            for (row in gpuPreds) values.get(row)
+            for (plane in gpuProto) for (row in plane) values.get(row)
+            return postProcess(gpuPreds,gpuProto)
+        }
         var outputs: OrtSession.Result? = null
 
         try {
@@ -155,6 +165,7 @@ class LaneDetect(context: Context) {
                 throw RuntimeException("ONNX outputs missing output0 or output1")
             }
 
+            SrGpu.check(app,SrGpu.Model.LANE,inputFloatBuffer,predsTensor,protoTensor)
             // 类型 cast 安全
             @Suppress("UNCHECKED_CAST")
             val preds = predsTensor.value as Array<Array<FloatArray>>       // [1,42,3549]

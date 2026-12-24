@@ -438,7 +438,7 @@ class SettingActivity : AppCompatActivity() {
         cbVideoShowFast.isChecked = prefs.getBoolean("video_show_fast", false)
         cbLaneDetect.isChecked = prefs.getBoolean("lane_detect", true)
         cbLaneTypePublish.isChecked = prefs.getBoolean("lane_type_publish_en", true)
-        cbLaneColor.isChecked = prefs.getBoolean("lane_color", false)
+        cbLaneColor.isChecked = prefs.getBoolean("lane_color", true)
         cbAmapWebRoute.isChecked = prefs.getBoolean(AmapWebRouteClient.PREF_ENABLED, true)
         cbAmapWebGateStrict.isChecked = prefs.getBoolean(AmapWebRouteClient.PREF_STRICT_GATE, true)
         etAmapWebKey.setText(prefs.getString(AmapWebRouteClient.PREF_API_KEY, "") ?: "")
@@ -517,7 +517,7 @@ class SettingActivity : AppCompatActivity() {
                     "video_show_fast" to prefs.getBoolean("video_show_fast", false),
                     "lane_detect" to prefs.getBoolean("lane_detect", true),
                     "lane_type_publish_en" to prefs.getBoolean("lane_type_publish_en", true),
-                    "lane_color" to prefs.getBoolean("lane_color", false),
+                    "lane_color" to prefs.getBoolean("lane_color", true),
                     "navi_min_speed" to prefs.getInt("navi_min_speed", 20),
                     "red_light_min_speed_limit" to prefs.getInt("red_light_min_speed_limit", 1),
                     "cp_min_speed_limit" to prefs.getInt("cp_min_speed_limit", 20),

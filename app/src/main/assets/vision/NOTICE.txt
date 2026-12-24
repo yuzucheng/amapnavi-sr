@@ -1,0 +1,17 @@
+NanoDet-Plus by RangiLyu and contributors, OpenCV Zoo object_detection_nanodet.
+https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet
+https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/object_detection_nanodet/object_detection_nanodet_2022nov.onnx
+Apache License 2.0, see LICENSE. AmapNavi SR added RGB preprocessing, TopK, COCO labels and DFL box decoding via scripts/prepare_sr_vehicle.py. Original weights retained.
+
+LSTR (Liu et al.), model conversion from PINTO model zoo 167_LSTR.
+https://github.com/liuruijin17/LSTR
+https://github.com/PINTO0309/PINTO_model_zoo/tree/main/167_LSTR
+BSD 3-Clause, see LSTR-LICENSE.txt. Source file bk/lstr_360x640.onnx
+SHA256 a36f5368c53ff01e7e8f3bdcdac4934a8cb96d20d8f0d47a3830c3e53be6cdae
+Adapted with scripts/prepare_sr_lstr.py for 416x416 letterboxed RGB input.
+
+Android GPU inference: Alibaba MNN 3.6.2, Apache-2.0 (MNN-LICENSE.txt).
+https://github.com/alibaba/MNN/releases/tag/3.6.2
+The three .mnn files are conversions of the corresponding unchanged .onnx
+assets using MNNConvert 3.2.0 -f ONNX --modelFile INPUT --MNNModel OUTPUT
+--bizCode local. The original model license terms continue to apply.

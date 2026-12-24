@@ -190,12 +190,11 @@ fun MainActivity.loadUserSettings() {
         editor.putBoolean("lane_type_publish_en", true)
         true
     }
-    lane_color = if (prefs.contains("lane_color")) {
-        prefs.getBoolean("lane_color", false)
-    } else {
-        editor.putBoolean("lane_color", false)
-        false
-    }
+    // Migrate the old persisted gray default once. Subsequent user choices win.
+    lane_color = if (!prefs.getBoolean("sr_full_view_v24", false)) {
+        editor.putBoolean("sr_full_view_v24", true).putBoolean("lane_color", true)
+        true
+    } else prefs.getBoolean("lane_color", true)
     // 2. 红灯减速最低速度
     red_light_min_speed_limit = if (prefs.contains("red_light_min_speed_limit")) {
         prefs.getInt("red_light_min_speed_limit", 1)

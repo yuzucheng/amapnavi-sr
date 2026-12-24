@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.18)
+project(sr_worker C CXX)
+add_library(sr_worker SHARED sr_worker.c)
+target_link_options(sr_worker PRIVATE "-Wl,-z,max-page-size=16384")
+
+if(ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
+    foreach(lib MNN MNN_CL)
+        add_library(${lib} SHARED IMPORTED)
+        set_target_properties(${lib} PROPERTIES IMPORTED_LOCATION
+            "${CMAKE_CURRENT_SOURCE_DIR}/mnn/${ANDROID_ABI}/lib${lib}.so")
+    endforeach()
+    add_library(sr_gpu SHARED sr_gpu.cpp)
+    target_include_directories(sr_gpu PRIVATE mnn/include)
+    target_compile_features(sr_gpu PRIVATE cxx_std_17)
+    target_link_options(sr_gpu PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--no-as-needed")
+    target_link_libraries(sr_gpu PRIVATE MNN_CL MNN android log)
+endif()

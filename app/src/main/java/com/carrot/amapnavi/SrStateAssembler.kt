@@ -656,6 +656,8 @@ object SrStateAssembler {
             put("isElevated", isElevated)
             put("oppLaneCount", offlineHit?.oppLaneCount ?: 0)
             put("laneCount", resolvedLaneCount)
+            put("laneLocked", manualCnt > 0 || navCnt > 0 || rawNavCnt > 0 || rawLcState != "off")
+            if (!SrNavSimulator.running && !AmapSdkNavManager.isEmulatorMode) put("vision", SrVision.snapshot())
             put("egoLaneIdx", resolvedEgoIdx)
             put("laneEvent", stab.event)
             put("laneWidthM", round2(stab.laneWidthM))
