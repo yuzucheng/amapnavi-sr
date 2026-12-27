@@ -118,6 +118,7 @@ object NaviV2Bridge {
         val h = host.trim()
         if (h.isEmpty() || h == compactHost) return
         compactHost = h
+        CpNetworkBinder.setCpHost(h)
         runCatching { compact.start(h) }
             .onFailure { Log.w(TAG, "ensureCompact($h) failed: ${it.message}") }
     }
@@ -142,6 +143,7 @@ object NaviV2Bridge {
     // ─────────────────────────── 模式开关 ───────────────────────────
 
     fun loadMode(context: Context) {
+        CpNetworkBinder.init(context)
         val prefs = context.getSharedPreferences("user_settings", Context.MODE_PRIVATE)
         mode = prefs.getInt(PREF_MODE_KEY, MODE_LEGACY)
         // Web 补线客户端只需要一个 applicationContext 读 Key/开关
@@ -200,6 +202,7 @@ object NaviV2Bridge {
             manager.sendAppStatus(true)
             publish()
         }
+        CpNetworkBinder.setCpHost(host)
         ws.setTarget(host)
         ws.start()
         compact.start(host)
@@ -227,6 +230,7 @@ object NaviV2Bridge {
         hostFailures = 0
         currentHost = next
         Log.i(TAG, "rotate CP host -> $next")
+        CpNetworkBinder.setCpHost(next)
         runCatching { ws.stop() }
         runCatching { manager.stop() }
         ws.setTarget(next)

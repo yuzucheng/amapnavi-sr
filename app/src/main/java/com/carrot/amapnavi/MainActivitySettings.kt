@@ -400,12 +400,17 @@ fun MainActivity.loadUserSettings() {
     //   目的：1) DebugReceiver 的 get 从 prefs 读，不写就会出现"显示 0"的假象；
     //        2) 车上热调过的值能持久化，重启后保持。
 
-    //实线判据"临匝道放宽"总开关(默认开，仅导航变道生效)
-    solid_relax_en = if (prefs.contains("solid_relax_en")) {
-        prefs.getBoolean("solid_relax_en", true)
+    //实线判据"临匝道放宽"总开关(默认关，避免导航转弯/切高速时把实线放行并伪装成虚线发给 C3；
+    // 旧版本曾默认写入 true 且设置页无独立开关，这里做一次版本迁移默认置为 false，后续仍可热调)
+    solid_relax_en = if (!prefs.getBoolean("solid_relax_default_off_v1", false)) {
+        editor.putBoolean("solid_relax_default_off_v1", true)
+        editor.putBoolean("solid_relax_en", false)
+        false
+    } else if (prefs.contains("solid_relax_en")) {
+        prefs.getBoolean("solid_relax_en", false)
     } else {
-        editor.putBoolean("solid_relax_en", true)
-        true
+        editor.putBoolean("solid_relax_en", false)
+        false
     }
 
     //在"进匝道距离"之前多少米开始解除实线判定(默认 15m)

@@ -7,10 +7,13 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Environment
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
@@ -83,7 +86,30 @@ fun MainActivity.setupWebView() {
             return true
         }
     }
-    webView.webViewClient = WebViewClient()
+    webView.webViewClient = object : WebViewClient() {
+        // 8088 参数页走 CP 局域网：WebView 默认路由可能选蜂窝，导致断联时页面打不开。
+        // 对 8088 的 GET 用绑定 CP 网络的 OkHttp 代发；其它请求/POST 保持默认。
+        override fun shouldInterceptRequest(
+            view: WebView?, request: WebResourceRequest?
+        ): WebResourceResponse? {
+            val r = request ?: return null
+            if (r.url.port != 8088 || !r.method.equals("GET", ignoreCase = true)) return null
+            return try {
+                com.carrot.amapnavi.cpv2.CpNetworkBinder.httpGet(r.url.toString()).use { resp ->
+                    val ct = resp.header("Content-Type") ?: "text/html"
+                    val mime = ct.substringBefore(';').trim().ifEmpty { "text/html" }
+                    val charset = ct.substringAfter(';', "").trim()
+                        .takeIf { it.regionMatches(0, "charset=", 0, 8, ignoreCase = true) }
+                        ?.substringAfter('=')?.trim('"') ?: "UTF-8"
+                    val bytes = resp.body?.bytes() ?: ByteArray(0)
+                    WebResourceResponse(mime, charset, java.io.ByteArrayInputStream(bytes))
+                }
+            } catch (e: Exception) {
+                Log.w("MainActivityUi", "8088 走 CP 网络请求失败: ${e.message}")
+                null
+            }
+        }
+    }
 
     // 参数页「备份」会跳到带 Content-Disposition 的 /nav_params_download。
     // WebView 默认不处理下载：没有 DownloadListener 时点击毫无反应，甚至会把设置页

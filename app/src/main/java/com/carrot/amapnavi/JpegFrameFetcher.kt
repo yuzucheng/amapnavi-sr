@@ -6,7 +6,7 @@ import android.util.Log
 
 class JpegFrameFetcher(private val url: String) {
 
-    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+    private val client = com.carrot.amapnavi.cpv2.CpNetworkBinder.newBuilder()
         .retryOnConnectionFailure(true)
         .build()
 

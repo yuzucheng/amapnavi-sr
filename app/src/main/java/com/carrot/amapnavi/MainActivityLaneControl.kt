@@ -699,12 +699,22 @@ fun MainActivity.stopTurnBlinker(nowTime: String, reason: String) {
     showLaneDebug(msg)
 }
 
+fun MainActivity.isAtEdgeForLaneChange(action: LaneChangeAction): Boolean {
+    if (!laneLineValid) return false
+    return when (action) {
+        LaneChangeAction.LEFT -> vLaneResult.leftLaneCnt <= 0
+        LaneChangeAction.RIGHT -> vLaneResult.rightLaneCnt <= 0 ||
+            (bHighWay && vLaneResult.rightLaneCnt == 1)
+        else -> false
+    }
+}
+
 fun MainActivity.ShowPrepareLaneChangeAction(action: LaneChangeAction, edgeAction: LaneChangeAction, targetIdx: Int, visualIdx: Int) {
     val now = System.currentTimeMillis()
     val nowTime = nowTimeStr()
 
-    //发送转向灯控制命令
-    SendBlinkerControl(action)
+    // 打灯已移到 doLaneChangeAction() 安全门通过后的准备阶段：
+    // 本函数只负责日志/UI 显示，避免盲区被挡时误打灯。转弯灯仍由 updateTurnBlinker() 独立驱动。
 
     var msg = "----------------------------------------"
     Log.d("LaneDecision", msg)
@@ -784,6 +794,16 @@ fun MainActivity.doLaneChangeAction(action: LaneChangeAction, edgeAction: LaneCh
             blindSafeTime = now
             lastBlindDbTime = now
 
+            // 已在最侧车道/边界（视觉该侧无真实可通行车道，或高速最右应急车道）：
+            // 盲区看到的多是护栏/路沿，播报"侧后方有车"和打灯均为骚扰，直接静默并补一次关灯。
+            if (action == LaneChangeAction.LEFT || action == LaneChangeAction.RIGHT) {
+                if (isAtEdgeForLaneChange(action)) {
+                    laneChangeSpeak = false
+                    SendBlinkerControl(LaneChangeAction.KEEP)
+                    return
+                }
+            }
+
             //定时播报盲区有车
             if (now - lastBlindSpeakTime >= BLIND_SPEAK_INTERVAL) {
                 lastBlindSpeakTime = now
@@ -801,15 +821,8 @@ fun MainActivity.doLaneChangeAction(action: LaneChangeAction, edgeAction: LaneCh
                 showLaneDebug(msg)
             }
 
-            //盲区有车时减速
+            //盲区有车时减速（被挡时不再循环打灯，变道灯只在安全门通过后准备阶段打一次）
             if (navi_blind_dec_speed) {
-
-                //发送转向灯控制命令
-                if (now - lastBlindBlinkerTime >= BLIND_BLINKER_INTERVAL) {
-                    lastBlindBlinkerTime = now
-
-                    SendBlinkerControl(action)
-                }
 
                 val blindDecSpeedInterval = when (nav_mode) {
                     1 -> 200L
@@ -896,7 +909,10 @@ fun MainActivity.doLaneChangeAction(action: LaneChangeAction, edgeAction: LaneCh
             }
         }
 
-        //准备变道语音提示
+        //准备变道语音提示（变道灯只在安全门通过、真正进入准备阶段时打一次）
+        if (!laneChangeSpeak && (action == LaneChangeAction.LEFT || action == LaneChangeAction.RIGHT)) {
+            SendBlinkerControl(action)
+        }
         if (action == LaneChangeAction.LEFT) {
             if (!laneChangeSpeak) {
                 ShowPrepareLaneChangeAction(action, edgeAction, targetIdx, visualIdx)

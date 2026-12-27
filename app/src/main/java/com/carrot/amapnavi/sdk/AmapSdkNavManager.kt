@@ -237,6 +237,10 @@ object AmapSdkNavManager {
     @Volatile private var activeCameraType: Int = -1
     @Volatile private var activeCameraDistM: Int = -1
     @Volatile private var activeCameraSpeedKph: Int = 0
+    @Volatile private var lastGuideStep: Int = -1
+    @Volatile private var lastGuideRoadName: String = ""
+    @Volatile private var lastGuideIconType: Int = -1
+    private val poiSearchSeq = java.util.concurrent.atomic.AtomicLong(0L)
     // 智能巡航（电子狗 AimlessMode）状态：不开导航时自动接收高德实时电子眼拍照 & 拥堵路名
     @Volatile var isCruising: Boolean = false
         private set
@@ -430,7 +434,8 @@ object AmapSdkNavManager {
     // ─────────────────────────── POI 搜索与联想 ───────────────────────────
 
     /**
-     * 内置高德 POI 搜索（先尝试 PoiSearchV2，精准返回经纬度、地址、距离；无需装外部高德 App）。
+     * 内置高德 POI 搜索（三路并发：周边就近不锁城市 + 全国关键词兜底 + 全国 Inputtips，
+     * 合并去重后按距离升序，解决跨市/交界处 POI 搜不到的问题）。
      */
     fun searchPoi(context: Context, keyword: String, category: String = "") {
         val q = keyword.trim()
@@ -440,61 +445,114 @@ object AmapSdkNavManager {
             emitSearchResults(q, emptyList(), lastError.ifEmpty { "请先在设置中配置高德 Android Key" })
             return
         }
+        val seq = poiSearchSeq.incrementAndGet()
         val city = currentCity.ifBlank { "" }
+        val origin = resolveOriginGcj()
+        val nearRef = java.util.concurrent.atomic.AtomicReference<List<AmapSdkPoi>>(emptyList())
+        val nationalRef = java.util.concurrent.atomic.AtomicReference<List<AmapSdkPoi>>(emptyList())
+        val tipsRef = java.util.concurrent.atomic.AtomicReference<List<AmapSdkPoi>>(emptyList())
+        val nearDone = java.util.concurrent.atomic.AtomicBoolean(false)
+        val nationalDone = java.util.concurrent.atomic.AtomicBoolean(false)
+        val tipsDone = java.util.concurrent.atomic.AtomicBoolean(false)
+        val lastErrCode = java.util.concurrent.atomic.AtomicInteger(1000)
+
+        fun mapPoiItems(result: PoiResultV2?): List<AmapSdkPoi> =
+            result?.pois.orEmpty().mapNotNull { item ->
+                val pt = item.latLonPoint ?: return@mapNotNull null
+                val dist = origin?.let {
+                    AmapSdkMapper.distanceM(it.first, it.second, pt.latitude, pt.longitude).toInt()
+                } ?: -1
+                AmapSdkPoi(
+                    id = item.poiId.orEmpty(),
+                    name = item.title.orEmpty(),
+                    address = item.snippet.orEmpty().ifBlank { item.adName.orEmpty() },
+                    district = listOfNotNull(item.cityName, item.adName)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" "),
+                    latGcj = pt.latitude,
+                    lonGcj = pt.longitude,
+                    distanceM = dist,
+                )
+            }
+
+        fun publishIfAllDone() {
+            if (poiSearchSeq.get() != seq) return
+            if (!nearDone.get() || !nationalDone.get() || !tipsDone.get()) return
+            val merged = (nearRef.get() + nationalRef.get() + tipsRef.get())
+                .distinctBy { "${it.name}|${"%.4f".format(it.latGcj)}|${"%.4f".format(it.lonGcj)}" }
+                .sortedWith(compareBy<AmapSdkPoi> { if (it.distanceM >= 0) 0 else 1 }.thenBy { it.distanceM })
+            if (merged.isNotEmpty()) {
+                emitSearchResults(q, merged, "")
+            } else {
+                val errCode = lastErrCode.get()
+                val hint = when (errCode) {
+                    1008, 1009 -> "高德 Key 鉴权失败（SHA1/包名不匹配，错误码 $errCode）"
+                    1003, 1004 -> "高德 Key 当日配额已用完（错误码 $errCode）"
+                    else -> "未搜索到相关地点（错误码 $errCode）"
+                }
+                emitSearchResults(q, emptyList(), hint)
+            }
+        }
+
+        // 1) 主检索：以当前定位点为中心做就近检索（不设 cityLimit，避免被城市行政边界切断隔壁市近距离 POI）
         runCatching {
-            val query = PoiSearchV2.Query(q, category, city).apply {
-                pageSize = 15
+            val nearQuery = PoiSearchV2.Query(q, category, city).apply {
+                pageSize = 20
                 pageNum = 1
                 isDistanceSort = true
-                resolveOriginGcj()?.let { (lat, lon) ->
-                    location = LatLonPoint(lat, lon)
+                if (origin != null) {
+                    location = LatLonPoint(origin.first, origin.second)
+                    cityLimit = false
                 }
             }
-            val search = PoiSearchV2(ctx, query)
-            search.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
+            val nearSearch = PoiSearchV2(ctx, nearQuery)
+            if (origin != null) {
+                nearSearch.bound = PoiSearchV2.SearchBound(LatLonPoint(origin.first, origin.second), 50000, true)
+            }
+            nearSearch.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
                 override fun onPoiSearched(result: PoiResultV2?, rCode: Int) {
-                    if (rCode == 1000 && result != null && !result.pois.isNullOrEmpty()) {
-                        val origin = resolveOriginGcj()
-                        val list = result.pois.mapNotNull { item ->
-                            val pt = item.latLonPoint ?: return@mapNotNull null
-                            val dist = origin?.let {
-                                AmapSdkMapper.distanceM(it.first, it.second, pt.latitude, pt.longitude).toInt()
-                            } ?: -1
-                            AmapSdkPoi(
-                                id = item.poiId.orEmpty(),
-                                name = item.title.orEmpty(),
-                                address = item.snippet.orEmpty().ifBlank { item.adName.orEmpty() },
-                                district = listOfNotNull(item.cityName, item.adName)
-                                    .filter { it.isNotBlank() }.distinct().joinToString(" "),
-                                latGcj = pt.latitude,
-                                lonGcj = pt.longitude,
-                                distanceM = dist,
-                            )
-                        }
-                        emitSearchResults(q, list, "")
-                    } else {
-                        // PoiSearchV2 无结果时自动回退 Inputtips 联想
-                        searchInputTipsFallback(ctx, q, city, rCode)
-                    }
+                    if (rCode == 1000) nearRef.set(mapPoiItems(result)) else lastErrCode.set(rCode)
+                    nearDone.set(true)
+                    publishIfAllDone()
                 }
-
                 override fun onPoiItemSearched(item: com.amap.api.services.core.PoiItemV2?, rCode: Int) = Unit
                 override fun onVisualSearched(result: com.amap.api.services.poisearch.VisualSearchResult?, rCode: Int) = Unit
             })
-            search.searchPOIAsyn()
+            nearSearch.searchPOIAsyn()
         }.onFailure {
-            Log.e(TAG, "PoiSearchV2 error: ${it.message}")
-            emitSearchResults(q, emptyList(), "搜索异常: ${it.message}")
+            Log.e(TAG, "PoiSearchV2 near error: ${it.message}")
+            nearDone.set(true)
+            publishIfAllDone()
         }
-    }
 
-    private fun searchInputTipsFallback(ctx: Context, q: String, city: String, prevCode: Int) {
+        // 2) 兜底：全国关键词检索（无城市与半径限制，覆盖 50km 外跨城目的地）
         runCatching {
-            val tipsQuery = InputtipsQuery(q, city)
-            val tips = Inputtips(ctx, tipsQuery)
+            val natQuery = PoiSearchV2.Query(q, category, "").apply {
+                pageSize = 20
+                pageNum = 1
+                cityLimit = false
+            }
+            val natSearch = PoiSearchV2(ctx, natQuery)
+            natSearch.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
+                override fun onPoiSearched(result: PoiResultV2?, rCode: Int) {
+                    if (rCode == 1000) nationalRef.set(mapPoiItems(result)) else lastErrCode.set(rCode)
+                    nationalDone.set(true)
+                    publishIfAllDone()
+                }
+                override fun onPoiItemSearched(item: com.amap.api.services.core.PoiItemV2?, rCode: Int) = Unit
+                override fun onVisualSearched(result: com.amap.api.services.poisearch.VisualSearchResult?, rCode: Int) = Unit
+            })
+            natSearch.searchPOIAsyn()
+        }.onFailure {
+            Log.e(TAG, "PoiSearchV2 national error: ${it.message}")
+            nationalDone.set(true)
+            publishIfAllDone()
+        }
+
+        // 3) 补充：全国 Inputtips 联想（召回长尾店名与跨城地点）
+        runCatching {
+            val tips = Inputtips(ctx, InputtipsQuery(q, ""))
             tips.setInputtipsListener { tipList, rCode ->
                 if (rCode == 1000 && !tipList.isNullOrEmpty()) {
-                    val origin = resolveOriginGcj()
                     val pois = tipList.mapNotNull { t ->
                         val pt = t.point ?: return@mapNotNull null
                         val dist = origin?.let {
@@ -510,19 +568,18 @@ object AmapSdkNavManager {
                             distanceM = dist,
                         )
                     }
-                    emitSearchResults(q, pois, if (pois.isEmpty()) "未找到带坐标的地点" else "")
-                } else {
-                    val hint = when (rCode) {
-                        1008, 1009 -> "高德 Key 鉴权失败（SHA1/包名不匹配，错误码 $rCode）"
-                        1003, 1004 -> "高德 Key 当日配额已用完（错误码 $rCode）"
-                        else -> "未搜索到相关地点（错误码 $prevCode/$rCode）"
-                    }
-                    emitSearchResults(q, emptyList(), hint)
+                    tipsRef.set(pois)
+                } else if (rCode != 1000) {
+                    lastErrCode.set(rCode)
                 }
+                tipsDone.set(true)
+                publishIfAllDone()
             }
             tips.requestInputtipsAsyn()
         }.onFailure {
-            emitSearchResults(q, emptyList(), "联想搜索失败: ${it.message}")
+            Log.e(TAG, "Inputtips error: ${it.message}")
+            tipsDone.set(true)
+            publishIfAllDone()
         }
     }
 
@@ -848,6 +905,9 @@ object AmapSdkNavManager {
         activeCameraType = -1
         activeCameraDistM = -1
         activeCameraSpeedKph = 0
+        lastGuideStep = -1
+        lastGuideRoadName = ""
+        lastGuideIconType = -1
         if (!finished) {
             tripTotalDistM = 0
             latestRemainDistM = -1
@@ -1349,6 +1409,37 @@ object AmapSdkNavManager {
                     android.os.SystemClock.elapsedRealtime(),angle,nextTurn,roadCode,light,owner,slip,bend)
             }
             val mainText = AmapSdkMapper.iconTypeToText(info.iconType)
+
+            // 掉头/转向/路名/step 变化时立即作废旧导航车道图：
+            // 掉头路口常是「同路名、同 step」，高德掉头后不会立刻推新图，旧的「仅最左可掉头」
+            // 若残留到 7714 和本地 navLane，决策层会拿过期图误变道。
+            val curRoad = info.currentRoadName.orEmpty().trim()
+            val hasPrevGuide = lastGuideStep >= 0
+            val stepChanged = hasPrevGuide && info.curStep != lastGuideStep
+            val roadNameChanged = hasPrevGuide && curRoad.isNotEmpty() &&
+                lastGuideRoadName.isNotEmpty() && curRoad != lastGuideRoadName
+            val turnChanged = hasPrevGuide && lastGuideIconType >= 0 && info.iconType != lastGuideIconType
+            lastGuideStep = info.curStep
+            if (curRoad.isNotEmpty()) lastGuideRoadName = curRoad
+            lastGuideIconType = info.iconType
+            val laneClearReason = when {
+                stepChanged -> "step"
+                roadNameChanged -> "roadName"
+                turnChanged -> "turn"
+                else -> ""
+            }
+            if (laneClearReason.isNotEmpty() && (navi_lane_cnt > 0 || navLane.validCount > 0)) {
+                Log.i(TAG, "车道图作废: reason=$laneClearReason step=${info.curStep} icon=${info.iconType} road='$curRoad'")
+                mainHandler.post {
+                    runCatching {
+                        navLane = NavLane(emptyArray(), 0)
+                        navi_lane_cnt = 0
+                        vNavLaneText = ""
+                        NaviV2Bridge.onLane(null)
+                    }
+                }
+            }
+
             val roadType = resolveRoadClass(path, info.curStep, info.curLink)
             val dest = activeDest
 

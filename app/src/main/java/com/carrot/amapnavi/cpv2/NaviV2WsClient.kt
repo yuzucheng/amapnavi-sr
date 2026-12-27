@@ -17,8 +17,9 @@ import java.util.concurrent.TimeUnit
  */
 class NaviV2WsClient(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
-    private val client: OkHttpClient = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+    private val client: OkHttpClient = CpNetworkBinder.newBuilder()
         .retryOnConnectionFailure(true)
+        .connectTimeout(3, TimeUnit.SECONDS)
         .pingInterval(NaviV2Constants.CONTROL_HEARTBEAT_S, TimeUnit.SECONDS)
         .build()
 ) {

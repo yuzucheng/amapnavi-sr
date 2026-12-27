@@ -222,8 +222,9 @@ var drive_log_en = true
 //     ② 或 连续岔路(当前与下一步引导都是岔路，且下一步距离 ≤ fork_chain_dist_m)
 //        —— 这种路口最容易出现鱼骨线被误判为实线
 //   放宽只解除**实线**这一条，盲区/激光/雷达判据照常生效。
+//   默认关闭(false)，避免导航临近转弯/切高速时把实线伪装成虚线发给 C3 导致越实线变道。
 // -----------------------------
-var solid_relax_en = true
+var solid_relax_en = false
 var solid_relax_margin_m = 15f   // (已废弃，仅保留兼容旧 prefs)
 var fork_chain_dist_m = 500      // 连续岔路判定：下一步岔路距离的上限
 // "临匝道放宽"窗口 = 进匝道距离(fork_dist_h / fork_dist_l) + **本偏移量**(m)。
