@@ -23,8 +23,10 @@ function frame(ls,extra={},objects=obs,curves){
   now+=650;
   return V.fuse({...state,...extra,vision:{stamp:now,lines:ls,rgb:true,d:{stamp:now,objects,curves,ms:55}}},now);
 }
-assert.equal(frame(lines).cars[0].kind,undefined);
-assert.equal(frame(lines).cars[0].kind,'truck');
+// High-confidence truck (0.82 >= 0.58) confirms immediately on frame 1;
+// moderate-confidence truck (0.45) requires 2 hits within sliding window.
+assert.equal(frame(lines,{},[184,188,232,231,.45,7]).cars[0].kind,undefined);
+assert.equal(frame(lines,{},[184,188,232,231,.45,7]).cars[0].kind,'truck');
 assert.equal(frame([]).laneCount,2);
 assert.equal(frame(lines).laneCount,2);
 const s=frame(lines);
@@ -56,7 +58,7 @@ for(const file of process.argv.slice(2)){
   console.log(file,frames.length,counts,kinds,{secondary,fused,ped},'3 lanes, middle (synthetic 2 lane baseline)',corrected);
 }
 console.log('SR vision tests passed');
-const person=[75,160,105,258,.63,0];
+const person=[75,160,105,258,.42,0];
 V.reset();
 frame([],{},person);
 assert.deepEqual(V.directions(now),[]);

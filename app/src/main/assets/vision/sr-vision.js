@@ -8,7 +8,9 @@ function boxes(raw){
   for(let i=0;i+5<raw.length;i+=6){
     const [l,t,r,b,p,id]=raw.slice(i,i+6), kind=classes[id];
     const w=r-l,h=b-t;
-    if(!kind || p<(kind==="bus" ? .56 : kind==="truck" ? .46 : .35) || w<8 || h<10 || b<150)continue;
+    const minP=kind==="bus"?.44:kind==="truck"?.36:.30;
+    const minW=kind==="person"?5:7;
+    if(!kind || p<minP || w<minW || h<9 || b<145)continue;
     if(out.some(o=>{
       if((kind==='person')!==(o.kind==='person'))return false;
       const a=Math.max(0,Math.min(r,o.r)-Math.max(l,o.l))*Math.max(0,Math.min(b,o.b)-Math.max(t,o.t));
@@ -62,20 +64,20 @@ function match(cars,det,rgb){
     const z=(c.dRel>0?c.dRel:c.z)+1.5;
     if(!(c.z>0 && z>=3 && z<57 && isFinite(c.x)) || c.id==null)continue;
     for(const o of det){
-      if(o.kind==="person"||o.l<2||o.r>414||o.b>414)continue;
+      if(o.kind==="person"||o.w<6)continue;
       const w=f*({car:1.85,truck:2.4,bus:2.5,motorcycle:.8,bicycle:.65}[o.kind])/z;
-      const dx=Math.abs(o.x-208-c.x*f/z)/Math.max(13,w*.63);
-      const dy=Math.abs(o.b-(rgb?186:177)-(rgb?1.60:1)*1.4*f/z)/42;
+      const dx=Math.abs(o.x-208-c.x*f/z)/Math.max(15,w*.72);
+      const dy=Math.abs(o.b-(rgb?186:177)-(rgb?1.60:1)*1.4*f/z)/46;
       const dw=Math.abs(Math.log(o.w/w));
-      if(dx>1 || dy>1.5 || dw>.68)continue;
-      pairs.push({id:c.id,o,cost:dx+.55*dy+dw-.35*o.p});
+      if(dx>1.25 || dy>1.75 || dw>.82)continue;
+      pairs.push({id:c.id,o,cost:dx+.50*dy+dw-.35*o.p});
     }
   }
   pairs.sort((a,b)=>a.cost-b.cost);
   const chosen=new Map(),used=new Set();
   for(const p of pairs){
-    if(chosen.has(p.id)||used.has(p.o)||p.cost>1.35)continue;
-    if(pairs.some(q=>q!==p && (q.id===p.id||q.o===p.o) && q.cost<p.cost+.16))continue;
+    if(chosen.has(p.id)||used.has(p.o)||p.cost>1.60)continue;
+    if(pairs.some(q=>q!==p && (q.id===p.id||q.o===p.o) && q.cost<p.cost+.12))continue;
     chosen.set(p.id,p.o); used.add(p.o);
   }
   return chosen;
@@ -116,14 +118,14 @@ function estPos(o,rgb){
 function updatePeople(det,d,rgb){
   const riders=det.filter(o=>o.kind==='motorcycle'||o.kind==='bicycle');
   const previous=d.stamp-peopleStamp<=3000?people:[];
-  people=det.filter(o=>o.kind==='person' && o.p>=.45 && o.h>=(rgb?1.6:1.15)*o.w &&
+  people=det.filter(o=>o.kind==='person' && o.p>=.35 && o.h>=(rgb?1.25:1.0)*o.w &&
     !riders.some(r=>Math.abs(o.x-r.x)<r.w*.65 && o.b>r.t && o.b<r.b+10))
     .map(o=>{
       const prior=previous.find(q=>Math.abs(q.x-o.x)<96 && Math.abs(q.b-o.b)<64);
       // COCO person includes riders. Use a generic label for uncertain silhouettes.
       const upright=o.h/o.w>(rgb?3.4:2.4);
       const pos=estPos(o,rgb);
-      return {...o,x3d:pos.x,z3d:pos.z,upright,valid:o.p>=.64 || !!prior,walkingShape:upright && prior && prior.upright};
+      return {...o,x3d:pos.x,z3d:pos.z,upright,valid:o.p>=.48 || !!prior,walkingShape:upright && prior && prior.upright};
     });
   peopleStamp=d.stamp;
 }
@@ -133,7 +135,7 @@ function updateVisualActors(det,matched,d,rgb){
   const nowStamp=d.stamp;
   const freshPeople=[];
   for(const p of people){
-    if(p.valid || (p.p>=.50 && p.h/p.w>=(rgb?2.4:1.7))){
+    if(p.valid || (p.p>=.38 && p.h/p.w>=(rgb?1.8:1.35))){
       const actor={kind:'person',x:p.x3d,z:p.z3d,p:p.p,stamp:nowStamp};
       freshPeople.push(actor);
       out.push(actor);
@@ -145,17 +147,27 @@ function updateVisualActors(det,matched,d,rgb){
   for(const f of freshPeople)personLocks.push(f);
   for(const o of det){
     if(matchedSet.has(o) || o.kind==='person' || o.kind==='car')continue;
-    if((o.kind==='motorcycle'||o.kind==='bicycle') && o.p>=.40 && o.b>=170){
+    if((o.kind==='motorcycle'||o.kind==='bicycle') && o.p>=.32 && o.b>=158){
       const pos=estPos(o,rgb);
       out.push({kind:o.kind,x:pos.x,z:pos.z,p:o.p});
-    } else if((o.kind==='bus'||o.kind==='truck') && o.p>=.48 && o.b>=170){
+    } else if((o.kind==='bus'||o.kind==='truck') && o.p>=.38 && o.b>=158){
       const pos=estPos(o,rgb);
       // Never spawn a truck/bus right on top of a locked pedestrian
       if(!personLocks.some(l=>Math.abs(pos.x-l.x)<1.6 && Math.abs(pos.z-l.z)<5.0))
         out.push({kind:o.kind,x:pos.x,z:pos.z,p:o.p});
     }
   }
-  visualActors=out.slice(0,8);
+  // 渲染 C3 检出的雪糕桶 (cid=6 -> cone) 与施工路障/机械 (cid=8 -> barrier)
+  const rawCones=Array.isArray(d.cones)?d.cones:[];
+  for(let i=0;i+5<rawCones.length;i+=6){
+    const [l,t,r,b,p,cid]=rawCones.slice(i,i+6);
+    if(p<.38 || b<155)continue;
+    const pos=estPos({x:(l+r)/2,b},rgb);
+    const kind=(Math.round(cid)===8)?'barrier':'cone';
+    if(!out.some(a=>(a.kind==='cone'||a.kind==='barrier') && Math.abs(a.x-pos.x)<.7 && Math.abs(a.z-pos.z)<1.6))
+      out.push({kind,x:pos.x,z:pos.z,p});
+  }
+  visualActors=out.slice(0,14);
   visualActorsStamp=nowStamp;
 }
 function getVisualActors(now){
@@ -193,9 +205,10 @@ function drawPeople(ctx,w,h,now){
   }
   ctx.restore();
 }
-let voteStamp,last,mode,seen,streak,hold,tracks,info;
+let voteStamp,last,mode,seen,streak,hold,tracks,info,st={active:false,src:'none',lane:false,veh:false,cone:false,lstr:false};
 function reset(){
   people=[];peopleStamp=visualActorsStamp=voteStamp=last=seen=0;visualActors=[];personLocks=[];streak=[];hold=null;tracks=new Map();info='等待 C3 前视画面';
+  st={active:false,src:'none',lane:false,veh:false,cone:false,lstr:false};
 }
 reset();
 function fuse(s,now){
@@ -207,8 +220,8 @@ function fuse(s,now){
       (s.nav && s.nav.active && s.nav.distM>=0 && s.nav.distM<75);
   const moving=s.ego && s.ego.vKph>4;
   if(lock){hold=null;streak=[];}
-  const fresh=d && now>=d.stamp && now-d.stamp<3000;
-  const neural=fresh && v.rgb && Array.isArray(d.curves) && Math.abs(v.stamp-d.stamp)<1500;
+  const fresh=d && now>=d.stamp && now-d.stamp<6000;
+  const neural=fresh && v.rgb && Array.isArray(d.curves) && Math.abs(v.stamp-d.stamp)<3500;
   const id=neural?d.stamp:v.stamp;
   last=v.stamp;
   if(id>voteStamp){
@@ -240,29 +253,40 @@ function fuse(s,now){
     const det=boxes(d.objects),matched=match(cars,det,v.rgb);
     updatePeople(det,d,v.rgb);
     updateVisualActors(det,matched,d,v.rgb);
+    const grp=k=>(k==='bicycle'||k==='motorcycle')?'bike':k;
     for(const [id,o] of matched){
       const c=cars.find(c=>c.id===id),prev=tracks.get(id);
-      const n=prev && prev.candidate===o.kind && prev.seen===previous ? prev.n+1:1;
-      const confirmed=n>=2?d.stamp:(prev && prev.confirmed);
-      const kind=n>=2?o.kind:(prev && d.stamp-confirmed<3500?prev.kind:null);
+      const sameGrp=prev && grp(prev.candidate)===grp(o.kind) && d.stamp-prev.time<=2800;
+      const n=sameGrp?prev.n+1:1;
+      const instant=o.p>=.58;
+      const confirmed=(instant||n>=2)?d.stamp:(prev && prev.confirmed);
+      const kind=(instant||n>=2)?o.kind:(prev && d.stamp-confirmed<3500?prev.kind:null);
       tracks.set(id,{candidate:o.kind,n,kind,confirmed,x:c.x,z:c.z,time:d.stamp,seen});
     }
-    for(const [id,t] of tracks)if(!matched.has(id))t.n=0;
-    info=(v.rgb?'全景':'中心灰度')+' · 目标 '+d.ms+' ms'+(d.curves?' · LSTR '+d.laneMs+' ms / '+d.curves.length+' 线':'')+' · '+(det.map(o=>names[o.kind]).join('、')||'未检出目标')+' · 匹配 '+matched.size;
-  } else if(!d)info='等待车型推理';
+    const srcTag=v.src==='egpu'?'外置显卡 eGPU ':v.src==='hybrid'?'三芯协同 ':v.src==='c3'?'C3-GPU ':v.src==='local_hi'?'本地全速 ':v.src==='local_eco'?'本地省算力 ':v.src==='lane_only'?'极端保虚实线 ':'本地均衡 ';
+    info=srcTag+(v.rgb?'全景':'中心灰度')+' · 目标 '+d.ms+' ms'+(d.curves?' · LSTR '+d.laneMs+' ms / '+d.curves.length+' 线':'')+' · '+(det.map(o=>names[o.kind]).join('、')||'未检出目标')+' · 匹配 '+matched.size;
+  } else if(!d)info=v.src==='lane_only'?'降级保虚实线（自动暂停车型识别）':'等待车型推理';
+  st={
+    active:true,
+    src:v.src||'local_mid',
+    lane:Array.isArray(v.lines),
+    veh:!!fresh && v.src!=='lane_only',
+    cone:!!(fresh && Array.isArray(d.cones)),
+    lstr:!!(fresh && Array.isArray(d.curves))
+  };
   if(s.cars)out.cars=cars.map(c=>{const t=tracks.get(c.id);return t && t.kind?{...c,kind:t.kind}:c;});
   return out;
 }
-root.SrVision={fromCurves,combine,directions,personLabel,drawPeople,getVisualActors,boxes,lanes,match,fuse,reset,summary:()=>info+' · '+(hold?'可见至少 '+hold.count+' 车道':'沿用原车道估计')};
+root.SrVision={fromCurves,combine,directions,personLabel,drawPeople,getVisualActors,boxes,lanes,match,fuse,reset,status:()=>st,summary:()=>info+' · '+(hold?'可见至少 '+hold.count+' 车道':'沿用原车道估计')};
 })(typeof window==='undefined'?module.exports:window);
 
 // Merge static primitives by material once per model. Local +Z is the rear bumper.
 (function(V){
 const templates={};
 function build(T,kind){
-  const parts=new Map(),person=kind==='person',bus=kind==='bus',bike=kind==='bicycle',small=bike||kind==='motorcycle';
-  const w=person ? 0.56 : small ? 0.62:2.36,L=person ? 0.56 : small?1.96:bus?9.4:6.6,H=person ? 1.72 : small?1.72:bus?3.15:3.1;
-  const back=person ? 0.28 : small ? 0.77:2.25,front=back-L,mid=(back+front)/2;
+  const parts=new Map(),person=kind==='person',cone=kind==='cone',barrier=kind==='barrier',bus=kind==='bus',bike=kind==='bicycle',small=bike||kind==='motorcycle';
+  const w=cone?.38:barrier?1.15:person ? 0.56 : small ? 0.62:2.36,L=cone?.38:barrier?.48:person ? 0.56 : small?1.96:bus?9.4:6.6,H=cone?.78:barrier?.92:person ? 1.72 : small?1.72:bus?3.15:3.1;
+  const back=cone?.19:barrier?.24:person ? 0.28 : small ? 0.77:2.25,front=back-L,mid=(back+front)/2;
   function add(key,g,x,y,z,rx=0,ry=0,rz=0){
     g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);
     if(g.index)g=g.toNonIndexed();
@@ -276,7 +300,19 @@ function build(T,kind){
     add('alloy',new T.CylinderGeometry(r*.58,r*.58,width+.018,16),x,r,z,0,0,Math.PI/2);
     add('trim',new T.CylinderGeometry(r*.29,r*.29,width+.03,10),x,r,z,0,0,Math.PI/2);
   }
-  if(person){
+  if(cone){
+    // 3D 交通雪糕桶：黑色橡胶底座 + 亮橙色锥体 + 白色反光环
+    box('rubber',0,.035,0,.38,.07,.38);
+    add('orange',new T.CylinderGeometry(.045,.155,.68,14),0,.41,0);
+    add('helmet',new T.CylinderGeometry(.082,.112,.14,14),0,.47,0);
+    box('bodyMat',0,.4,0,.01,.01,.01);
+  }else if(barrier){
+    // 3D 施工水马/路障：底部宽座 + 橙红主体 + 白色反光横条
+    box('rubber',0,.09,0,1.15,.18,.48);
+    box('orange',0,.52,0,1.08,.72,.34);
+    box('helmet',0,.62,0,1.10,.16,.36);
+    box('bodyMat',0,.5,0,.01,.01,.01);
+  }else if(person){
     // 3D standing/walking pedestrian silhouette (Tesla/ADS style)
     add('helmet',new T.SphereGeometry(.14,14,10),0,1.56,0);
     add('accent',new T.CylinderGeometry(.17,.14,.56,12),0,1.12,0);
@@ -343,9 +379,10 @@ function build(T,kind){
     box('plate',0,.69,back+.08,.52,.17,.028);
     for(const s of [-1,1])box('hlMat',s*.87,.87,front-.018,.44,.14,.055);
   }
-  const y=person ? 0.5 : small ? 0.78:bus?1.12:.68;
+  const noLight=person||cone||barrier;
+  const y=noLight ? 0.5 : small ? 0.78:bus?1.12:.68;
   for(const s of [-1,1]){
-    if(person){
+    if(noLight){
       box('tlMat',0,0,0,.001,.001,.001);
       box(s<0?'blLMat':'blRMat',0,0,0,.001,.001,.001);
     } else {
@@ -353,7 +390,7 @@ function build(T,kind){
       box(s<0?'blLMat':'blRMat',s*w*(small ? 0.25:.45),y+.13,back+.135,small ? 0.088:.18,.08,.046);
     }
   }
-  box('chmslMat',0,person ? 0 : small ? 0.85:H-.15,person ? 0 : back+.09,person ? .001 : small ? 0.14:.65,person ? .001 : .07,person ? .001 : .039);
+  box('chmslMat',0,noLight ? 0 : small ? 0.85:H-.15,noLight ? 0 : back+.09,noLight ? .001 : small ? 0.14:.65,noLight ? .001 : .07,noLight ? .001 : .039);
   const geos={};
   for(const [key,a] of parts){
     const g=geos[key]=new T.BufferGeometry();
@@ -365,7 +402,7 @@ function build(T,kind){
 V.create=function(T,kind,shadow,red,amber){
   const t=templates[kind]||(templates[kind]=build(T,kind));
   const m={root:new T.Group(),height:t.H,fadeMats:[]};
-  const colors={bodyMat:0x488ecc,rubber:0x141923,glass:0x1b3449,trim:0x354354,alloy:0xa7bbce,panel:0xe2edf3,accent:0x2ed6cd,helmet:0xf4f7fa,plate:0x1873c1,tlMat:0xe63042,blLMat:0xffab26,blRMat:0xffab26,chmslMat:0xff3032,hlMat:0xffffff};
+  const colors={bodyMat:0x488ecc,rubber:0x141923,glass:0x1b3449,trim:0x354354,alloy:0xa7bbce,panel:0xe2edf3,accent:0x2ed6cd,helmet:0xf4f7fa,orange:0xff621a,plate:0x1873c1,tlMat:0xe63042,blLMat:0xffab26,blRMat:0xffab26,chmslMat:0xff3032,hlMat:0xffffff};
   for(const key in t.geos){
     const light=key.endsWith('Mat')&&key!=='bodyMat',dynamic=key.startsWith('bl')||key==='chmslMat';
     const mat=m[key]=light?new T.MeshBasicMaterial({color:colors[key],transparent:dynamic,opacity:dynamic?0:1}):new T.MeshStandardMaterial({color:colors[key],roughness:key==='glass' ? 0.21:.54,metalness:.23});

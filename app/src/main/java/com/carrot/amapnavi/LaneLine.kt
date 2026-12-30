@@ -95,6 +95,8 @@ fun startLaneDetectInternal(
         var inferTimeMs = 0L
         var results: List<SegResult> = emptyList()
         var infer_flag = false
+        var c3VisionRetryMs = 0L
+        var roadHdRetryMs = 0L
 
         while (isActive) {
 
@@ -133,17 +135,99 @@ fun startLaneDetectInternal(
                 continue
             }
 
-            var rgb = lane_color
-            var url = if (rgb)
-                "http://$serverIp:8888/roadrgb.jpg"
-            else
-                "http://$serverIp:8888/roadgray.jpg"
-
             val t0 = System.currentTimeMillis()
+            var c3Handled = false
+            var c3FullSkip = false
+
+            // -------------------------
+            // App 优先策略：本机能跑满 4 模型时直接本地跑，并通知 C3 offload=0 让 C3 零负载休眠；
+            // 仅当本机持续吃力 (wantC3Lane==true) 时才请求 C3 /vision.json?want=lane 按需分担虚实线。
+            // -------------------------
+            val wantC3 = SrVision.wantC3Lane(t0)
+            if (wantC3 && lane_detect && lane_detect_enable > 0 && t0 >= c3VisionRetryMs) {
+                try {
+                    val vReq = Request.Builder().url("http://$serverIp:8888/vision.json?want=lane").get().build()
+                    client.newCall(vReq).execute().use { vRes ->
+                        when {
+                            vRes.code == 404 -> {
+                                c3VisionRetryMs = t0 + 30_000L
+                            }
+                            vRes.code == 503 -> {
+                                c3VisionRetryMs = t0 + 1_500L
+                            }
+                            vRes.isSuccessful -> {
+                                val body = vRes.body?.string()
+                                if (!body.isNullOrEmpty()) {
+                                    val json = org.json.JSONObject(body)
+                                    if (json.optBoolean("ready", false)) {
+                                        val isNew = SrVision.injectRemote(json, t0)
+                                        val hasLane = json.optBoolean("hasLane", false)
+                                        val hasDet = json.has("d") && json.optJSONObject("d") != null
+                                        if (hasLane) {
+                                            val lType = json.optInt("leftType", -1)
+                                            val rType = json.optInt("rightType", -1)
+                                            if (isNew) {
+                                                updateLaneTypeFiltered(lType, rType)
+                                                laneDetectResultSend()
+                                                inferTimeMs = json.optLong("laneMs", 0L)
+                                                inferPrevTimeMs = t0
+                                                laneDetectCnt++
+                                                if (laneDetectCnt >= 100) laneDetectCnt = 1
+                                            } else {
+                                                laneDetectResultSend()
+                                            }
+                                            lane_detect_valid = true
+                                            c3Handled = true
+                                            if (isNew) {
+                                                val lCn = when (left_lane_type) { 1 -> "实"; 0 -> "虚"; else -> "无" }
+                                                val rCn = when (right_lane_type) { 1 -> "实"; 0 -> "虚"; else -> "无" }
+                                                val tag = if (hasDet) "C3全托管" else "双芯协同"
+                                                withContext(Dispatchers.Main) {
+                                                    tvDevicIDRef?.get()?.text =
+                                                        "$tag 左->$lCn 右->$rCn 时间:${inferTimeMs}ms 次数:${laneDetectCnt}/${laneSendCnt}"
+                                                }
+                                            }
+                                        }
+                                        // 只有 C3 全托管(含d) 且不开视频预览时才跳过拉图；若 C3 只分担虚实线，继续拉高清图跑 VEHICLE+LSTR+CONE
+                                        if (c3Handled && hasDet && !(video_show && lane_show_enable > 0)) {
+                                            c3FullSkip = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    c3VisionRetryMs = t0 + 5_000L
+                }
+                if (c3FullSkip) {
+                    delay(200L)
+                    continue
+                }
+            }
+
+            var rgb = lane_color
+            var triedHd = rgb && (t0 >= roadHdRetryMs)
+            val offloadParam = if (wantC3) "?offload=1" else "?offload=0"
+            var url = when {
+                triedHd -> "http://$serverIp:8888/roadhd.jpg$offloadParam"
+                rgb -> "http://$serverIp:8888/roadrgb.jpg$offloadParam"
+                else -> "http://$serverIp:8888/roadgray.jpg$offloadParam"
+            }
 
             try {
                 var request = Request.Builder().url(url).get().build()
                 var response = client.newCall(request).execute()
+                if (triedHd && response.code == 404) {
+                    response.close()
+                    roadHdRetryMs = t0 + 60_000L
+                    triedHd = false
+                    url = "http://$serverIp:8888/roadrgb.jpg"
+                    request = Request.Builder().url(url).get().build()
+                    response = client.newCall(request).execute()
+                }
                 if (rgb && response.code == 404) {
                     response.close()
                     rgb = false
@@ -183,7 +267,7 @@ fun startLaneDetectInternal(
                         1 -> maxOf(baseInterval, 650)
                         else -> baseInterval
                     }
-                    if ((lane_detect && lane_detect_enable > 0) && infer_gap >= minInterval) {
+                    if (!c3Handled && (lane_detect && lane_detect_enable > 0) && infer_gap >= minInterval) {
                         try {
                             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
                             val detector = yolo ?: LaneDetect(appCtx).also { yolo = it }
@@ -199,6 +283,9 @@ fun startLaneDetectInternal(
                         } catch (e: Exception) {
                             Log.e("LaneDetect", "infer error", e)
                         }
+                    } else if (c3Handled && (lane_detect && lane_detect_enable > 0)) {
+                        // 三芯协同模式：C3 已分担虚实线，盒端零 LANE 负担直接喂高清图跑 VEHICLE + LSTR + CONE
+                        runCatching { SrVision.offer(appCtx, bitmap, emptyList(), t0, rgb) }.onFailure { Log.w("SrVision","Hybrid frame skipped",it) }
                     }
 
                     //val outBitmap = drawResultsWithLaneType(bitmap, results, inferTimeMs, activity, infer_flag)

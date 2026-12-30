@@ -26,7 +26,7 @@ class SrGpuService : Service() {
     }
     private val endpoint = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code !in 1..3 || getCallingUid()!=android.os.Process.myUid())
+            if (code !in 1..4 || getCallingUid()!=android.os.Process.myUid())
                 return super.onTransact(code,data,reply,flags)
             val region = SharedMemory.CREATOR.createFromParcel(data)
             val ok = try {
@@ -42,7 +42,7 @@ class SrGpuService : Service() {
 
 internal object SrGpu {
     enum class Model(val n:Int,val m:Int) {
-        LANE(42*3549,32*104*104), VEHICLE(48*6,48), LSTR(14,56)
+        LANE(42*3549,32*104*104), VEHICLE(48*6,48), LSTR(14,56), CONE(16*6,16)
     }
     private const val TAG="SrGpu"
     // Kernel compilation is CPU-heavy. Queue only the three one-time probes, never live frames.
@@ -148,8 +148,8 @@ internal object SrGpu {
         }
         @Synchronized fun call(remote:IBinder,input:FloatBuffer,output:(()->FloatBuffer)?,reference:(()->FloatArray)?):FloatBuffer? {
             if(state<0 || state==1)return null
-            if(state==0 && reference!=null) {
-                val ref=reference()
+            if(state==0 && (reference!=null || model==Model.CONE)) {
+                val ref=reference?.invoke()
                 buffer.clear()
                 buffer.put(input.duplicate().apply { rewind() })
                 state=1
@@ -157,7 +157,7 @@ internal object SrGpu {
                 warmup.execute {
                     try {
                         transact(remote)
-                        check(agrees(ref)) { "Output mismatch" }
+                        if (ref != null) check(agrees(ref)) { "Output mismatch" }
                         state=2
                         Log.i(TAG,"$model OpenCL ready 416")
                     } catch(e:Exception) { disable(e) }
@@ -179,8 +179,10 @@ internal object SrGpu {
             val ms=SystemClock.elapsedRealtime()-start
             // A costly frame can still be correct. Avoid doing the same work twice.
             // Back off the auxiliary networks first. Persistent stalls use CPU for 30 s.
-            if(ms>350)busyUntil=SystemClock.elapsedRealtime()+8000
-            slow=if(ms>450)slow+1 else 0
+            val busyThr = if (model == Model.CONE) 950L else 500L
+            val slowThr = if (model == Model.CONE) 1100L else 650L
+            if(ms>busyThr)busyUntil=SystemClock.elapsedRealtime()+8000
+            slow=if(ms>slowThr)slow+1 else 0
             if(slow>=5) {
                 retryAt=SystemClock.elapsedRealtime()+30000
                 slow=0

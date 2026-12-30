@@ -15,7 +15,8 @@ struct Spec { const char *file; int first, second; };
 constexpr Spec specs[] = {
     {"vision/lane.mnn",42*3549,32*104*104},
     {"vision/vehicle.mnn",48*6,48},
-    {"vision/lstr.mnn",14,56}
+    {"vision/lstr.mnn",14,56},
+    {"vision/cone.mnn",16*6,16}
 };
 struct Model {
     std::unique_ptr<Interpreter, decltype(&Interpreter::destroy)> net{nullptr, Interpreter::destroy};
@@ -65,12 +66,12 @@ struct Model {
         return true;
     }
 };
-std::unique_ptr<Model> models[3];
-std::mutex locks[3];
+std::unique_ptr<Model> models[4];
+std::mutex locks[4];
 }
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_carrot_amapnavi_SrGpuService_compute(JNIEnv* env,jobject,jobject assets,jint id,jobject memory,jstring path) {
-    if(id<0 || id>=3 || env->GetDirectBufferCapacity(memory)<pixels*sizeof(float)) return false;
+    if(id<0 || id>=4 || env->GetDirectBufferCapacity(memory)<pixels*sizeof(float)) return false;
     auto data=static_cast<float*>(env->GetDirectBufferAddress(memory));
     if(!data)return false;
     std::lock_guard<std::mutex> guard(locks[id]);
