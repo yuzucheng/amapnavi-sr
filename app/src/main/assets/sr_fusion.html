@@ -197,11 +197,29 @@
   .next-turn-pill.show { display: inline-flex; }
   .next-turn-tag { padding: 1px 6px; border-radius: 6px; background: rgba(16, 185, 129, 0.16); color: #10b981; font-size: 11px; font-weight: 800; flex-shrink: 0; }
 
-  /* ── Top-Right Column (Speed/Cruise Card + Camera Alert, zero overlap) ── */
+  /* ── Top-Right Column (Clock + Speed/Cruise Card + Camera Alert, zero overlap) ── */
   .top-right-col {
     position: absolute; right: 14px; top: calc(12px + var(--safe-top));
     display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
     z-index: 12; pointer-events: none;
+  }
+  .top-right-main {
+    display: flex; align-items: center; gap: 10px;
+    pointer-events: none;
+  }
+  .hud-clock {
+    pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 8px 14px; border-radius: 18px;
+    background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow);
+    color: var(--text); line-height: 1.05; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-clock .hc-time {
+    font-size: 24px; font-weight: 900; letter-spacing: -0.02em; color: var(--text);
+  }
+  .hud-clock .hc-date {
+    font-size: 10.5px; font-weight: 700; color: var(--muted); margin-top: 3px;
   }
   .cam-pill {
     position: relative; pointer-events: auto;
@@ -633,6 +651,25 @@
   body.theme-night .set-group {
     background: #142136; border-color: rgba(148, 163, 184, 0.14);
   }
+  .set-adv {
+    margin-top: 14px; border-radius: 14px; overflow: hidden;
+    background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.06);
+  }
+  body.theme-night .set-adv {
+    background: #142136; border-color: rgba(148, 163, 184, 0.14);
+  }
+  .set-adv-head {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; padding: 12px 16px; border: 0; background: transparent;
+    color: #475569; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left;
+  }
+  body.theme-night .set-adv-head { color: #94a3b8; }
+  .set-adv-head .adv-arrow { transition: transform .18s ease; font-size: 11px; opacity: .75; }
+  .set-adv.open .set-adv-head { border-bottom: 1px solid rgba(15, 23, 42, 0.06); }
+  body.theme-night .set-adv.open .set-adv-head { border-bottom-color: rgba(148, 163, 184, 0.12); }
+  .set-adv.open .set-adv-head .adv-arrow { transform: rotate(90deg); }
+  .set-adv-body { display: none; }
+  .set-adv.open .set-adv-body { display: block; }
   .set-row {
     display: flex; align-items: center; justify-content: space-between; gap: 14px;
     min-height: 54px; padding: 11px 16px;
@@ -813,10 +850,10 @@
   }
   .poi-act-btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
   .nav-ctrl-bar {
-    display: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    display: none; flex-wrap: wrap;
     margin: 7px -2px -2px; padding-top: 7px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    gap: 5px;
+    gap: 4px;
   }
   .nav-ctrl-bar::-webkit-scrollbar { display: none; }
   .nav-ctrl-bar.show { display: flex; }
@@ -917,6 +954,12 @@
       top: calc(var(--nav-h, 0px) + max(32px, var(--safe-top)) + 6px);
       align-items: flex-start; gap: 7px;
     }
+    body:not(.sr-split) .top-right-main { gap: 7px; }
+    body:not(.sr-split) .hud-clock {
+      order: 2; padding: 5px 10px; border-radius: 14px;
+    }
+    body:not(.sr-split) .hud-clock .hc-time { font-size: 14px; }
+    body:not(.sr-split) .hud-clock .hc-date { display: none; }
     body:not(.sr-split) .speed-card {
       padding: 7px 11px; border-radius: 18px; gap: 0;
     }
@@ -1021,6 +1064,10 @@
   .sr-split .cam-pill, .sr-split .next-turn-pill, .sr-split .road-pill { display:none !important; }
   .sr-split .adas-pill { top:10px; left:10px; right:auto; transform:none; font-size:11.5px; padding:4px 10px 4px 6px; max-width:44vw; }
   .sr-split .top-right-col { top:10px; right:10px; left:auto; align-items:flex-end; }
+  .sr-split .top-right-main { gap:6px; }
+  .sr-split .hud-clock { padding:5px 9px; border-radius:13px; }
+  .sr-split .hud-clock .hc-time { font-size:13.5px; }
+  .sr-split .hud-clock .hc-date { display:none; }
   .sr-split .speed-card { transform:scale(.90); transform-origin:top right; }
   .sr-split .sapa-card { left:10px; right:auto; top:auto !important; bottom:calc(62px + var(--safe-bottom)); width:124px; }
   .sr-split .sapa-card.expanded { width:246px; }
@@ -1129,6 +1176,7 @@
       <div class="nav-ctrl-bar" id="navCtrlBar">
         <button class="nc-btn blue" data-nav-ctl="native_view" title="切到高德原生 3D 导航视图">🗺 高德</button>
         <button class="nc-btn" data-nav-ctl="add_wp" title="顺路添加途经点">➕ 途经</button>
+        <button class="nc-btn" data-nav-ctl="parallel" title="切换主辅路或高架桥上下">🔀 主辅</button>
         <button class="nc-btn" data-nav-ctl="recalc" title="重新规划路线">↻ 重算</button>
         <button class="nc-btn" data-nav-ctl="voice" id="btnNavVoice" title="切换高德语音播报">🔊 语音</button>
         <button class="nc-btn danger" data-nav-ctl="stop" title="结束当前导航">✕ 退出</button>
@@ -1148,15 +1196,21 @@
   <!-- Pure-Icon Vision Compute & Active Model Status Capsule (zero text/letters) -->
   <div id="visionPill" style="display:none;position:absolute;left:50%;top:50px;transform:translateX(-50%);align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:rgba(12,18,28,.72);border:1px solid rgba(255,255,255,.12);box-shadow:0 4px 12px rgba(0,0,0,.35);pointer-events:none;z-index:12"></div>
 
-  <!-- Top-Right Column (Landscape) / Upper-Left Column (Portrait): Unified Speed + Cruise + Camera Alert -->
+  <!-- Top-Right Column (Landscape) / Upper-Left Column (Portrait): Clock + Unified Speed + Cruise + Camera Alert -->
   <div class="top-right-col" id="topRightCol">
-    <div class="speed-card">
-      <button class="limit-ring empty" id="limitRing" aria-label="查看限速来源和 C3 回传">--</button>
-      <div class="ego-speed-wrap">
-        <div class="ego-speed" id="egoSpeed">0</div>
-        <div class="ego-sub-row"><span class="gear-pill empty" id="gearPill">D</span><span class="ego-unit">KM/H</span></div>
+    <div class="top-right-main">
+      <div class="hud-clock" id="hudClock" aria-label="当前时间">
+        <span class="hc-time" id="hudClockTime">--:--</span>
+        <span class="hc-date" id="hudClockDate"></span>
       </div>
-      <div class="cruise-col" id="cruiseCol"><span id="cruiseTag">待机</span><b id="cruiseSpeed">--</b></div>
+      <div class="speed-card">
+        <button class="limit-ring empty" id="limitRing" aria-label="查看限速来源和 C3 回传">--</button>
+        <div class="ego-speed-wrap">
+          <div class="ego-speed" id="egoSpeed">0</div>
+          <div class="ego-sub-row"><span class="gear-pill empty" id="gearPill">D</span><span class="ego-unit">KM/H</span></div>
+        </div>
+        <div class="cruise-col" id="cruiseCol"><span id="cruiseTag">待机</span><b id="cruiseSpeed">--</b></div>
+      </div>
     </div>
     <!-- Speed camera / section speed pill -->
     <div class="cam-pill" id="camPill"></div>
@@ -1273,13 +1327,12 @@
       </div>
       <div class="set-nav-scroll" id="setNav"></div>
       <div class="set-side-foot">
-        <button class="set-nav-item" id="btnSideVer" data-nav-page="about"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.17</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
-        <button class="set-nav-item" id="btnLegacyUi"><span class="set-nav-l"><span class="set-nav-ico">↩</span><span>经典主界面</span></span></button>
+        <button class="set-nav-item" id="btnSideVer" data-nav-page="diag"><span class="set-nav-l"><span class="set-nav-ico">🏷️</span><span id="sideVerLabel">V1.5.29</span></span><span class="set-nav-badge" id="sideVerBadge" style="display:none;"></span></button>
       </div>
     </div>
     <div class="set-main">
       <div class="set-main-head">
-        <div><span class="set-main-title" id="setTitle">自动超车</span><span class="set-main-sub" id="setSub"></span></div>
+        <div><span class="set-main-title" id="setTitle">导航与路线</span><span class="set-main-sub" id="setSub"></span></div>
         <button class="sheet-close" data-close="menuModal">✕</button>
       </div>
       <div class="set-body" id="setBody"></div>
@@ -1513,8 +1566,8 @@
       var h1 = headings[Math.min(headings.length - 1, bi + 1)];
       var spanStep = (bi === 0 || bi === headings.length - 1) ? NAV_K_STEP : (2 * NAV_K_STEP);
       var dTh = wrapAng(h1 - h0);
-      if (Math.abs(dTh) > 0.55) { validM = Math.min(validM, bi * NAV_K_STEP); break; }
-      rawK[bi] = clamp(dTh / spanStep, -0.0095, 0.0095);
+      if (Math.abs(dTh) > 0.95) { validM = Math.min(validM, bi * NAV_K_STEP); break; }
+      rawK[bi] = clamp(dTh / spanStep, -0.024, 0.024);
     }
     var smK = new Float64Array(NAV_K_BINS);
     var validBins = Math.min(NAV_K_BINS, Math.floor(validM / NAV_K_STEP));
@@ -1640,10 +1693,10 @@
       var iMid = Math.max(0, last - 4);
       var dz0 = Math.max(1.0, pts[iPrev][0] - pts[iMid][0]);
       var sPrev = clamp((pts[iPrev][1] - pts[iMid][1]) / dz0, -0.65, 0.65);
-      kEst = clamp((sEnd - sPrev) / Math.max(4.0, (dz1 + dz0) * 0.5), -0.012, 0.012);
+      kEst = clamp((sEnd - sPrev) / Math.max(4.0, (dz1 + dz0) * 0.5), -0.025, 0.025);
     }
     var kUse = (typeof curvFallback === 'number' && isFinite(curvFallback) && Math.abs(curvFallback) > 0.0001)
-      ? lerp(kEst, clamp(curvFallback, -0.014, 0.014), 0.45)
+      ? lerp(kEst, clamp(curvFallback, -0.025, 0.025), 0.45)
       : kEst;
 
     var out = new Array(Z_SAMPLES.length), j = 0;
@@ -2664,8 +2717,8 @@
     }
     return {
       a0: clamp(A[0][3], -2.6, 2.6),
-      a1: clamp(A[1][3], -0.24, 0.24),
-      k: clamp(2.0 * A[2][3], -0.012, 0.012)
+      a1: clamp(A[1][3], -0.32, 0.32),
+      k: clamp(2.0 * A[2][3], -0.025, 0.025)
     };
   }
 
@@ -2704,7 +2757,7 @@
     var c3A0 = baseA0, c3A1 = smooth.roadA1, c3K = smooth.roadK || 0;
     var navK = smooth.navK || 0, nb = smooth.navBlend || 0;
     var navProf = smooth.navKProf, navValidM = smooth.navKValidM || 0;
-    var maxAng = 0.88; // smooth C-infinity cap (~50 deg) so tight turns never curl behind camera
+    var maxAng = 1.22; // smooth C-infinity cap (~70 deg) so sharp ramps bend naturally without curling behind camera
     function capAng(a) { return maxAng * Math.tanh(a / maxAng); }
     function navKAt(s) {
       if (!navProf || navValidM < 30) return navK;
@@ -2833,7 +2886,14 @@
         side = (tt === 'slight_right' || tt === 'fork_right' || tt === 'keep_right' || tt === 'right') ? 1 : -1;
       }
     }
-    var rampW = 4.6, throatLen = 48.0;
+    var bend = n.srAngle;
+    var hasRealBend = Number.isFinite(bend) && bend * side > 0.04;
+    var maxPhi = hasRealBend
+      ? side * clamp(Math.abs(bend), 0.14, 1.28)
+      : side * ((tt === 'keep_left' || tt === 'keep_right') ? 0.34 : 0.56);
+    var isKeepFork = (tt === 'keep_left' || tt === 'keep_right' || tt === 'fork_left' || tt === 'fork_right');
+    var rampW = isKeepFork ? 5.6 : 4.8;
+    var throatLen = (hasRealBend && Math.abs(maxPhi) > 0.48) ? 32.0 : 44.0;
     // True 1:1 distance inside 220m so ego drives naturally across the deceleration throat into the curved ramp!
     var splitZ = (dist <= 220) ? clamp(dist - 4, -50, 216) : (216 + (dist - 220) * 0.25);
     var startZ = splitZ - throatLen;
@@ -2841,10 +2901,7 @@
     function s5(x) { var c = clamp(x, 0, 1); return c * c * c * (c * (c * 6 - 15) + 10); }
     var uMax = 520, du = 2, uN = Math.round(uMax / du) + 1;
     var rs = new Float64Array(uN), drl = new Float64Array(uN), phi = new Float64Array(uN);
-    var maxPhi = side * ((tt === 'keep_left' || tt === 'keep_right') ? 0.34 : 0.56);
-    var bend=n.srAngle;
-    if(Number.isFinite(bend) && bend*side>.04) maxPhi=side*clamp(Math.abs(bend),.12,1.18);
-    var bendLength=clamp(65+Math.abs(maxPhi)*54,68,128);
+    var bendLength = clamp(38 + Math.abs(maxPhi) * 44, 40, 108);
     rs[0] = splitZ; drl[0] = side * (rampW * 0.5); phi[0] = 0;
     for (var i = 0; i < uN - 1; i++) {
       var u0 = i * du, uMid = u0 + du * 0.5, u1 = u0 + du;
@@ -2962,15 +3019,18 @@
     var stopZ = clamp(dist - 4, -52, 190);
     var lwRef = (typeof smooth !== 'undefined' && smooth && smooth.laneW) ? smooth.laneW : 3.55;
     var nRef = (typeof smooth !== 'undefined' && smooth && smooth.laneCount >= 1) ? smooth.laneCount : ((target && target.laneCount >= 1) ? target.laneCount : 3);
-    var halfCrossW = clamp(Math.max(9.0, nRef * lwRef), 9.0, 22.0);
+    var halfCrossW = clamp(nRef * lwRef, 7.0, 22.0);
     // A mapped light is a junction reference, not a surveyed stop line.
     if(sig && sig.mapped && !isRoundabout)stopZ=estimatedStop(dist,halfCrossW);
     var cwStart = stopZ + 1.2, cwEnd = stopZ + 4.4, crossW = isRoundabout ? 32.0 : (halfCrossW * 2.0);
+    var rawSkew = (isTurn && /^(left|right)$/.test(nav.turnType) && Number.isFinite(nav.srAngle) &&
+      nav.srAngle * (nav.turnType === 'left' ? -1 : 1) > 0.65 && Math.abs(nav.srAngle) < 2.45)
+      ? (1 / Math.tan(nav.srAngle)) : 0;
+    // 普通近 90° 十字路口(±15°内)归正为严格直角，避免微斜导致的错位观感；真实斜交岔路限幅 ±0.52
+    var cleanSkew = Math.abs(rawSkew) < 0.27 ? 0 : clamp(rawSkew, -0.52, 0.52);
     return {
       stopZ: stopZ, cwStart: cwStart, cwEnd: cwEnd, crossW: crossW, farZ: cwEnd + crossW,
-      skew:isTurn && /^(left|right)$/.test(nav.turnType) && Number.isFinite(nav.srAngle) &&
-        nav.srAngle*(nav.turnType==='left'?-1:1)>.65 && Math.abs(nav.srAngle)<2.45 ?
-        clamp(1/Math.tan(nav.srAngle),-.84,.84) : 0,
+      skew: cleanSkew,
       sig: sig, distM: dist, isRoundabout: isRoundabout,
       turnType: isTurn ? nav.turnType : 'straight'
     };
@@ -3003,18 +3063,24 @@
       var egoFromLeft = clamp(-lOff, road.lw * 0.5, Math.max(road.lw * 0.5, halfCW - road.lw * 0.5));
       var exitS = inter.cwEnd + halfCW + egoFromLeft;
       var exitL = lOff - 8.5;
-      var radius = Math.max(2.6, Math.min(exitS - s0, startLat - exitL));
-      pushBezier([s0, startLat], [exitS - radius * 0.448, startLat], [exitS, exitL + radius * 0.448], [exitS, exitL], 54);
+      var dS = Math.max(2.6, exitS - s0), dL = Math.max(2.6, startLat - exitL);
+      var R = Math.min(dS, dL), k = R * 0.55228;
+      var arcS0 = exitS - R, arcL1 = startLat - R;
+      if (arcS0 > s0 + 0.05) pushLine([s0, startLat], [arcS0, startLat], 6);
+      pushBezier([arcS0, startLat], [arcS0 + k, startLat], [exitS, arcL1 + k], [exitS, arcL1], 48);
+      if (arcL1 > exitL + 0.05) pushLine([exitS, arcL1], [exitS, exitL], 6);
       pushLine([exitS, exitL], [exitS, exitL - 480.0], 42);
     } else if (tt === 'right') {
       var halfCWR = inter.crossW * 0.5;
       var egoFromLeftR = clamp(-lOff, road.lw * 0.5, Math.max(road.lw * 0.5, halfCWR - road.lw * 0.5));
       var exitS = inter.cwEnd + halfCWR - egoFromLeftR;
       var exitL = rOff + 8.5;
-      var minSpanR = Math.max(3.2, Math.min(exitS - s0, exitL - startLat));
-      var reach = clamp(minSpanR * 0.448, 2.6, Math.max(2.6, minSpanR * 0.62));
-      // Tangents align with the selected inbound lane and the outbound carriageway (0m seam offset for all lanes).
-      pushBezier([s0, startLat], [exitS - reach, startLat], [exitS, exitL - reach], [exitS, exitL], 54);
+      var dSR = Math.max(2.6, exitS - s0), dLR = Math.max(2.6, exitL - startLat);
+      var RR = Math.min(dSR, dLR), kR = RR * 0.55228;
+      var arcS0R = exitS - RR, arcL1R = startLat + RR;
+      if (arcS0R > s0 + 0.05) pushLine([s0, startLat], [arcS0R, startLat], 6);
+      pushBezier([arcS0R, startLat], [arcS0R + kR, startLat], [exitS, arcL1R - kR], [exitS, arcL1R], 48);
+      if (arcL1R < exitL - 0.05) pushLine([exitS, arcL1R], [exitS, exitL], 6);
       pushLine([exitS, exitL], [exitS, exitL + 480.0], 42);
     } else if (tt === 'sharp_left') {
       var exitS = inter.cwEnd + inter.crossW * 0.62;
@@ -3789,16 +3855,19 @@
       } else if(seam>0) return;
       smooth.turnDist=0;
       var outgoing=joinExitRoad(buildRoadGeometry(nextInter),seam);
-      // Clip strictly to the outgoing carriageway corridor while the junction is visible
-      // so the oncoming cross-street half is NEVER sliced by terrain or misaligned edges.
+      // 沿 outgoing 真实曲率多点采样裁剪包络，杜绝换道或带弯出口被直线梯形切片
       if(seam>-22){
-        var pad=0.55+smoothstep((-seam-6)/16)*34;
+        var pad=0.65+smoothstep((-seam-6)/16)*34;
         var clL=outgoing.leftOff-pad, clR=outgoing.rightOff+pad;
-        var corners=[project(clL,seam,0,frame),project(clR,seam,0,frame),
-                     project(clR,280,0,frame),project(clL,280,0,frame)];
-        if(corners.every(Boolean)){
+        var cLeft=[], cRight=[];
+        for(var cz=Math.max(-18,seam);cz<=280;cz+=cz<70?10:35){
+          var pl=outgoing.proj(cz,clL,0,frame), pr=outgoing.proj(cz,clR,0,frame);
+          if(pl && pr){ cLeft.push(pl); cRight.push(pr); }
+        }
+        if(cLeft.length>=2){
           ctx.beginPath();
-          for(var i=0;i<4;i++)ctx.lineTo(corners[i].x,corners[i].y);
+          for(var ci=0;ci<cLeft.length;ci++)ctx.lineTo(cLeft[ci].x,cLeft[ci].y);
+          for(var ci=cRight.length-1;ci>=0;ci--)ctx.lineTo(cRight[ci].x,cRight[ci].y);
           ctx.closePath();ctx.clip();
         }
       } else {
@@ -4368,16 +4437,27 @@
       }
       var crossFill = mapReady ? (isNight ? 'rgba(28, 40, 56, 0.84)' : 'rgba(84, 95, 109, 0.84)') : pal.asphaltDark;
       var boxL = lOff, boxR = rOff;
-      // Cross-street asphalt (compact 8-strip span on Android WebView for 10x faster intersection rendering!)
+      // 严格按 [左支路 | 中心路口盒 | 右支路] 三段切分，确保斜交折点精准落在 boxL / boxR 边界零错缝
       var mainShade = mapReady ? (isNight ? 'rgba(36, 50, 69, 0.80)' : 'rgba(96, 107, 121, 0.84)') : pal.asphalt;
-      var csExt = hasBridge ? 220 : 520, csL0 = boxL - csExt, csR0 = boxR + csExt, csStep = hasBridge ? 55 : 14;
-      for (var cx0 = csL0; cx0 < csR0; cx0 += csStep) {
-        var cx1 = Math.min(csR0, cx0 + csStep + 0.15);
-        drawPoly([
-          crossPoint(inter.cwEnd, cx0, -0.02, cam), crossPoint(inter.cwEnd, cx1, -0.02, cam),
-          crossPoint(inter.farZ, cx1, -0.02, cam), crossPoint(inter.farZ, cx0, -0.02, cam)
-        ], mainShade);
+      var csExt = hasBridge ? 220 : 520;
+      function emitCrossSpan(lA, lB, step) {
+        for (var cx0 = lA; cx0 < lB - 0.01; cx0 += step) {
+          var cx1 = Math.min(lB, cx0 + step + 0.08);
+          drawPoly([
+            crossPoint(inter.cwEnd, cx0, -0.02, cam), crossPoint(inter.cwEnd, cx1, -0.02, cam),
+            crossPoint(inter.farZ, cx1, -0.02, cam), crossPoint(inter.farZ, cx0, -0.02, cam)
+          ], mainShade);
+        }
       }
+      var nearStep = hasBridge ? 16 : 10, farStep = hasBridge ? 55 : 18;
+      emitCrossSpan(boxL - csExt, boxL - 48, farStep);
+      emitCrossSpan(boxL - 48, boxL, nearStep);
+      drawPoly([
+        crossPoint(inter.cwEnd, boxL, -0.02, cam), crossPoint(inter.cwEnd, boxR, -0.02, cam),
+        crossPoint(inter.farZ, boxR, -0.02, cam), crossPoint(inter.farZ, boxL, -0.02, cam)
+      ], mainShade);
+      emitCrossSpan(boxR, boxR + 48, nearStep);
+      emitCrossSpan(boxR + 48, boxR + csExt, farStep);
 
       // Rounded-corner fillet aprons at all 4 intersection corners (smooth curved curbs!)
       var filR = 4.6, filSteps = hasBridge ? 4 : 6;
@@ -7423,23 +7503,34 @@
     app_overtake: true, app_road_overtake: true, return_to_lane: true, overtake_mode: 2,
     app_lidar_self_check: true, app_thresh_follow_cp: true, overtake_block_on_blocked_lane: true,
     overtake_block_on_suggest_lane: true, overtake_reverse_cooldown_s: 20,
-    lidar_front_dist_m: 5, lidar_rear_dist_m: 10, lidar_front_vrel_time_s: 4, lidar_rear_vrel_time_s: 4,
-    app_navi: false, app_road_navi: false, navi_v2: false, nav_mode: 2,
+    lidar_front_dist_mode: 0, lidar_front_dist_m: 5, lidar_front_time_s: 1.2,
+    lidar_rear_dist_mode: 0, lidar_rear_dist_m: 10, lidar_rear_time_s: 1.5,
+    lidar_front_vrel_time_s: 4, lidar_rear_vrel_time_s: 4,
+    app_navi: false, app_road_navi: false, navi_v2: true, nav_mode: 2, nav_turn: false,
     suggest_lane_en: false, dis_lane_en: false, keep_left_en: false, keep_right_en: false,
-    navi_speak: true, navi_blind_dec_speed: false, ramp_slowdown_en: true, ramp_slowdown_left_fork_en: false,
+    navi_speak: true, navi_speak_first: true, navi_blind_dec_speed: false,
+    last_lane_suppress_en: true, road_median: true, road_right_first: true,
+    ramp_slowdown_en: true, ramp_slowdown_left_fork_en: false,
     navi_min_speed: 20, atc_dist_h: 2000, atc_dist_l: 500, fork_dist_h: 80, fork_dist_l: 30,
-    ramp_slowdown_dist_h: 400, ramp_slowdown_speed_h: 60, ramp_slowdown_speed_l: 45,
+    ramp_slowdown_dist_h: 400, ramp_slowdown_dist_l: 200,
+    ramp_slowdown_speed_h: 60, ramp_slowdown_speed_l: 45, ramp_hold_time: 6,
     road_limit_offset: 0, offset_highway: 20, offset_road: 15, min_speed_limit: 30, max_speed_limit: 130,
-    road_speed_limit_percent: 0, tunnel_dec_speed: true, smooth_speed_limit: false,
+    road_speed_limit_kph: 0, road_speed_limit_percent: 0,
+    station_dist_offset: 0, station_speed: 0, station_keep_time: 15,
+    tunnel_dec_speed: true, smooth_speed_limit: false,
     navi_traffic_assist: false, cp_traffic_assist: false, redlight_traffic_assist: false,
-    navi_traffic_assist_time: 10, vision_lane_mode: 1,
+    red_light_min_speed_limit: 1, cp_min_speed_limit: 20, navi_traffic_assist_time: 10,
+    vision_lane_mode: 1,
     app_speak: false, app_log: true, drive_log_en: true, lane_detect: true, lane_color: true, lane_type_publish_en: true,
     c3_ip: '', c3_connected: false,
     amap_android_key: '', amap_android_pkg: 'com.carrot.amapnavi.community', amap_android_sha1: '',
     amap_sdk_avoid_congestion: true, amap_sdk_avoid_highway: false, amap_sdk_avoid_cost: false,
     amap_sdk_prioritise_highway: false, amap_sdk_inner_voice: true, amap_sdk_emulator_speed: 75,
-    amap_js_key: rawKey, amap_js_sec: rawSec, amap_web_key: '', amap_web_route: true,
-    app_version: '1.5.17', app_version_code: 58,
+    amap_sdk_broadcast_mode: 2, amap_sdk_camera_broadcast: true, amap_sdk_traffic_broadcast: true,
+    amap_sdk_traffic_signal: true, amap_sdk_multi_route: true, amap_sdk_navi_view_mode: 0,
+    amap_sdk_auto_zoom: true, amap_sdk_real_cross: true, amap_sdk_camera_bubble: true,
+    amap_sdk_traffic_layer: true, amap_sdk_night_mode: 0, amap_sdk_screen_bright: true,
+    app_version: '1.5.29', app_version_code: 77,
     sim_running: false, sim_mode: 'off', sim_stage: '未运行', is_highway: false
   };
 
@@ -7480,164 +7571,148 @@
   }
 
   var MENU_TREE = [
-    { grp: '内置导航', items: [
-      { id: 'amap_native', ico: '🗺️', label: '高德导航设置' }
+    { grp: '导航与智驾', items: [
+      { id: 'nav', ico: '🗺️', label: '导航与路线' },
+      { id: 'drive', ico: '🧭', label: '领航与超车' },
+      { id: 'speed', ico: '🚦', label: '限速与红灯' }
     ]},
-    { grp: '智驾控制', items: [
-      { id: 'overtake', ico: '⚡', label: '自动超车', children: [
-        { id: 'overtake_basic', label: '常规开关与模式' },
-        { id: 'overtake_lidar', label: '雷达安全阈值' }
-      ]},
-      { id: 'navi', ico: '🧭', label: '车道领航', children: [
-        { id: 'navi_basic', label: '领航开关与策略' },
-        { id: 'navi_ramp', label: '变道与匝道减速' }
-      ]},
-      { id: 'speed', ico: '🚦', label: '限速与红灯', children: [
-        { id: 'speed_limit', label: '道路限速与偏移' },
-        { id: 'speed_redlight', label: '红灯辅助停车' }
-      ]}
-    ]},
-    { grp: '画面与连接', items: [
-      { id: 'display', ico: '🎨', label: '外观与画面' },
-      { id: 'connect', ico: '📡', label: '设备与密钥' },
-      { id: 'diag', ico: '📊', label: '实时诊断' },
-      { id: 'about', ico: '⬆️', label: '版本与更新' }
+    { grp: '视觉与设备', items: [
+      { id: 'display', ico: '🎨', label: '画面与视觉' },
+      { id: 'connect', ico: '📡', label: '连接与密钥' },
+      { id: 'diag', ico: '🛠️', label: '诊断与更新' }
     ]}
   ];
 
-  var expandedGroups = { overtake: true };
-  var activePage = 'overtake_basic';
+  var openAdv = {};
+  var activePage = 'nav';
   var searchQuery = '';
   var modalRefreshTimer = null;
 
   var PAGE_META = {
-    overtake_basic: { title: '自动超车 · 常规开关与模式', sections: [
-      { sec: '常规', rows: [
-        { t: 'sw', k: 'app_overtake', name: '高速自动超车', desc: '高速或快速路遇慢车时自动变道超越' },
-        { t: 'sw', k: 'app_road_overtake', name: '公路自动超车', desc: '普通道路遇慢车时允许自动变道超越' },
-        { t: 'sw', k: 'return_to_lane', name: '超车后自动返回', desc: '高速超越慢车后安全驶回原车道' },
-        { t: 'sel', k: 'overtake_mode', name: '超车风格', desc: '控制超车触发积极度与跟车容忍时长', opts: [[1, '激进'], [2, '标准'], [3, '保守']] },
-        { t: 'step', k: 'overtake_reverse_cooldown_s', name: '反向变道冷却', desc: '连续反方向超车的最短等待间隔', step: 5, min: 0, max: 120, unit: 's' }
-      ]},
-      { sec: '安全保护', rows: [
-        { t: 'sw', k: 'overtake_block_on_blocked_lane', name: '禁止向不可通行车道超车', desc: '导航提示前方车道受阻/禁行时屏蔽超车' },
-        { t: 'sw', k: 'overtake_block_on_suggest_lane', name: '禁止偏离推荐车道超车', desc: '已有明确推荐车道时不向非推荐车道超车' },
-        { t: 'sw', k: 'app_lidar_self_check', name: '侧向激光雷达自检', desc: '检测到侧向雷达离线或异常时自动保守处理' },
-        { t: 'sw', k: 'app_thresh_follow_cp', name: '阈值跟随 C3 参数', desc: '与 CarrotPilot 车机参数联动同步安全余量' }
-      ]}
-    ]},
-    overtake_lidar: { title: '自动超车 · 雷达安全阈值', sections: [
-      { sec: '侧方距离阈值', rows: [
-        { t: 'step', k: 'lidar_front_dist_m', name: '侧前方最小安全距离', desc: '邻道前车近于此距离时禁止变道', step: 0.5, min: 1, max: 50, unit: 'm', dec: 1 },
-        { t: 'step', k: 'lidar_rear_dist_m', name: '侧后方最小安全距离', desc: '邻道后车近于此距离时禁止变道', step: 1, min: 1, max: 50, unit: 'm', dec: 1 }
-      ]},
-      { sec: '相对速度外推时距', rows: [
-        { t: 'step', k: 'lidar_front_vrel_time_s', name: '侧前方相对速度时距', desc: '按相对接近速度外推前方安全余量（0 为关闭）', step: 0.5, min: 0, max: 8, unit: 's', dec: 1 },
-        { t: 'step', k: 'lidar_rear_vrel_time_s', name: '侧后方相对速度时距', desc: '防止后方快车高速逼近时抢道变道', step: 0.5, min: 0, max: 8, unit: 's', dec: 1 }
-      ]}
-    ]},
-    amap_native: { title: '高德地图 · 原生导航设置', footerBtns: true, sections: [
+    nav: { title: '导航与路线', sections: [
       { sec: '算路策略（修改后实时重算）', rows: [
         { t: 'sw', k: 'amap_sdk_avoid_congestion', name: '躲避拥堵', desc: '实时结合高德路况避开严重拥堵路段' },
-        { t: 'sw', k: 'amap_sdk_avoid_highway', name: '不走高速', desc: '避开高速公路与城市封闭快速路（与高速优先互斥）' },
-        { t: 'sw', k: 'amap_sdk_avoid_cost', name: '避免收费', desc: '尽量规划不收过路费的道路' },
         { t: 'sw', k: 'amap_sdk_prioritise_highway', name: '高速优先', desc: '优先选择高速公路（适合开启高速领航 NOA）' },
+        { t: 'sw', k: 'amap_sdk_avoid_highway', name: '不走高速', desc: '避开高速公路与封闭快速路（与高速优先互斥）' },
+        { t: 'sw', k: 'amap_sdk_avoid_cost', name: '避免收费', desc: '尽量规划不收过路费的道路' },
         { t: 'sw', k: 'amap_sdk_multi_route', name: '导航中多路线备选', desc: '行驶中同时提供更优备选路线切换' }
       ]},
-      { sec: '高德语音播报与电子眼', rows: [
+      { sec: '语音播报与电子眼', rows: [
         { t: 'sw', k: 'amap_sdk_inner_voice', name: '高德内置语音播报', desc: '开启后自动播报转向、电子眼、限速与偏航提示' },
         { t: 'sel', k: 'amap_sdk_broadcast_mode', name: '播报详细程度', desc: '控制高德原生语音播报频率（老司机可用简洁模式）', opts: [[2, '详细播报'], [1, '简洁播报'], [3, '静音']] },
         { t: 'sw', k: 'amap_sdk_camera_broadcast', name: '电子眼与测速播报', desc: '提前播报限速拍照、闯红灯、区间测速摄像头' },
         { t: 'sw', k: 'amap_sdk_traffic_broadcast', name: '前方路况播报', desc: '自动播报前方拥堵、施工与事故路况' },
-        { t: 'sw', k: 'amap_sdk_traffic_signal', name: '红绿灯倒计时', desc: '开启高德云端路口红绿灯倒计时同步' }
+        { t: 'sw', k: 'amap_sdk_traffic_signal', name: '红绿灯倒计时', desc: '开启高德云端路口红绿灯倒计时同步' },
+        { t: 'sw', k: 'app_speak', name: '系统全局语音播报', desc: '播报智驾限速变化与关键系统提示' }
       ]},
-      { sec: '原生高德 3D 导航视图（点击「高德视图」生效）', rows: [
+      { sec: '高级参数 · 地图视图与模拟导航', adv: 'nav_view', rows: [
         { t: 'sel', k: 'amap_sdk_navi_view_mode', name: '地图视角方向', desc: '切换 3D 车头向上跟随或 2D 正北向上', opts: [[0, '3D 车头向上'], [1, '2D 正北向上']] },
         { t: 'sel', k: 'amap_sdk_night_mode', name: '独立高德界面日夜模式', desc: '分屏地图跟随 SR 日夜模式，此项只控制独立导航界面', opts: [[0, '自动日夜'], [1, '始终白天'], [2, '始终夜间']] },
         { t: 'sw', k: 'amap_sdk_auto_zoom', name: '自动比例尺缩放', desc: '按车速与临近路口自动拉近或拉远地图视野' },
         { t: 'sw', k: 'amap_sdk_real_cross', name: '实景路口放大图', desc: '复杂立交与高速出口弹出高德实景放大指引图' },
         { t: 'sw', k: 'amap_sdk_camera_bubble', name: '电子眼气泡显示', desc: '在原生地图上标注电子眼图标与剩余距离' },
         { t: 'sw', k: 'amap_sdk_traffic_layer', name: '实时路况图层', desc: '在原生地图路线与周边道路显示红黄绿实时路况' },
-        { t: 'sw', k: 'amap_sdk_screen_bright', name: '导航中屏幕常亮', desc: '防止导航过程中手机/车机自动熄屏' }
-      ]},
-      { sec: '模拟导航', rows: [
+        { t: 'sw', k: 'amap_sdk_screen_bright', name: '导航中屏幕常亮', desc: '防止导航过程中手机/车机自动熄屏' },
         { t: 'step', k: 'amap_sdk_emulator_speed', name: '模拟导航默认车速', desc: '在手机/车机上测试模拟导航时的巡航速度', step: 5, min: 30, max: 120, unit: 'km/h' }
       ]}
     ]},
-    navi_basic: { title: '车道领航 · 领航开关与策略', sections: [
-      { sec: '领航核心', rows: [
+    drive: { title: '领航与超车', sections: [
+      { sec: '车道领航', rows: [
         { t: 'sw', k: 'app_navi', name: '高速车道领航', desc: '根据高德导航自动提前并线进入出口/分岔车道' },
         { t: 'sw', k: 'app_road_navi', name: '公路车道领航', desc: '城区与普通公路按推荐车道自动引导变道' },
-        { t: 'sw', k: 'navi_v2', name: '启用 Navi v2 协议 (7714)', desc: '开启后走 7714 二进制导航链路，关闭则兼容旧 7706' },
         { t: 'sel', k: 'nav_mode', name: '领航变道风格', desc: '影响领航并线时机与间距要求', opts: [[1, '激进'], [2, '标准'], [3, '保守']] },
-        { t: 'step', k: 'navi_min_speed', name: '领航最低车速', desc: '低于此车速时不主动触发领航变道', step: 5, min: 0, max: 120, unit: 'km/h' }
-      ]},
-      { sec: '车道偏好与提示', rows: [
-        ...(/Android/i.test(navigator.userAgent)?[{t:'sw', k:'nav_turn', name:'导航转弯打灯', desc:'仅在领航及转向条件满足时向 C3 请求打灯'}]:[]),
         { t: 'sw', k: 'suggest_lane_en', name: '自动变道至推荐车道', desc: '优先向高德标绿的推荐车道靠拢' },
         { t: 'sw', k: 'dis_lane_en', name: '避开不可通行车道', desc: '当前车道出现禁行/断头标识时提前变道' },
-        { t: 'sw', k: 'keep_left_en', name: '偏好靠左行驶', desc: '非分岔路段尽量保持在左侧快车道' },
-        { t: 'sw', k: 'keep_right_en', name: '偏好靠右行驶', desc: '非分岔路段尽量保持在右侧车道' },
+        { t: 'sw', k: 'navi_blind_dec_speed', name: '盲区受阻自动减速', desc: '准备变道但侧方盲区有车时温和减速让出空档' },
         { t: 'sw', k: 'navi_speak', name: '领航变道语音提示', desc: '发起导航变道或接近匝道时语音播报' },
-        { t: 'sw', k: 'navi_blind_dec_speed', name: '盲区受阻自动减速', desc: '准备变道但侧方盲区有车时温和减速让出空档' }
-      ]}
-    ]},
-    navi_ramp: { title: '车道领航 · 变道与匝道减速', sections: [
-      { sec: '提前变道距离', rows: [
+        ...(/Android/i.test(navigator.userAgent)?[{t:'sw', k:'nav_turn', name:'导航转弯打灯', desc:'仅在领航及转向条件满足时向 C3 请求打灯'}]:[])
+      ]},
+      { sec: '自动超车', rows: [
+        { t: 'sw', k: 'app_overtake', name: '高速自动超车', desc: '高速或快速路遇慢车时自动变道超越' },
+        { t: 'sw', k: 'app_road_overtake', name: '公路自动超车', desc: '普通道路遇慢车时允许自动变道超越' },
+        { t: 'sel', k: 'overtake_mode', name: '超车风格', desc: '控制超车触发积极度与跟车容忍时长', opts: [[1, '激进'], [2, '标准'], [3, '保守']] },
+        { t: 'sw', k: 'return_to_lane', name: '超车后自动返回', desc: '高速超越慢车后安全驶回原车道' }
+      ]},
+      { sec: '高级参数 · 领航距离与匝道减速', adv: 'drive_ramp', rows: [
+        { t: 'step', k: 'navi_min_speed', name: '领航最低车速', desc: '低于此车速时不主动触发领航变道', step: 5, min: 0, max: 120, unit: 'km/h' },
         { t: 'step', k: 'atc_dist_h', name: '高速提前并线距离', desc: '距高速出口/立交多远开始准备并入目标车道', step: 100, min: 200, max: 6000, unit: 'm' },
         { t: 'step', k: 'atc_dist_l', name: '公路提前并线距离', desc: '距普通公路路口多远开始并入转向车道', step: 50, min: 100, max: 3000, unit: 'm' },
         { t: 'step', k: 'fork_dist_h', name: '高速分岔识别距离', desc: '进入高速匝道口前的分岔判定窗口', step: 10, min: 20, max: 300, unit: 'm' },
-        { t: 'step', k: 'fork_dist_l', name: '公路分岔识别距离', desc: '普通道路分岔/路口判定窗口', step: 10, min: 10, max: 200, unit: 'm' }
+        { t: 'step', k: 'fork_dist_l', name: '公路分岔识别距离', desc: '普通道路分岔/路口判定窗口', step: 10, min: 10, max: 200, unit: 'm' },
+        { t: 'sw', k: 'keep_left_en', name: '偏好靠左行驶', desc: '非分岔路段尽量保持在左侧快车道' },
+        { t: 'sw', k: 'keep_right_en', name: '偏好靠右行驶', desc: '非分岔路段尽量保持在右侧车道' },
+        { t: 'sw', k: 'navi_speak_first', name: '先播报后变道', desc: '语音提示后再下发变道指令，留出反应时间' },
+        { t: 'sw', k: 'last_lane_suppress_en', name: '已靠边后禁止继续变道', desc: '到达目标出口最侧车道后抑制多余变道' },
+        { t: 'sw', k: 'road_median', name: '公路有中央隔离带', desc: '普通公路默认视为双向有隔离带，影响视觉车道计数' },
+        { t: 'sw', k: 'road_right_first', name: '公路优先从右计算车道', desc: '无明确中线时优先以右侧路沿为基准推算自车车道' },
+        { t: 'sw', k: 'ramp_slowdown_en', name: '启用匝道/分岔提前减速', desc: '接近出口匝道时按匀减速曲线平滑降低目标速度' },
+        { t: 'sw', k: 'ramp_slowdown_left_fork_en', name: '左侧分岔同样提前减速', desc: '遇到左侧分岔或左转立交时也触发降速', showIf: function(c){ return !!c.ramp_slowdown_en; } },
+        { t: 'step', k: 'ramp_slowdown_dist_h', name: '高速匝道减速距离', desc: '距高速匝道出口多远开始平滑减速', step: 50, min: 100, max: 1200, unit: 'm', showIf: function(c){ return !!c.ramp_slowdown_en; } },
+        { t: 'step', k: 'ramp_slowdown_dist_l', name: '公路匝道减速距离', desc: '距普通公路匝道/岔口多远开始平滑减速', step: 20, min: 50, max: 800, unit: 'm', showIf: function(c){ return !!c.ramp_slowdown_en; } },
+        { t: 'step', k: 'ramp_slowdown_speed_h', name: '高速匝道目标限速', desc: '进入高速匝道时的目标降速值', step: 5, min: 30, max: 110, unit: 'km/h', showIf: function(c){ return !!c.ramp_slowdown_en; } },
+        { t: 'step', k: 'ramp_slowdown_speed_l', name: '公路匝道目标限速', desc: '进入普通公路匝道/弯道时的目标降速值', step: 5, min: 20, max: 90, unit: 'km/h', showIf: function(c){ return !!c.ramp_slowdown_en; } },
+        { t: 'step', k: 'ramp_hold_time', name: '进匝道后维持减速时长', desc: '驶入匝道后保持低速巡航的时长', step: 1, min: 0, max: 30, unit: 's', showIf: function(c){ return !!c.ramp_slowdown_en; } }
       ]},
-      { sec: '匝道提前减速', rows: [
-        { t: 'sw', k: 'ramp_slowdown_en', name: '启用匝道/分岔提前减速', desc: '接近出口匝道时平滑降低巡航目标速度' },
-        { t: 'sw', k: 'ramp_slowdown_left_fork_en', name: '左侧分岔同样提前减速', desc: '遇到左侧分岔或左转立交时也触发降速' },
-        { t: 'step', k: 'ramp_slowdown_dist_h', name: '高速匝道减速距离', desc: '距高速匝道出口多远开始平滑减速', step: 50, min: 100, max: 1200, unit: 'm' },
-        { t: 'step', k: 'ramp_slowdown_speed_h', name: '高速匝道目标限速', desc: '进入高速匝道时的目标降速值', step: 5, min: 30, max: 110, unit: 'km/h' },
-        { t: 'step', k: 'ramp_slowdown_speed_l', name: '公路匝道目标限速', desc: '进入普通公路匝道/弯道时的目标降速值', step: 5, min: 20, max: 90, unit: 'km/h' }
+      { sec: '高级参数 · 超车保护与雷达阈值', adv: 'drive_lidar', rows: [
+        { t: 'step', k: 'overtake_reverse_cooldown_s', name: '反向变道冷却', desc: '防止刚超车过去又立刻反方向变回来的最短等待间隔', step: 5, min: 0, max: 120, unit: 's' },
+        { t: 'sw', k: 'overtake_block_on_blocked_lane', name: '禁止向不可通行车道超车', desc: '导航提示前方车道受阻/禁行时屏蔽超车' },
+        { t: 'sw', k: 'overtake_block_on_suggest_lane', name: '禁止偏离推荐车道超车', desc: '已有明确推荐车道时不向非推荐车道超车' },
+        { t: 'sw', k: 'app_lidar_self_check', name: '侧向激光雷达自算判据', desc: '关闭则仅采信 C3 下发的盲区标志' },
+        { t: 'sw', k: 'app_thresh_follow_cp', name: '侧向阈值跟随 C3 参数', desc: '开启后自动同步 CarrotPilot 安全余量；关闭后可手动微调下方阈值' },
+        { t: 'sel', k: 'lidar_front_dist_mode', name: '侧前方安全判据方式', desc: '选择固定米数或按车速动态计算时距', opts: [[0, '固定距离 (m)'], [1, '速度时距 (s)']], showIf: function(c){ return !c.app_thresh_follow_cp; } },
+        { t: 'step', k: 'lidar_front_dist_m', name: '侧前方最小安全距离', desc: '邻道前车近于此距离时禁止变道', step: 0.5, min: 1, max: 50, unit: 'm', dec: 1, showIf: function(c){ return !c.app_thresh_follow_cp && Number(c.lidar_front_dist_mode) !== 1; } },
+        { t: 'step', k: 'lidar_front_time_s', name: '侧前方最小安全时距', desc: '按本车车速换算的前方安全距离', step: 0.1, min: 0.2, max: 5, unit: 's', dec: 1, showIf: function(c){ return !c.app_thresh_follow_cp && Number(c.lidar_front_dist_mode) === 1; } },
+        { t: 'sel', k: 'lidar_rear_dist_mode', name: '侧后方安全判据方式', desc: '选择固定米数或按车速动态计算时距', opts: [[0, '固定距离 (m)'], [1, '速度时距 (s)']], showIf: function(c){ return !c.app_thresh_follow_cp; } },
+        { t: 'step', k: 'lidar_rear_dist_m', name: '侧后方最小安全距离', desc: '邻道后车近于此距离时禁止变道', step: 1, min: 1, max: 50, unit: 'm', dec: 1, showIf: function(c){ return !c.app_thresh_follow_cp && Number(c.lidar_rear_dist_mode) !== 1; } },
+        { t: 'step', k: 'lidar_rear_time_s', name: '侧后方最小安全时距', desc: '按本车车速换算的后方安全距离', step: 0.1, min: 0.2, max: 5, unit: 's', dec: 1, showIf: function(c){ return !c.app_thresh_follow_cp && Number(c.lidar_rear_dist_mode) === 1; } },
+        { t: 'step', k: 'lidar_front_vrel_time_s', name: '侧前方相对速度外推', desc: '按相对接近速度外推前方安全余量（0 为关闭）', step: 0.5, min: 0, max: 8, unit: 's', dec: 1, showIf: function(c){ return !c.app_thresh_follow_cp; } },
+        { t: 'step', k: 'lidar_rear_vrel_time_s', name: '侧后方相对速度外推', desc: '防止后方快车高速逼近时抢道变道（0 为关闭）', step: 0.5, min: 0, max: 8, unit: 's', dec: 1, showIf: function(c){ return !c.app_thresh_follow_cp; } }
       ]}
     ]},
-    speed_limit: { title: '限速与红灯 · 道路限速与偏移', sections: [
-      { sec: '限速微调与边界', rows: [
+    speed: { title: '限速与红灯', sections: [
+      { sec: '道路限速控制', rows: [
         { t: 'step', k: 'road_limit_offset', name: '当前道路限速偏移', desc: '实时微调本次行程限速（修改后立即生效）', step: 5, min: -60, max: 60, unit: 'km/h', signed: true },
-        { t: 'step', k: 'offset_highway', name: '高速默认限速偏移', desc: '高速路段的默认限速上浮/下调值', step: 5, min: -30, max: 60, unit: 'km/h', signed: true },
-        { t: 'step', k: 'offset_road', name: '公路默认限速偏移', desc: '普通公路的默认限速上浮/下调值', step: 5, min: -30, max: 60, unit: 'km/h', signed: true },
-        { t: 'step', k: 'road_speed_limit_percent', name: '限速百分比偏移', desc: '按道路限速百分比整体调整目标车速', step: 5, min: -30, max: 50, unit: '%', signed: true },
+        { t: 'step', k: 'offset_highway', name: '高速低限速(<60)提速', desc: '高速限速低于 60 km/h 时的默认上浮/下调值', step: 5, min: -30, max: 60, unit: 'km/h', signed: true },
+        { t: 'step', k: 'offset_road', name: '公路低限速(<60)提速', desc: '普通公路限速低于 60 km/h 时的默认上浮/下调值', step: 5, min: -30, max: 60, unit: 'km/h', signed: true },
         { t: 'step', k: 'min_speed_limit', name: '最低限速下限', desc: '自动限速控制不低于此速度', step: 5, min: 10, max: 80, unit: 'km/h' },
-        { t: 'step', k: 'max_speed_limit', name: '最高限速上限', desc: '自动限速控制不超过此速度', step: 5, min: 60, max: 150, unit: 'km/h' }
-      ]},
-      { sec: '隧道与车道感知', rows: [
+        { t: 'step', k: 'max_speed_limit', name: '最高限速上限', desc: '自动限速控制不超过此速度', step: 5, min: 60, max: 150, unit: 'km/h' },
         { t: 'sw', k: 'tunnel_dec_speed', name: '隧道提前减速', desc: '进入隧道前自动按隧道限速平稳降速' },
-        { t: 'sw', k: 'smooth_speed_limit', name: '平滑限速过渡', desc: '限速变化时渐进调整，减少加减速突兀感' },
+        { t: 'sw', k: 'smooth_speed_limit', name: '平滑限速过渡', desc: '限速变化时渐进调整，减少加减速突兀感' }
+      ]},
+      { sec: '红灯辅助停车', rows: [
+        { t: 'sw', k: 'navi_traffic_assist', name: '红灯辅助停车总开关', desc: '市区路口遇到红灯时自动协助降速至停稳' },
+        { t: 'sw', k: 'cp_traffic_assist', name: 'C3 端到端视觉红灯减速', desc: '结合 C3 视觉模型红灯识别触发减速', showIf: function(c){ return !!c.navi_traffic_assist; } },
+        { t: 'sw', k: 'redlight_traffic_assist', name: '高德红绿灯读秒减速', desc: '结合高德路口红灯倒计时提前减速', showIf: function(c){ return !!c.navi_traffic_assist; } }
+      ]},
+      { sec: '高级参数 · 收费站减速与速度进阶', adv: 'speed_adv', rows: [
+        { t: 'step', k: 'road_speed_limit_kph', name: '全局固定提速', desc: '在道路限速基础上额外增加固定速度值', step: 5, min: 0, max: 40, unit: 'km/h', signed: true },
+        { t: 'step', k: 'road_speed_limit_percent', name: '限速百分比偏移', desc: '按道路限速百分比整体调整目标车速', step: 5, min: -30, max: 50, unit: '%', signed: true },
+        { t: 'step', k: 'station_dist_offset', name: '收费站提前减速距离', desc: '距收费站提前多少米触发降速（0 为默认）', step: 10, min: 0, max: 500, unit: 'm' },
+        { t: 'step', k: 'station_speed', name: '收费站目标限速', desc: '通过高速收费站时的目标速度（0 为不接管）', step: 5, min: 0, max: 60, unit: 'km/h' },
+        { t: 'step', k: 'station_keep_time', name: '过收费站后限速维持时间', desc: '驶过收费站后保持低速的时长', step: 1, min: 0, max: 60, unit: 's' },
+        { t: 'step', k: 'red_light_min_speed_limit', name: '红灯辅助目标速度', desc: '高德红灯读秒触发减速时的目标最低车速', step: 1, min: 0, max: 30, unit: 'km/h', showIf: function(c){ return !!c.navi_traffic_assist; } },
+        { t: 'step', k: 'cp_min_speed_limit', name: '视觉红灯目标速度', desc: 'C3 视觉辅助红灯减速时的目标最低车速', step: 5, min: 0, max: 40, unit: 'km/h', showIf: function(c){ return !!c.navi_traffic_assist; } },
+        { t: 'step', k: 'navi_traffic_assist_time', name: '红灯降速保持时长', desc: '触发红灯辅助降速后的最长保持时间', step: 1, min: 3, max: 60, unit: 's', showIf: function(c){ return !!c.navi_traffic_assist; } }
+      ]}
+    ]},
+    display: { title: '画面与视觉', sections: [
+      { sec: '界面与显示', rows: [
+        { t: 'local_sel', k: 'view_mode', name: '显示模式', desc: '融合模式叠加高德地图底图；纯 SR 专注智驾渲染', opts: [['fusion', 'SR + 地图融合'], ['sr', '纯 SR 视角'], ['map', '全览地图']] },
+        { t: 'local_sel', k: 'theme_mode', name: '日间 / 夜间模式', desc: '自动模式随车机深色模式与日落时间 (18:30–06:30) 切换', opts: [['auto', '自动（跟随时间/系统）'], ['day', '浅色日间'], ['night', '深色夜间']] },
+        { t: 'local_sw', k: 'rainbow_path', name: 'C3 动态彩虹路径', desc: '按巡航/加速/减速/刹车/驻车自动切换彩虹流光与边线形态' },
+        { t: 'local_sw', k: 'floating_window', name: '退后台悬浮窗', desc: '切换桌面或其他 App 时弹出轻量悬浮导航小窗，单击返回全屏' }
+      ]},
+      { sec: '前视 4 模型视觉感知', rows: [
+        { t: 'sw', k: 'lane_detect', name: '视觉实线与目标识别', desc: '开启虚实线、车型/行人、雪糕桶/路障与多车道识别（本机优先，跑不动时自动请 C3 兜底）' },
+        { t: 'sw', k: 'lane_color', name: 'C3 彩色全景画面', desc: '默认开启 4 模型全功能感知；关闭则退回单车道灰度模式' },
+        { t: 'sw', k: 'lane_type_publish_en', name: '向 C3 同步实线类型', desc: '将实线检测结果上报给 CarrotPilot 实现实线禁变道' }
+      ]},
+      { sec: '高级参数 · 视觉推算', adv: 'display_adv', rows: [
         { t: 'sel', k: 'vision_lane_mode', name: '视觉车道数模式', desc: '控制无高德车道图时 C3 视觉车道推算风格', opts: [[1, '灵敏'], [2, '标准'], [3, '稳健']] }
       ]}
     ]},
-    speed_redlight: { title: '限速与红灯 · 红灯辅助停车', sections: [
-      { sec: '红绿灯减速策略', rows: [
-        { t: 'sw', k: 'navi_traffic_assist', name: '导航红灯辅助停车总开关', desc: '市区路口遇到红灯时自动协助降速至停稳' },
-        { t: 'sw', k: 'cp_traffic_assist', name: 'C3 端到端红灯减速', desc: '结合 C3 视觉模型红灯识别触发减速' },
-        { t: 'sw', k: 'redlight_traffic_assist', name: '高德红绿灯读秒减速', desc: '结合高德 60073 红灯倒计时提前减速' },
-        { t: 'step', k: 'navi_traffic_assist_time', name: '红灯降速保持时长', desc: '触发红灯辅助降速后的最长保持时间', step: 1, min: 3, max: 60, unit: 's' }
-      ]}
-    ]},
-    display: { title: '外观与画面', sections: [
-      { sec: 'SR 视图与主题', rows: [
-        { t: 'local_sel', k: 'view_mode', name: '显示模式', desc: '融合模式叠加高德 3D 矢量底图；纯 SR 专注智驾渲染', opts: [['fusion', 'SR + 地图融合'], ['sr', '纯 SR 视角'], ['map', '全览地图']] },
-        { t: 'local_sel', k: 'theme_mode', name: '日间 / 夜间模式', desc: '自动模式随车机深色模式与日落时间 (18:30–06:30) 切换并自动开关大灯', opts: [['auto', '自动（跟随时间/系统）'], ['day', '浅色日间'], ['night', '深色夜间']] },
-        { t: 'local_sw', k: 'rainbow_path', name: 'C3 动态彩虹路径', desc: '按巡航/加速/减速/刹车/急刹/驻车自动切换彩虹流光、双侧边线与箭簇形态' },
-        { t: 'local_sw', k: 'floating_window', name: '退后台悬浮窗', desc: '切换桌面或其他 App 时自动弹出轻量悬浮导航小窗，单击一键返回全屏' }
-      ]},
-      { sec: '语音与感知日志', rows: [
-        { t: 'sw', k: 'app_speak', name: '全局语音播报', desc: '播报关键系统事件与限速变化' },
-        { t: 'sw', k: 'lane_detect', name: '视觉实线/车道检测', desc: '持续识别左右车道实虚线状态' },
-        { t: 'sw', k: 'lane_color', name: 'C3 彩色全景', desc: '默认开启双网络车道识别、行人与车型检测。关闭改用中心灰度图和单车道模型' },
-        { t: 'sw', k: 'lane_type_publish_en', name: '向 C3 同步实线类型', desc: '将实线检测结果上报给 CarrotPilot 控制端' },
-        { t: 'sw', k: 'drive_log_en', name: '记录行车与超车日志', desc: '落盘保存行车日志，可在「实时诊断」中直接查看' }
-      ]}
-    ]},
-    connect: { title: '设备与密钥', custom: 'connect' },
-    diag: { title: '实时诊断与日志', custom: 'diag' },
-    about: { title: '版本与更新', custom: 'about' }
+    connect: { title: '连接与密钥', custom: 'connect' },
+    diag: { title: '诊断与更新', custom: 'diag' }
   };
 
   function escHtml(s) {
@@ -7680,33 +7755,17 @@
     MENU_TREE.forEach(function (g) {
       html += '<div class="set-nav-grp">' + escHtml(g.grp) + '</div>';
       g.items.forEach(function (it) {
-        if (it.children && it.children.length) {
-          var isExp = !!expandedGroups[it.id];
-          var hasActChild = it.children.some(function (c) { return c.id === activePage; });
-          html += '<button class="set-nav-item' + (isExp ? ' expanded' : '') + (hasActChild && !isExp ? ' active' : '') + '" data-nav-parent="' + it.id + '">' +
-            '<span class="set-nav-l"><span class="set-nav-ico">' + it.ico + '</span><span>' + escHtml(it.label) + '</span></span>' +
-            '<span class="set-nav-arrow">▸</span></button>';
-          html += '<div class="set-sub-list' + (isExp ? ' open' : '') + '">';
-          it.children.forEach(function (c) {
-            html += '<button class="set-sub-item' + (activePage === c.id && !searchQuery ? ' active' : '') + '" data-nav-page="' + c.id + '">' + escHtml(c.label) + '</button>';
-          });
-          html += '</div>';
-        } else {
-          var badge = '';
-          if (it.id === 'simnav' && cfgState.sim_running) {
-            badge = '<span class="set-nav-badge">运行中</span>';
-          } else if (it.id === 'about') {
-            if (otaState.status === 'available') badge = '<span class="set-nav-badge warn">新版本</span>';
-            else if (otaState.status === 'downloading') badge = '<span class="set-nav-badge blue">' + Math.max(0, Math.min(100, otaState.progress || 0)) + '%</span>';
-            else if (otaState.status === 'ready') badge = '<span class="set-nav-badge">待安装</span>';
-            else badge = '<span class="set-nav-badge">V' + escHtml(getCurrentVersionName()) + '</span>';
-          } else if (it.badge) {
-            badge = '<span class="set-nav-badge">' + escHtml(it.badge) + '</span>';
-          }
-          html += '<button class="set-nav-item' + (activePage === it.id && !searchQuery ? ' active' : '') + '" data-nav-page="' + it.id + '">' +
-            '<span class="set-nav-l"><span class="set-nav-ico">' + it.ico + '</span><span>' + escHtml(it.label) + '</span></span>' +
-            badge + '</button>';
+        var badge = '';
+        if (it.id === 'diag') {
+          if (otaState.status === 'available') badge = '<span class="set-nav-badge warn">新版本</span>';
+          else if (otaState.status === 'downloading') badge = '<span class="set-nav-badge blue">' + Math.max(0, Math.min(100, otaState.progress || 0)) + '%</span>';
+          else if (otaState.status === 'ready') badge = '<span class="set-nav-badge">待安装</span>';
+        } else if (it.badge) {
+          badge = '<span class="set-nav-badge">' + escHtml(it.badge) + '</span>';
         }
+        html += '<button class="set-nav-item' + (activePage === it.id && !searchQuery ? ' active' : '') + '" data-nav-page="' + it.id + '">' +
+          '<span class="set-nav-l"><span class="set-nav-ico">' + it.ico + '</span><span>' + escHtml(it.label) + '</span></span>' +
+          badge + '</button>';
       });
     });
     nav.innerHTML = html;
@@ -7728,7 +7787,7 @@
     var sideLbl = document.getElementById('sideVerLabel');
     if (sideLbl) sideLbl.textContent = 'V' + ver;
     var sideBtn = document.getElementById('btnSideVer');
-    if (sideBtn) sideBtn.classList.toggle('active', activePage === 'about' && !searchQuery);
+    if (sideBtn) sideBtn.classList.toggle('active', activePage === 'diag' && !searchQuery);
     var sideBadge = document.getElementById('sideVerBadge');
     var menuDot = document.getElementById('menuOtaDot');
     var st = otaState.status || 'idle';
@@ -7874,7 +7933,7 @@
     renderOtaPrompt();
     if (document.getElementById('menuModal').classList.contains('open')) {
       renderSidebar();
-      if (!searchQuery && activePage === 'about') {
+      if (!searchQuery && activePage === 'diag') {
         renderRightPane();
       }
     }
@@ -7902,9 +7961,14 @@
     return '<div class="set-sec">C3 车机连接</div><div class="set-group">' +
       '<div class="set-row"><div class="set-txt"><div class="set-name">实时连接状态</div><div class="set-desc">' + escHtml(c3Status) + '</div></div>' +
       '<div class="set-row-r"><span class="set-nav-badge">' + escHtml(cfgState.c3_ip || '未连接') + '</span></div></div>' +
-      '<div class="set-input-box"><div class="set-name">手动连接 C3 IP</div><div class="set-desc">若局域网未自动发现，可直接输入 C3 的 Wi-Fi / 热点 IP</div>' +
+      '<div class="set-input-box"><div class="set-name">手动连接或局域网查找设备</div><div class="set-desc">自动扫描局域网内的 C3、雷达、摄像头等设备，或直接输入 C3 IP 连接</div>' +
       '<div class="set-input-row"><input class="set-inp" id="inpC3Ip" placeholder="例如 192.168.11.221" value="' + escHtml(cfgState.c3_ip) + '">' +
-      '<button class="set-btn" data-custom="connect_c3">连接</button></div></div></div>' +
+      '<button class="set-btn" data-custom="connect_c3">连接</button></div>' +
+      '<div class="set-btn-row" style="margin-top:8px;">' +
+      '<button class="set-btn" data-custom="open_device">🔍 查找局域网设备</button>' +
+      '<button class="set-btn sec" data-custom="open_cp_params">⚙️ CP 参数设置 (:8088)</button>' +
+      '<button class="set-btn sec" data-custom="open_c3_web">🖥️ C3 控制台 (:7000)</button>' +
+      '</div></div></div>' +
       '<div class="set-sec">' + sdkKeyTitle + '</div><div class="set-group">' +
       '<div class="set-input-box"><div class="set-name">' + sdkKeyName + '</div>' +
       '<div class="set-desc">' + sdkKeyDesc + '</div>' +
@@ -7915,24 +7979,11 @@
       '<label style="display:block;padding:12px 0"><input type="checkbox" id="amapConsent"> 我已阅读并同意上述隐私权政策</label>' +
       '<div class="set-input-row"><input class="set-inp" id="inpAndroidKey" placeholder="' + sdkKeyPh + '" value="' + escHtml(cfgState.amap_android_key) + '">' +
       '<button class="set-btn" data-custom="save_android_key">保存</button></div></div></div>' +
-      '<div class="set-sec">高德 Web 3D 融合底图密钥（可选）</div><div class="set-group">' +
-      '<div class="set-input-box"><div class="set-name">高德 3D 地图 Key（Web 端 JS API）</div><div class="set-desc">用于 SR 融合视角叠加高德 3D 矢量底图（可留空，不影响内置导航与纯 SR）</div>' +
-      '<div class="set-input-row"><input class="set-inp" id="inpJsKey" value="' + escHtml(cfgState.amap_js_key) + '">' +
-      '<button class="set-btn" data-custom="save_js_key">保存</button></div></div>' +
-      '<details style="padding:8px 16px 12px;border-top:1px solid rgba(148,163,184,0.12);">' +
-      '<summary style="cursor:pointer;font-size:12px;font-weight:600;color:#64748b;outline:none;">高级可选项（安全密钥 / Web 算路服务 Key）</summary>' +
-      '<div style="font-size:11px;color:#8c95a3;margin:6px 0 8px;line-height:1.45;">说明：高德开放平台区分「Web 端 JS API」与「Web 服务 REST API」两种 Key，无法混用。普通车机使用可留空，不影响 3D 底图与导航。</div>' +
-      '<div class="set-name" style="font-size:12.5px;">安全密钥 (securityJsCode，可选)</div>' +
-      '<div class="set-input-row" style="margin-bottom:10px;"><input class="set-inp" id="inpJsSec" placeholder="未启用安全校验请留空" value="' + escHtml(cfgState.amap_js_sec) + '">' +
-      '<button class="set-btn sec" data-custom="save_js_sec">保存</button></div>' +
-      '<div class="set-name" style="font-size:12.5px;">Web 服务算路 Key（可选，仅用于后台算路折线）</div>' +
-      '<div class="set-input-row"><input class="set-inp" id="inpWebKey" placeholder="留空即可，不影响车机高德导航" value="' + escHtml(cfgState.amap_web_key) + '">' +
-      '<button class="set-btn sec" data-custom="save_web_key">保存</button></div>' +
-      '</details>' +
-      '</div><div class="set-btn-row">' +
-      '<button class="set-btn sec" data-custom="reload_map">🔄 重新加载 3D 底图</button>' +
-      '<button class="set-btn sec" data-custom="open_c3_web">🖥️ 打开 C3 :7000 控制台</button>' +
-      '</div>';
+      '<div class="set-adv' + (openAdv.connect_compat ? ' open' : '') + '">' +
+      '<button class="set-adv-head" data-adv="connect_compat"><span>高级参数 · 协议兼容</span><span class="adv-arrow">▸</span></button>' +
+      '<div class="set-adv-body">' +
+      renderRowHtml({ t: 'sw', k: 'navi_v2', name: '启用 Navi v2 协议 (7714)', desc: '默认开启，走 7714 二进制导航链路；仅极老版本 C3 需关闭以兼容 7706' }) +
+      '</div></div>';
   }
 
   function renderDiagPage() {
@@ -7952,10 +8003,29 @@
       };
     }
     var cmMap = { active: '巡航激活 (ACC+LCC)', lat_only: '仅横向居中', acc_only: '仅纵向 ACC', standby: '待机' };
-    var logs = (d.recentLogs && d.recentLogs.length) ? d.recentLogs.join('\n') : '暂无行车日志记录（开启「记录行车日志」后自动采集）';
-    return '<div class="set-sec">实时遥测与融合状态（每秒自动刷新）</div>' +
+    var logs = (d.recentLogs && d.recentLogs.length) ? d.recentLogs.join('\n') : '暂无行车日志记录（开启「记录行车与超车日志」后自动采集）';
+    var thermalTxt = d.thermalLevel >= 2 ? '严重发热 (L2)' : d.thermalLevel === 1 ? '微热 (L1)' : '正常 (L0)';
+    return renderAboutPage() +
+      '<div class="set-sec">反馈 Bug 与诊断日志</div>' +
+      '<div class="set-group"><div class="set-input-box">' +
+      '<div class="set-name">一键生成并复制完整诊断报告</div>' +
+      '<div class="set-desc">自动汇总版本号、机型/温控、C3 连接、4 模型 OpenCL 状态、车道/超车决策及最近报错日志（已自动隐藏高德 Key），直接粘贴发给开发者即可定位问题。</div>' +
+      '<div class="set-btn-row" style="margin-top:10px;">' +
+      '<button class="set-btn" data-custom="copy_bug_report">📋 一键复制完整诊断报告</button>' +
+      '<button class="set-btn sec" data-custom="open_logs">📂 日志文件管理</button>' +
+      '</div></div>' +
+      renderRowHtml({ t: 'sw', k: 'drive_log_en', name: '记录行车与超车日志', desc: '落盘保存行车日志，用于问题复现与排查' }) +
+      '</div>' +
+      '<div class="set-sec">前视 4 模型与硬件状态（自动刷新）</div>' +
       '<div class="diag-grid">' +
-      '<div class="diag-card" style="grid-column:1/-1"><div class="diag-k">前视感知 · 仅用于 SR 显示</div><div class="diag-v">' + escHtml(window.SrVision ? SrVision.summary() : '模块未加载') + '</div></div>' +
+      '<div class="diag-card" style="grid-column:1/-1"><div class="diag-k">前视感知 · 实时摘要</div><div class="diag-v">' + escHtml(window.SrVision ? SrVision.summary() : '模块未加载') + '</div></div>' +
+      '<div class="diag-card"><div class="diag-k">4 模型算力引擎</div><div class="diag-v">' + escHtml(d.gpuModels || '-') + '</div></div>' +
+      '<div class="diag-card"><div class="diag-k">算力档位 / 协同</div><div class="diag-v">' + escHtml(d.visionTier || '-') + '</div></div>' +
+      '<div class="diag-card"><div class="diag-k">虚实线检测</div><div class="diag-v">' + escHtml(d.laneLineState || '-') + '</div></div>' +
+      '<div class="diag-card"><div class="diag-k">温控 / 内存</div><div class="diag-v">' + escHtml(thermalTxt + (d.memInfo ? ' · ' + d.memInfo : '')) + '</div></div>' +
+      '</div>' +
+      '<div class="set-sec">C3 遥测与规控状态</div>' +
+      '<div class="diag-grid">' +
       '<div class="diag-card"><div class="diag-k">C3 连接 / 帧率</div><div class="diag-v">' + escHtml(d.c3Ip) + ' · ' + Math.round(d.hz || 0) + 'Hz</div></div>' +
       '<div class="diag-card"><div class="diag-k">车速 / 巡航 / 挡位</div><div class="diag-v">' + Math.round(d.vKph || 0) + ' / ' + (d.cruiseKph > 0 ? Math.round(d.cruiseKph) : '--') + ' · ' + escHtml(d.gear || '-') + '</div></div>' +
       '<div class="diag-card"><div class="diag-k">巡航控制状态</div><div class="diag-v">' + escHtml(cmMap[d.cruiseMode] || d.cruiseMode) + '</div></div>' +
@@ -7963,15 +8033,17 @@
       '<div class="diag-card"><div class="diag-k">激光雷达 (左 / 右)</div><div class="diag-v">' + (d.lidarL ? '在线' : '离线') + ' / ' + (d.lidarR ? '在线' : '离线') + '</div></div>' +
       '<div class="diag-card"><div class="diag-k">导航 / 超车阶段</div><div class="diag-v">' + (d.navActive ? '导航中' : '自由巡航') + ' · ' + escHtml(d.overtakeStage) + '</div></div>' +
       '</div>' +
-      (window.xzTestMedia ? '<button class="set-row" onclick="window.xzTestMedia()">小智 · 试听媒体音量</button>' : '') +
-      (d.laneStatus ? '<div class="set-sec">C3 车道与打灯</div><div class="set-desc">'+escHtml(d.laneStatus)+'</div>' : '') +
-      (d.laneDebug ? ('<div class="set-sec">车道融合溯源</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name" style="font-size:12.5px;font-family:monospace;">' + escHtml(d.laneDebug) + '</div></div></div></div>') : '') +
-      (hasBridge && window.NavBridge && window.NavBridge.saveLaneTrace ? '<button class="set-row" onclick="window.NavBridge.saveLaneTrace()">保存最近车道回放到本机</button>' : '') +
+      '<div class="set-btn-row" style="margin-top:8px;">' +
+      (hasBridge && window.NavBridge && window.NavBridge.saveLaneTrace ? '<button class="set-btn sec" onclick="window.NavBridge.saveLaneTrace()">💾 保存最近车道回放</button>' : '') +
+      (window.xzTestMedia ? '<button class="set-btn sec" onclick="window.xzTestMedia()">🔊 小智试听媒体音量</button>' : '') +
+      '</div>' +
+      (d.laneStatus ? '<div class="set-sec">C3 车道与打灯门控</div><div class="set-desc">' + escHtml(d.laneStatus) + '</div>' : '') +
+      (d.laneDebug ? ('<div class="set-sec">车道融合溯源</div><div class="set-group"><div class="set-row"><div class="set-txt"><div class="set-name" style="font-size:12px;font-family:monospace;">' + escHtml(d.laneDebug) + '</div></div></div></div>') : '') +
       '<div class="set-sec">超车决策原因</div><div class="set-group">' +
       '<div class="set-row"><div class="set-txt"><div class="set-name">' + escHtml(d.overtakeDecision || '等待触发') + '</div>' +
       '<div class="set-desc">' + escHtml(d.overtakeReason || '无阻塞原因') + '</div></div>' +
       '<div class="set-row-r"><span class="set-nav-badge">' + escHtml(d.protocol || '-') + '</span></div></div></div>' +
-      '<div class="set-sec">最近运行日志</div><div class="log-box">' + escHtml(logs) + '</div>';
+      '<div class="set-sec">最近行车日志</div><div class="log-box" style="user-select:text;">' + escHtml(logs) + '</div>';
   }
 
   function renderRightPane() {
@@ -8002,18 +8074,26 @@
       return;
     }
 
-    var meta = PAGE_META[activePage] || PAGE_META.overtake_basic;
+    var meta = PAGE_META[activePage] || PAGE_META.nav;
     titleEl.textContent = meta.title;
     subEl.textContent = '';
     if (meta.custom === 'connect') { body.innerHTML = renderConnectPage(); return; }
     if (meta.custom === 'diag') { body.innerHTML = renderDiagPage(); return; }
-    if (meta.custom === 'about') { body.innerHTML = renderAboutPage(); return; }
 
     var html = '';
     (meta.sections || []).forEach(function (s) {
-      html += '<div class="set-sec">' + escHtml(s.sec) + '</div><div class="set-group">';
-      html += s.rows.map(renderRowHtml).join('');
-      html += '</div>';
+      var visRows = s.rows.filter(function (r) { return !r.showIf || r.showIf(cfgState); });
+      if (!visRows.length) return;
+      if (s.adv) {
+        var isOpen = !!openAdv[s.adv];
+        html += '<div class="set-adv' + (isOpen ? ' open' : '') + '">' +
+          '<button class="set-adv-head" data-adv="' + escHtml(s.adv) + '"><span>' + escHtml(s.sec) + '</span><span class="adv-arrow">▸</span></button>' +
+          '<div class="set-adv-body">' + visRows.map(renderRowHtml).join('') + '</div></div>';
+      } else {
+        html += '<div class="set-sec">' + escHtml(s.sec) + '</div><div class="set-group">';
+        html += visRows.map(renderRowHtml).join('');
+        html += '</div>';
+      }
     });
     if (meta.footerBtns) {
       html += '<div class="set-sec">原生导航快捷控制</div><div class="set-btn-row">' +
@@ -8110,6 +8190,13 @@
       } else if (ca === 'add_wp') {
         sdkSearchMode = 'waypoint';
         openSearchSheet();
+      } else if (ca === 'parallel') {
+        if (hasBridge && window.NavBridge.sdkSwitchParallelRoad) {
+          window.NavBridge.sdkSwitchParallelRoad();
+          showHint('已请求切换主辅路 / 高架', 1800);
+        } else {
+          showHint('预览模式：切换主辅路', 1500);
+        }
       }
       return;
     }
@@ -8203,29 +8290,13 @@
     renderRightPane();
   });
 
-  document.getElementById('btnLegacyUi').addEventListener('click', function () {
-    closeModal('menuModal');
-    dispatch('close', '经典主界面');
-  });
-
   document.getElementById('menuModal').addEventListener('click', function (ev) {
-    var par = ev.target.closest('[data-nav-parent]');
-    if (par) {
-      var pid = par.dataset.navParent;
-      searchQuery = '';
-      var sEl = document.getElementById('setSearch'); if (sEl) sEl.value = '';
-      expandedGroups[pid] = !expandedGroups[pid];
-      if (expandedGroups[pid]) {
-        MENU_TREE.forEach(function (g) {
-          g.items.forEach(function (it) {
-            if (it.id === pid && it.children && it.children.length) {
-              var hasCur = it.children.some(function (c) { return c.id === activePage; });
-              if (!hasCur) activePage = it.children[0].id;
-            }
-          });
-        });
-      }
-      renderSidebar(); renderRightPane();
+    var adv = ev.target.closest('[data-adv]');
+    if (adv) {
+      var aid = adv.dataset.adv;
+      openAdv[aid] = !openAdv[aid];
+      var wrap = adv.closest('.set-adv');
+      if (wrap) wrap.classList.toggle('open', !!openAdv[aid]);
       return;
     }
     var navPage = ev.target.closest('[data-nav-page]');
@@ -8235,6 +8306,7 @@
       activePage = navPage.dataset.navPage;
       pullSettings();
       renderSidebar(); renderRightPane();
+      var sb = document.getElementById('setBody'); if (sb) sb.scrollTop = 0;
       return;
     }
     var sw = ev.target.closest('[data-sw]');
@@ -8331,18 +8403,28 @@
       } else if (act === 'stop_nav') {
         closeModal('menuModal');
         if (hasBridge && window.NavBridge.sdkStopNav) window.NavBridge.sdkStopNav();
-      } else if (act === 'save_js_key') {
-        saveSetting('amap_js_key', document.getElementById('inpJsKey').value.trim());
-        showHint('高德 JS Key 已保存，点击「重新加载 3D 底图」生效', 2400);
-      } else if (act === 'save_js_sec') {
-        saveSetting('amap_js_sec', document.getElementById('inpJsSec').value.trim());
-        showHint('高德安全密钥已保存', 2000);
-      } else if (act === 'save_web_key') {
-        saveSetting('amap_web_key', document.getElementById('inpWebKey').value.trim());
-        showHint('高德 Web 算路 Key 已保存', 2000);
-      } else if (act === 'reload_map') {
+      } else if (act === 'copy_bug_report') {
+        var rep = '';
+        if (hasBridge && window.NavBridge && window.NavBridge.getBugReportText) {
+          try { rep = window.NavBridge.getBugReportText() || ''; } catch (e) {}
+        }
+        var jsVision = window.SrVision ? ('SR视觉摘要: ' + SrVision.summary() + ' | 图标状态: ' + JSON.stringify(SrVision.status())) : '';
+        var fullRep = (rep ? rep + '\n' : '【AmapNavi SR 诊断报告】\n') + jsVision;
+        if (hasBridge && window.NavBridge && window.NavBridge.copyText) {
+          window.NavBridge.copyText('完整诊断报告', fullRep);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(fullRep);
+        }
+        showHint('已复制完整诊断报告（已隐藏密钥），可直接粘贴发送', 2800);
+      } else if (act === 'open_device') {
         closeModal('menuModal');
-        if (hasBridge && window.NavBridge.reloadMap) window.NavBridge.reloadMap();
+        dispatch('open_device', '查找局域网设备');
+      } else if (act === 'open_logs') {
+        closeModal('menuModal');
+        dispatch('open_logs', '日志管理');
+      } else if (act === 'open_cp_params') {
+        closeModal('menuModal');
+        dispatch('open_cp_params', 'CP 参数设置');
       } else if (act === 'open_c3_web') {
         closeModal('menuModal');
         dispatch('open_c3_web', 'C3 网页端');
@@ -8403,6 +8485,9 @@
       return;
     }
     saveSetting(k, Number(v));
+    if (k === 'lidar_front_dist_mode' || k === 'lidar_rear_dist_mode') {
+      renderRightPane();
+    }
   });
 
   // ── 内置高德 Android 导航 SDK（POI 搜索 + 途经点 + 多路线规划 + 实时/模拟导航） ──
@@ -9261,6 +9346,24 @@
     else if (m.type === 'sr_theme') applyThemePref(m.mode, false);
     else if (m.type === 'amap_key') window.loadAmapWithKey(m.key, m.sec);
   });
+
+  var _lastClockKey = '';
+  var _weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  function updateHudClock() {
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, '0');
+    var mm = String(now.getMinutes()).padStart(2, '0');
+    var dt = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + _weekDays[now.getDay()];
+    var key = hh + ':' + mm + '|' + dt;
+    if (key === _lastClockKey) return;
+    _lastClockKey = key;
+    var tEl = document.getElementById('hudClockTime');
+    var dEl = document.getElementById('hudClockDate');
+    if (tEl) tEl.textContent = hh + ':' + mm;
+    if (dEl) dEl.textContent = dt;
+  }
+  updateHudClock();
+  setInterval(updateHudClock, 1000);
 
   applyThemePref('auto', false);
   if (hasRealKey) window.loadAmapWithKey(rawKey, rawSec); else reportReady();

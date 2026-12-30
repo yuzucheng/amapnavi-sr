@@ -288,6 +288,11 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         }.getOrDefault("{}")
 
         @JavascriptInterface
+        fun getBugReportText(): String = runCatching {
+            buildBugReportText()
+        }.getOrDefault("诊断报告生成失败")
+
+        @JavascriptInterface
         fun controlSimNav(mode: String?): String {
             val m = mode?.trim().orEmpty()
             runOnUiThread {
@@ -862,12 +867,18 @@ fun MainActivity.handleSrAction(act: String) {
         "open_setting" -> startActivity(Intent(this, SettingActivity::class.java))
         "open_device" -> startActivity(Intent(this, UdpDeviceActivity::class.java))
         "open_logs" -> startActivity(Intent(this, LogManagerActivity::class.java))
-        "open_c3_web", "open_c3_search" -> {
-            val ip = carrotManIp ?: naviSrvIp
+        "open_c3_web", "open_c3_search", "open_cp_params" -> {
+            val ip = (carrotManIp ?: naviSrvIp)?.takeIf { it.isNotBlank() }
+                ?: getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+                    .getString("sr_manual_c3_ip", "")?.trim()?.takeIf { it.isNotEmpty() }
             if (ip.isNullOrBlank()) {
-                Toast.makeText(this, "尚未发现 C3 IP，请先在「设备连接」确认联网", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "尚未发现 C3 IP，请先在「连接与密钥」查找设备或输入 IP", Toast.LENGTH_SHORT).show()
             } else {
-                val url = if (act == "open_c3_search") "http://$ip:7000/search" else "http://$ip:7000"
+                val url = when (act) {
+                    "open_c3_search" -> "http://$ip:7000/search"
+                    "open_cp_params" -> "http://$ip:8088/nav_params"
+                    else -> "http://$ip:7000"
+                }
                 startActivity(Intent(this, WebViewActivity::class.java).apply {
                     putExtra("url", url)
                 })
@@ -964,8 +975,12 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("overtake_block_on_blocked_lane", prefs.getBoolean("overtake_block_on_blocked_lane", legacyHint))
         put("overtake_block_on_suggest_lane", prefs.getBoolean("overtake_block_on_suggest_lane", legacyHint))
         put("overtake_reverse_cooldown_s", prefs.getInt("overtake_reverse_cooldown_s", 20))
+        put("lidar_front_dist_mode", prefs.getInt("lidar_front_dist_mode", 0))
         put("lidar_front_dist_m", prefs.getFloat("lidar_front_dist_m", 5f).toDouble())
+        put("lidar_front_time_s", prefs.getFloat("lidar_front_time_s", 1.2f).toDouble())
+        put("lidar_rear_dist_mode", prefs.getInt("lidar_rear_dist_mode", 0))
         put("lidar_rear_dist_m", prefs.getFloat("lidar_rear_dist_m", 10f).toDouble())
+        put("lidar_rear_time_s", prefs.getFloat("lidar_rear_time_s", 1.5f).toDouble())
         put("lidar_front_vrel_time_s", prefs.getFloat("lidar_front_vrel_time_s", 4f).toDouble())
         put("lidar_rear_vrel_time_s", prefs.getFloat("lidar_rear_vrel_time_s", 4f).toDouble())
 
@@ -980,7 +995,11 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("keep_left_en", prefs.getBoolean("keep_left_en", false))
         put("keep_right_en", prefs.getBoolean("keep_right_en", false))
         put("navi_speak", prefs.getBoolean("navi_speak", true))
+        put("navi_speak_first", prefs.getBoolean("navi_speak_first", true))
         put("navi_blind_dec_speed", prefs.getBoolean("navi_blind_dec_speed", false))
+        put("last_lane_suppress_en", prefs.getBoolean("last_lane_suppress_en", true))
+        put("road_median", prefs.getBoolean("road_median", true))
+        put("road_right_first", prefs.getBoolean("road_right_first", true))
         put("ramp_slowdown_en", prefs.getBoolean("ramp_slowdown_en", true))
         put("ramp_slowdown_left_fork_en", prefs.getBoolean("ramp_slowdown_left_fork_en", false))
         put("navi_min_speed", prefs.getInt("navi_min_speed", 20))
@@ -989,21 +1008,29 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("fork_dist_h", prefs.getInt("fork_dist_h", 80))
         put("fork_dist_l", prefs.getInt("fork_dist_l", 30))
         put("ramp_slowdown_dist_h", prefs.getInt("ramp_slowdown_dist_h", 400))
+        put("ramp_slowdown_dist_l", prefs.getInt("ramp_slowdown_dist_l", 200))
         put("ramp_slowdown_speed_h", prefs.getInt("ramp_slowdown_speed_h", 60))
         put("ramp_slowdown_speed_l", prefs.getInt("ramp_slowdown_speed_l", 45))
+        put("ramp_hold_time", prefs.getInt("ramp_hold_time", 6))
 
-        // 限速与红灯辅助
+        // 限速、收费站与红灯辅助
         put("road_limit_offset", nRoadLimitOffset)
         put("offset_highway", prefs.getInt("offset_highway", 20))
         put("offset_road", prefs.getInt("offset_road", 15))
         put("min_speed_limit", prefs.getInt("min_speed_limit", 30))
         put("max_speed_limit", prefs.getInt("max_speed_limit", 130))
+        put("road_speed_limit_kph", prefs.getInt("road_speed_limit_kph", 0))
         put("road_speed_limit_percent", prefs.getInt("road_speed_limit_percent", 0))
+        put("station_dist_offset", prefs.getInt("station_dist_offset", 0))
+        put("station_speed", prefs.getInt("station_speed", 0))
+        put("station_keep_time", prefs.getInt("station_keep_time", 15))
         put("tunnel_dec_speed", prefs.getBoolean("tunnel_dec_speed", true))
         put("smooth_speed_limit", prefs.getBoolean("smooth_speed_limit", false))
         put("navi_traffic_assist", prefs.getBoolean("navi_traffic_assist", false))
         put("cp_traffic_assist", prefs.getBoolean("cp_traffic_assist", false))
         put("redlight_traffic_assist", prefs.getBoolean("redlight_traffic_assist", false))
+        put("red_light_min_speed_limit", prefs.getInt("red_light_min_speed_limit", 1))
+        put("cp_min_speed_limit", prefs.getInt("cp_min_speed_limit", 20))
         put("navi_traffic_assist_time", prefs.getInt("navi_traffic_assist_time", 10))
         put("vision_lane_mode", prefs.getInt("vision_lane_mode", 1))
 
@@ -1016,8 +1043,7 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("lane_color", prefs.getBoolean("lane_color", true))
         put("lane_type_publish_en", prefs.getBoolean("lane_type_publish_en", true))
 
-        // 连接与高德 Key
-        val jsCfg = JsMapConfig.read(this@buildFullSettingsJson)
+        // 连接与高德 Key（仅保留唯一 Android 平台 SDK Key）
         val sdkPrefs = AmapSdkConfig.readRoutePrefs(this@buildFullSettingsJson)
         put("c3_ip", carrotManIp ?: naviSrvIp ?: "")
         put("c3_connected", NaviV2Bridge.isCompactConnected())
@@ -1042,10 +1068,6 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("amap_sdk_traffic_layer", sdkPrefs.trafficLayerEnabled)
         put("amap_sdk_night_mode", sdkPrefs.nightMode)
         put("amap_sdk_screen_bright", sdkPrefs.screenAlwaysBright)
-        put("amap_js_key", jsCfg.key)
-        put("amap_js_sec", jsCfg.securityCode)
-        put("amap_web_key", prefs.getString(AmapWebRouteClient.PREF_API_KEY, "") ?: "")
-        put("amap_web_route", prefs.getBoolean(AmapWebRouteClient.PREF_ENABLED, true))
 
         // 模拟导航状态与版本信息
         val (verName, verCode) = OtaUpdateManager.localVersionInfo(this@buildFullSettingsJson)
@@ -1147,12 +1169,11 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
             AmapSdkNavManager.updateRoutePrefs(this, next, recalcIfActive = strategyKey)
             return
         }
-        "amap_js_key" -> ed.putString(JsMapConfig.PREF_JS_KEY, raw.trim())
-        "amap_js_sec" -> ed.putString(JsMapConfig.PREF_JS_SECURITY_CODE, raw.trim())
-        "amap_web_key" -> ed.putString(AmapWebRouteClient.PREF_API_KEY, raw.trim())
-        "amap_web_route" -> ed.putBoolean(AmapWebRouteClient.PREF_ENABLED, asBool())
+        "lidar_front_dist_mode", "lidar_rear_dist_mode" -> ed.putInt(key, asInt(0).coerceIn(0, 1))
         "lidar_front_dist_m" -> ed.putFloat(key, asFloat(5f).coerceIn(1f, 50f))
+        "lidar_front_time_s" -> ed.putFloat(key, asFloat(1.2f).coerceIn(0.2f, 5f))
         "lidar_rear_dist_m" -> ed.putFloat(key, asFloat(10f).coerceIn(1f, 50f))
+        "lidar_rear_time_s" -> ed.putFloat(key, asFloat(1.5f).coerceIn(0.2f, 5f))
         "lidar_front_vrel_time_s" -> ed.putFloat(key, asFloat(4f).coerceIn(0f, 8f))
         "lidar_rear_vrel_time_s" -> ed.putFloat(key, asFloat(4f).coerceIn(0f, 8f))
         "overtake_mode", "nav_mode", "vision_lane_mode" -> ed.putInt(key, asInt(2).coerceIn(1, 3))
@@ -1163,14 +1184,27 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
         "fork_dist_h" -> ed.putInt(key, asInt(80).coerceIn(20, 500))
         "fork_dist_l" -> ed.putInt(key, asInt(30).coerceIn(10, 300))
         "ramp_slowdown_dist_h" -> ed.putInt(key, asInt(400).coerceIn(100, 1500))
+        "ramp_slowdown_dist_l" -> ed.putInt(key, asInt(200).coerceIn(50, 800))
         "ramp_slowdown_speed_h" -> ed.putInt(key, asInt(60).coerceIn(30, 110))
         "ramp_slowdown_speed_l" -> ed.putInt(key, asInt(45).coerceIn(20, 90))
+        "ramp_hold_time" -> ed.putInt(key, asInt(6).coerceIn(0, 30))
         "offset_highway" -> ed.putInt(key, asInt(20).coerceIn(-30, 60))
         "offset_road" -> ed.putInt(key, asInt(15).coerceIn(-30, 60))
         "min_speed_limit" -> ed.putInt(key, asInt(30).coerceIn(10, 80))
         "max_speed_limit" -> ed.putInt(key, asInt(130).coerceIn(60, 150))
+        "road_speed_limit_kph" -> ed.putInt(key, asInt(0).coerceIn(0, 40))
         "road_speed_limit_percent" -> ed.putInt(key, asInt(0).coerceIn(-30, 50))
+        "station_dist_offset" -> ed.putInt(key, asInt(0).coerceIn(0, 500))
+        "station_speed" -> ed.putInt(key, asInt(0).coerceIn(0, 60))
+        "station_keep_time" -> ed.putInt(key, asInt(15).coerceIn(0, 60))
+        "red_light_min_speed_limit" -> ed.putInt(key, asInt(1).coerceIn(0, 30))
+        "cp_min_speed_limit" -> ed.putInt(key, asInt(20).coerceIn(0, 40))
         "navi_traffic_assist_time" -> ed.putInt(key, asInt(10).coerceIn(3, 60))
+        "last_lane_suppress_en" -> {
+            val v = asBool()
+            ed.putBoolean(key, v)
+            last_lane_suppress_en = v
+        }
         "drive_log_en" -> {
             val v = asBool()
             ed.putBoolean(key, v)
@@ -1207,17 +1241,45 @@ private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
     val nav = sr.optJSONObject("nav") ?: JSONObject()
     val cars = sr.optJSONArray("cars") ?: JSONArray()
 
-    // 读取最新行车日志文件尾部 12 行（纯弹窗查看，无需跳 Activity）
+    // 读取最新行车日志文件尾部 15 行（轻量快速，供 1.5s 自动刷新展示）
     val recentLogs = JSONArray()
     runCatching {
         val logDir = File(getExternalFilesDir(null), "logs")
         val latest = logDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
         if (latest != null) {
-            readTailLines(latest, 12).forEach { recentLogs.put(it) }
+            readTailLines(latest, 15).forEach { recentLogs.put(it) }
         }
     }
 
+    val (verName, verCode) = OtaUpdateManager.localVersionInfo(this)
+    val rt = Runtime.getRuntime()
+    val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
+    val maxMb = rt.maxMemory() / (1024 * 1024)
+    val gpuModels = listOf(
+        "LANE:${if (SrGpu.isReady(SrGpu.Model.LANE)) "CL" else "CPU"}",
+        "VEH:${if (SrGpu.isReady(SrGpu.Model.VEHICLE)) "CL" else "CPU"}",
+        "CONE:${if (SrGpu.isReady(SrGpu.Model.CONE)) "CL" else "OFF"}",
+        "LSTR:${if (SrGpu.isReady(SrGpu.Model.LSTR)) "CL" else "CPU"}",
+    ).joinToString(" ")
+    val tierNames = arrayOf("全速(T0)", "均衡4模型(T1)", "省算力(T2)", "保底虚实线(T3)")
+    val tierLabel = tierNames.getOrElse(SrVision.localTier) { "T${SrVision.localTier}" }
+    val offloadLabel = when {
+        SrVision.isRemoteLaneActive() -> "C3分担虚实线"
+        SrVision.wantC3Lane() -> "请求C3分担中"
+        else -> "本机独立跑满"
+    }
+    fun laneCn(t: Int) = when (t) { 1 -> "实"; 0 -> "虚"; else -> "无" }
+    val laneStateStr = "左:${laneCn(left_lane_type)} 右:${laneCn(right_lane_type)} (${if (laneTypeFresh()) "有效" else "超时"})"
+
     return JSONObject().apply {
+        put("appVersion", "V$verName (build $verCode)")
+        put("deviceModel", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android ${android.os.Build.VERSION.RELEASE}")
+        put("memInfo", "${usedMb}/${maxMb}MB")
+        put("thermalLevel", SrBoxThermal.level)
+        put("gpuModels", gpuModels)
+        put("visionTier", "$tierLabel · $offloadLabel")
+        put("laneLineState", laneStateStr)
+        put("amapKeySet", AmapSdkConfig.readApiKey(this@buildFullDiagnosticsJson).isNotBlank())
         put("c3Ip", carrotManIp ?: naviSrvIp ?: "未发现")
         put("compactConnected", NaviV2Bridge.isCompactConnected())
         put("hz", sr.optDouble("hz", 0.0))
@@ -1251,7 +1313,7 @@ private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
             if(diagram==null)"无 SDK 车道图" else "推荐车道 "+recommended.ifEmpty{"未提供"},
             if(suggest_lane_en)"跟随推荐开" else "跟随推荐关",
             if(nav_turn)"转弯打灯开" else "转弯打灯关", gate,
-            "本次运行最近请求（不代表 C3 执行）",srLaneRequest,UdpService.lastLaneUdp,srLightRequest,UdpService.lastLightUdp
+            "最近请求",srLaneRequest,UdpService.lastLaneUdp,srLightRequest,UdpService.lastLightUdp
         ).joinToString(" · "))
         put("navLaneCount", navLane.validCount)
         put("visLaneCount", vLaneResult.laneCnt)
@@ -1269,6 +1331,50 @@ private fun MainActivity.buildFullDiagnosticsJson(): JSONObject {
         put("simStage", SrNavSimulator.stageLabel)
         put("recentLogs", recentLogs)
     }
+}
+
+private fun scrubSensitiveKey(text: String): String =
+    text.replace(Regex("""\b[0-9a-fA-F]{32}\b"""), "***KEY***")
+
+private fun MainActivity.buildBugReportText(): String {
+    val d = buildFullDiagnosticsJson()
+    val ts = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date())
+    val keyFilter = Regex("SrGpu|SrVision|LaneLine|AmapAlert|CpNet|NaviV2|OtaUpdate|AndroidRuntime|FATAL|Exception|Error", RegexOption.IGNORE_CASE)
+    val sysLines = runCatching {
+        val pid = android.os.Process.myPid()
+        val p = ProcessBuilder("logcat", "-d", "-t", "120", "--pid=$pid", "-v", "time").redirectErrorStream(true).start()
+        val raw = p.inputStream.bufferedReader().use { it.readLines() }
+        p.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        raw.filter { keyFilter.containsMatchIn(it) }.takeLast(25)
+    }.getOrDefault(emptyList())
+
+    val driveLines = runCatching {
+        val logDir = File(getExternalFilesDir(null), "logs")
+        val latest = logDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+        if (latest != null) readTailLines(latest, 20) else emptyList()
+    }.getOrDefault(emptyList())
+
+    val rawReport = buildString {
+        appendLine("【AmapNavi SR 诊断报告】$ts")
+        appendLine("版本: ${d.optString("appVersion")} | 平台: Android")
+        appendLine("设备: ${d.optString("deviceModel")} | 内存: ${d.optString("memInfo")} | 温控级别: ${d.optInt("thermalLevel")}")
+        appendLine("C3连接: IP=${d.optString("c3Ip")} | WS7000=${if (d.optBoolean("compactConnected")) "在线" else "离线"} (${d.optDouble("hz").toInt()}Hz) | 协议=${d.optString("protocol")}")
+        appendLine("车辆: 速度=${d.optDouble("vKph").toInt()} 巡航=${d.optDouble("cruiseKph").toInt()} 限速=${d.optDouble("limitKph").toInt()} 挡位=${d.optString("gear")} 模式=${d.optString("cruiseMode")} 雷达=L:${d.optBoolean("lidarL")}/R:${d.optBoolean("lidarR")}")
+        appendLine("前视4模型: ${d.optString("gpuModels")} | 档位: ${d.optString("visionTier")} | 虚实线: ${d.optString("laneLineState")}")
+        appendLine("导航: Key=${if (d.optBoolean("amapKeySet")) "已配" else "未配"} | 状态=${if (d.optBoolean("navActive")) "导航中" else "巡航"} | 道路=${d.optString("navRoad")} -> ${d.optString("navNext")} (${d.optInt("navDistM")}m)")
+        appendLine("车道: 第${d.optInt("egoLaneIdx")}/${d.optInt("laneCount")}道 | 溯源=${d.optString("laneDebug")}")
+        appendLine("领航门控: ${d.optString("laneStatus")}")
+        appendLine("超车: ${d.optString("overtakeStage")} -> ${d.optString("overtakeDecision")} | 原因=${d.optString("overtakeReason")}")
+        if (sysLines.isNotEmpty()) {
+            appendLine("--- 关键运行日志 (logcat) ---")
+            sysLines.forEach { appendLine(it) }
+        }
+        if (driveLines.isNotEmpty()) {
+            appendLine("--- 最近行车日志 ---")
+            driveLines.forEach { appendLine(it) }
+        }
+    }
+    return scrubSensitiveKey(rawReport).take(4500)
 }
 
 private fun MainActivity.showSrStatusDialog() {

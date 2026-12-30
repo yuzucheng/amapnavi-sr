@@ -75,6 +75,23 @@ object CpNetworkBinder {
         return sharedClient.newCall(request).execute()
     }
 
+    /** 仅用于独立 :web 进程（C3 :7000 / :8088 WebView），将该子进程全部流量绑定到 C3 所在局域网。 */
+    fun bindCurrentProcessToCpNetwork(host: String): Boolean {
+        setCpHost(host)
+        val cm = cm() ?: return false
+        val net = findNetwork(cm) ?: return false
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                cm.bindProcessToNetwork(net)
+            } else {
+                @Suppress("DEPRECATION")
+                ConnectivityManager.setProcessDefaultNetwork(net)
+            }
+        }.onSuccess { ok ->
+            if (ok) traceBound(cm, net)
+        }.getOrDefault(false)
+    }
+
     private val SOCKET_FACTORY: SocketFactory = object : SocketFactory() {
         override fun createSocket(): Socket {
             val s = Socket()

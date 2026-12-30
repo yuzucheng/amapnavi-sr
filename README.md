@@ -2,6 +2,16 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
+## V1.5.30 · 双端体验版 · build 78
+
+[Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.30.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.30-unsigned.ipa)
+
+- **统一设置重构与单高德 Key 精简**：彻底合并原有「经典设置 / SR 设置」，重构为 6 大扁平分类（导航与路线、领航与超车、限速与红灯、画面与视觉、连接与密钥、诊断与更新），按需折叠高级项；移除高德 Web JS / REST Key 冗余入口，仅保留 1 个平台 SDK Key；同时保留局域网设备扫描、CP 参数页（`:8088`）、C3 控制台（`:7000`）及日志文件管理入口。
+- **主界面时钟与主辅路快捷切换**：HUD 右上角新增磨砂时钟卡片（横屏显示时间 + 日期星期，竖屏/分屏自动收窄，自适应日夜主题）；导航卡片控制栏新增 `🔀 主辅` 按钮，仅在导航中按需显示。
+- **一键脱敏诊断报告**：诊断页新增「一键复制完整诊断报告」，自动脱敏 32 位高德 Key，汇总设备/温控/4 模型 OpenCL 算力/C3 状态/导航与最近日志，方便车友反馈 Bug。
+- **修复 Android `:8088` / `:7000` WebView 崩溃与断连**：修复 `:web` 子进程 WebView 数据目录锁冲突崩溃，并将 `:web` 进程定向绑定至 C3 局域网，保证 Wi-Fi + 蜂窝并存下稳定打开 CP 参数页与 C3 控制台。
+- **弯道曲率与十字/岔路口全车道渲染优化**：放宽道路弯道曲率上限以更贴合急弯实景；重构十字路口横街 3 区拼接、90° 死区对齐与全车道对称四分之一圆弧衔接，修复换道时路口变形/切片及岔路口弯折比例异常问题。
+
 ## V1.5.29 · 双端体验版 · build 77
 
 [Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.29.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.29-unsigned.ipa)

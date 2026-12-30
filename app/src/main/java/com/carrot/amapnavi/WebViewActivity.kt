@@ -37,6 +37,13 @@ class WebViewActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
 
+        val url = intent.getStringExtra("url")
+        com.carrot.amapnavi.cpv2.CpNetworkBinder.init(this)
+        val targetHost = url?.let { runCatching { Uri.parse(it).host }.getOrNull() }.orEmpty()
+        if (targetHost.isNotBlank()) {
+            com.carrot.amapnavi.cpv2.CpNetworkBinder.bindCurrentProcessToCpNetwork(targetHost)
+        }
+
         webView = WebView(this).apply {
             setBackgroundColor(0xFF0B1120.toInt())
         }
@@ -44,6 +51,7 @@ class WebViewActivity : AppCompatActivity() {
 
         webView?.settings?.javaScriptEnabled = true
         webView?.settings?.domStorageEnabled = true
+        webView?.settings?.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 
         // 使用自定义 WebChromeClient
         webView?.webChromeClient = object : WebChromeClient() {
@@ -69,13 +77,32 @@ class WebViewActivity : AppCompatActivity() {
         }
 
         webView?.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?, request: android.webkit.WebResourceRequest?
+            ): android.webkit.WebResourceResponse? {
+                val r = request ?: return null
+                if ((r.url.port != 8088 && r.url.port != 7000) || !r.method.equals("GET", ignoreCase = true)) return null
+                return try {
+                    com.carrot.amapnavi.cpv2.CpNetworkBinder.httpGet(r.url.toString()).use { resp ->
+                        val ct = resp.header("Content-Type") ?: "text/html"
+                        val mime = ct.substringBefore(';').trim().ifEmpty { "text/html" }
+                        val charset = ct.substringAfter(';', "").trim()
+                            .takeIf { it.regionMatches(0, "charset=", 0, 8, ignoreCase = true) }
+                            ?.substringAfter('=')?.trim('"') ?: "UTF-8"
+                        val bytes = resp.body?.bytes() ?: ByteArray(0)
+                        android.webkit.WebResourceResponse(mime, charset, java.io.ByteArrayInputStream(bytes))
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 runOnUiThread { if (!isFinishing && !isDestroyed) finish() }
                 return true
             }
         } // 内部打开页面
 
-        val url = intent.getStringExtra("url")
         if (!url.isNullOrEmpty()) {
             webView?.loadUrl(url)
         } else {

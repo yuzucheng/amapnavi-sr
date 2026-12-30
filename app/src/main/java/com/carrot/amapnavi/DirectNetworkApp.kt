@@ -19,7 +19,13 @@ internal object DirectSelector : ProxySelector() {
 class DirectNetworkApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        if (android.os.Build.VERSION.SDK_INT >= 28 && Application.getProcessName().endsWith(":sr_gpu")) return
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val proc = Application.getProcessName()
+            if (proc.endsWith(":sr_gpu")) return
+            if (proc.endsWith(":web")) {
+                runCatching { android.webkit.WebView.setDataDirectorySuffix("web") }
+            }
+        }
         ProxySelector.setDefault(DirectSelector)
         runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
