@@ -292,25 +292,25 @@ internal object SrVision {
                         // OpenCL 首次编译预热期间走的是临时 CPU 兜底，绝不计入降级或误触发 C3 借算力
                         slowStreak = 0
                         fastStreak = 0
-                    } else if (carMs > 1300L || SrBoxThermal.level >= 2) {
+                    } else if (carMs > 1800L || SrBoxThermal.level >= 2) {
                         slowStreak++
                         fastStreak = 0
-                        if (slowStreak >= 6 || SrBoxThermal.level >= 2) {
+                        if (slowStreak >= 8 || SrBoxThermal.level >= 2) {
                             localTier = minOf(3, localTier + 1)
                             slowStreak = 0
                             if (localTier == 3) tierProbeAt = afterCars + 20_000L
                         }
-                    } else if (carMs > 750L) {
+                    } else if (carMs > 1100L) {
                         slowStreak++
                         fastStreak = 0
-                        if (slowStreak >= 6 && localTier < 2) {
+                        if (slowStreak >= 8 && localTier < 2) {
                             localTier = 2
                             slowStreak = 0
                         } else if (localTier == 3) {
                             localTier = 2
                             slowStreak = 0
                         }
-                    } else if (carMs < 260L && SrBoxThermal.level <= 1) {
+                    } else if (carMs < 450L && SrBoxThermal.level <= 1) {
                         fastStreak++
                         slowStreak = 0
                         if (fastStreak >= 4) {
@@ -329,9 +329,9 @@ internal object SrVision {
                             offloadLockUntil = afterCars + 120_000L
                             offloadRecoverStreak = 0
                             android.util.Log.i("SrVision", "Local tier=$localTier (${carMs}ms), requesting C3 LANE offload (locked 120s)")
-                        } else if (offloadLaneWanted && carMs < 260L && SrBoxThermal.level == 0) {
+                        } else if (offloadLaneWanted && carMs < 480L && SrBoxThermal.level == 0) {
                             offloadRecoverStreak++
-                            if (offloadRecoverStreak >= 10) {
+                            if (offloadRecoverStreak >= 8) {
                                 offloadLaneWanted = false
                                 offloadLockUntil = afterCars + 120_000L
                                 offloadRecoverStreak = 0
@@ -341,11 +341,11 @@ internal object SrVision {
                             offloadRecoverStreak = 0
                         }
                     }
-                    // LSTR 策略：三芯分工或 0 档每帧跑；1 档隔帧跑并复用 3.5s 内缓存（4 图标常亮不闪烁）
+                    // LSTR 策略：三芯分工或 0 档每帧跑；1 档隔帧跑并复用 8s 内缓存（4 图标常亮不闪烁）
                     localTick++
                     val hybridMode = start < remoteLaneUntil
                     val wantLstr = hybridMode || localTier == 0 || (localTier == 1 && (localTick % 2 == 0))
-                    if (wantLstr && rgb && start>=retryLane && afterCars-stamp<1400L) {
+                    if (wantLstr && rgb && start>=retryLane && afterCars-stamp<1800L) {
                         try {
                             val c = inferLanes(ctx,tensor)
                             lastCurves = c

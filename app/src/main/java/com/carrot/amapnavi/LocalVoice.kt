@@ -122,9 +122,10 @@ internal class LocalVoice(private val host:MainActivity,private val emit:(String
                     while(id==generation && SystemClock.elapsedRealtime()-start<11500){
                         val n=input.read(pcm,0,pcm.size)
                         check(n>0)
+                        val navMuted=SystemClock.elapsedRealtime()<com.carrot.amapnavi.sdk.AmapSdkNavManager.voiceUntil
                         var peak=0
-                        val samples=FloatArray(n){val v=pcm[it].toInt();peak=maxOf(peak,kotlin.math.abs(v));v/32768f}
-                        if(peak>0)heard=true
+                        val samples=if(navMuted) FloatArray(n) else FloatArray(n){val v=pcm[it].toInt();peak=maxOf(peak,kotlin.math.abs(v));v/32768f}
+                        if(peak>0 || navMuted)heard=true
                         if(++count%3==0)dispatch(id,"localLevel",peak.toString())
                         if(!heard && count>=35){dispatch(id,"localError","没有麦克风输入，请检查车机连接");return@use}
                         stream.acceptWaveform(samples,16000)

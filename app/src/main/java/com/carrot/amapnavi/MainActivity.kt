@@ -672,6 +672,7 @@ class MainActivity : AppCompatActivity() {
         overtakeUiActivityRef = java.lang.ref.WeakReference(this)
         if (savedInstanceState == null) {
             OvertakeWebSettings.resetSwitchesOnBoot(this)
+            maybeAutoPlayBootMusic()
         }
         OvertakeWebSettings.load(this)
 
@@ -1488,5 +1489,79 @@ class MainActivity : AppCompatActivity() {
 
     fun naviUdpServiceSend(json: String, host: String? = null, port: Int? = null) {
         keepAliveService?.sendNavi(json, host, port)
+    }
+
+    private fun readSystemProp(key: String): String {
+        return try {
+            val sp = Class.forName("android.os.SystemProperties")
+            val get = sp.getMethod("get", String::class.java, String::class.java)
+            (get.invoke(null, key, "") as? String)?.trim().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun maybeAutoPlayBootMusic() {
+        try {
+            val prefs = getSharedPreferences("nav_settings", Context.MODE_PRIVATE)
+            val pkg = prefs.getString("boot_auto_music_pkg", "").orEmpty().trim()
+                .ifEmpty { readSystemProp("persist.amapnavi.boot_music_pkg") }
+            if (pkg.isEmpty()) return
+
+            val bootCount = try {
+                android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1)
+            } catch (_: Throwable) { -1 }
+            val lastBoot = prefs.getInt("boot_auto_music_last_boot", -2)
+            if (bootCount >= 0 && lastBoot == bootCount) return
+            if (bootCount < 0 && android.os.SystemClock.elapsedRealtime() > 240_000L) return
+            if (bootCount >= 0) prefs.edit().putInt("boot_auto_music_last_boot", bootCount).apply()
+
+            val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            if (am?.isMusicActive == true) {
+                Log.i("BootMusic", "Music already active, skip launch for $pkg")
+                return
+            }
+
+            val launchIntent = packageManager.getLaunchIntentForPackage(pkg) ?: run {
+                Log.w("BootMusic", "Package not found: $pkg")
+                return
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            handler.postDelayed({
+                try {
+                    Log.i("BootMusic", "Force-launching $pkg on boot #$bootCount")
+                    startActivity(launchIntent)
+                } catch (e: Throwable) {
+                    Log.w("BootMusic", "Launch failed for $pkg", e)
+                    return@postDelayed
+                }
+                handler.postDelayed({
+                    try {
+                        if (am?.isMusicActive != true) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            am?.dispatchMediaKeyEvent(
+                                android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)
+                            )
+                            am?.dispatchMediaKeyEvent(
+                                android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)
+                            )
+                        }
+                    } catch (_: Throwable) {}
+                    try {
+                        val back = Intent(applicationContext, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        startActivity(back)
+                        Log.i("BootMusic", "Returned AmapNavi SR to foreground (musicActive=${am?.isMusicActive})")
+                    } catch (e: Throwable) {
+                        Log.w("BootMusic", "Return to foreground failed", e)
+                    }
+                }, 3000L)
+            }, 800L)
+        } catch (e: Throwable) {
+            Log.w("BootMusic", "maybeAutoPlayBootMusic error", e)
+        }
     }
 }

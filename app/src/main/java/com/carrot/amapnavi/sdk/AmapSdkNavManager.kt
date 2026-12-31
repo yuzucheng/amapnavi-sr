@@ -72,8 +72,11 @@ object AmapSdkNavManager {
         private set
     private fun markSpeech(text:String){
         val prefs=appContext?.let{AmapSdkConfig.readRoutePrefs(it)} ?: return
-        if(prefs.innerVoiceEnabled && prefs.broadcastMode!=3)
-            voiceUntil=android.os.SystemClock.elapsedRealtime()+(text.length*235L+550L).coerceIn(900L,9000L)
+        if(prefs.innerVoiceEnabled && prefs.broadcastMode!=3){
+            val now=android.os.SystemClock.elapsedRealtime()
+            val end=now+(text.length*260L+950L).coerceIn(1200L,12000L)
+            if(end>voiceUntil)voiceUntil=end
+        }
     }
     private const val TAG = "AmapSdkNav"
 

@@ -2,6 +2,15 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
+## V1.5.31 · 双端体验版 · build 79
+
+[Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.31.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.31-unsigned.ipa)
+
+- **道路防抖微弯过滤 & 引导彩虹全穿**：新增高德导航与 C3 视觉曲率微弯死区 + 5 点高斯平滑，过滤微小折点抖动同时完整保留真实急弯；凡出现引导箭头、转弯路口、岔口或环岛时，彩虹路径与箭头完整贯穿不受前车遮挡截断。
+- **小智语音全链路优化**：导航播报期间小智云端对话、插话打断、免唤醒与本地指令全部自动静音门控，彻底屏蔽导航串音；提升「你好小智」唤醒灵敏度（50ms 分块 + 双线程 + 平翘舌口语容错）；修复部分车机 `VOICE_RECOGNITION` 通道静音导致的唤醒迟钝与点叉关闭后重武装延迟问题。
+- **视觉图标提亮 & 算力阈值放宽**：顶栏多车道（LSTR）图标由暗紫改为高亮翠绿；放宽本机降级与切 C3 分担门槛（`>1100ms` 连续 8 帧切 C3、`<480ms` 连续 8 帧收回本机），让中端车机稳跑全速 4 模型。
+- **模拟导航流畅度优化**：进入高德模拟导航或内置演示时自动暂停实景 4 模型 OpenCL 推理，释放全部 GPU/CPU 给高德 3D 分屏与 SR 渲染，退出模拟 0.5 秒自动恢复。
+
 ## V1.5.30 · 双端体验版 · build 78
 
 [Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.30.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.30-unsigned.ipa)

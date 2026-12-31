@@ -1569,11 +1569,20 @@
       if (Math.abs(dTh) > 0.95) { validM = Math.min(validM, bi * NAV_K_STEP); break; }
       rawK[bi] = clamp(dTh / spanStep, -0.024, 0.024);
     }
+    var sm1 = new Float64Array(NAV_K_BINS);
     var smK = new Float64Array(NAV_K_BINS);
     var validBins = Math.min(NAV_K_BINS, Math.floor(validM / NAV_K_STEP));
     for (var bi = 0; bi < validBins; bi++) {
       var kPrev = rawK[Math.max(0, bi - 1)], kCur = rawK[bi], kNext = rawK[Math.min(validBins - 1, bi + 1)];
-      smK[bi] = 0.25 * kPrev + 0.50 * kCur + 0.25 * kNext;
+      sm1[bi] = 0.25 * kPrev + 0.50 * kCur + 0.25 * kNext;
+    }
+    for (var bi = 0; bi < validBins; bi++) {
+      var kPrev2 = sm1[Math.max(0, bi - 1)], kCur2 = sm1[bi], kNext2 = sm1[Math.min(validBins - 1, bi + 1)];
+      var kv = 0.25 * kPrev2 + 0.50 * kCur2 + 0.25 * kNext2;
+      var ak = Math.abs(kv);
+      if (ak <= 0.0012) kv = 0;
+      else if (ak < 0.0024) { var sf = (ak - 0.0012) / 0.0012; kv *= sf * sf * (3 - 2 * sf); }
+      smK[bi] = kv;
     }
     navKProfile = smK;
     navKValidM = validM;
@@ -1767,7 +1776,7 @@
             var icoLane = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" style="opacity:'+(vs.lane?1:.2)+'"><path d="M5 17L7.5 3" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/><path d="M15 17L14.2 12.5M13.5 9L12.5 3" stroke="#34d399" stroke-width="2" stroke-linecap="round"/></svg>';
             var icoVeh = '<svg width="15" height="14" viewBox="0 0 22 20" fill="none" style="opacity:'+(vs.veh?1:.2)+'"><rect x="2" y="9" width="10" height="5.5" rx="1.6" stroke="#e2e8f0" stroke-width="1.6"/><path d="M4 9l1.3-3.2h3.4L10 9" stroke="#e2e8f0" stroke-width="1.5"/><circle cx="17.5" cy="5.5" r="1.8" fill="#fbbf24"/><path d="M17.5 8v4.5M15.2 10.2l2.3-1.2 2.3 1.2M17.5 12.5l-1.8 4M17.5 12.5l1.8 4" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"/></svg>';
             var icoCone = '<svg width="13" height="14" viewBox="0 0 18 20" fill="none" style="opacity:'+(vs.cone?1:.2)+'"><path d="M9 2.5L4.5 15.5h9L9 2.5z" fill="#ff6b2b"/><path d="M6.8 9h4.4M5.8 12.2h6.4" stroke="#ffffff" stroke-width="1.8"/><path d="M2.5 16.5h13" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/></svg>';
-            var icoLstr = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" style="opacity:'+(vs.lstr?1:.2)+'"><path d="M3 16L5.5 4M10 16V4M17 16L14.5 4" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"/></svg>';
+            var icoLstr = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" style="opacity:'+(vs.lstr?1:.2)+'"><path d="M3 16L5.5 4M10 16V4M17 16L14.5 4" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/></svg>';
             vp.innerHTML = hostSvg + '<span style="width:1px;height:11px;background:rgba(255,255,255,.18)"></span>' + icoLane + icoVeh + icoCone + icoLstr;
             vp.style.display = 'flex';
           }
@@ -5794,6 +5803,7 @@
     var branchJoinS = isTurningInter ? inter.stopZ : (isRampBranch ? Math.max(-2.0, ramp.startZ - 14.0) : 9999);
     if ((isTurningInter || isRampBranch) && branchJoinS < maxS) maxS = branchJoinS + 0.2;
     if (egoTurnDist > 0) maxS = 0;
+    var isGuidedTurnOrFork = isTurningInter || isRampBranch || !!(inter && inter.isRoundabout) || (cam.pano || 0) > 0.11;
     var hasCloseLead = false;
     var leadCarZ = 9999;
     var inExitSubFrame = (cam.originX !== undefined);
@@ -5802,9 +5812,11 @@
         var carLat = inExitSubFrame ? sc.x : (sc.x - road.c3CenterX(sc.z));
         if (Math.abs(carLat - evalPathLat(sc.z)) < 1.60) {
           if (sc.z < leadCarZ) leadCarZ = sc.z;
-          // Rainbow path extends cleanly right underneath the lead car's chassis (sc.z - 0.35), never stopping short or piercing past!
-          var cutZ = rainbowPath ? (sc.z - 0.35) : (sc.z - 1.65);
-          if (cutZ < maxS) maxS = cutZ;
+          // 转弯或岔路口时路径全穿不受前车截断；普通直行时截断在前车底盘下沿
+          if (!isGuidedTurnOrFork) {
+            var cutZ = rainbowPath ? (sc.z - 0.35) : (sc.z - 1.65);
+            if (cutZ < maxS) maxS = cutZ;
+          }
           if (sc.z < 36) hasCloseLead = true;
         }
       }
@@ -5901,40 +5913,10 @@
           drawPoly(hPts, haloCol);
         }
 
-        // Layer 2: Crisp guidance ribbon core clipped cleanly under any lead car on the turn/ramp!
+        // Layer 2: 转弯/岔路口彩虹引导路径全穿显示，不受前车遮挡截断（3D 前车渲染在路径之上）
         var coreW = isRb ? lerp(1.05, 1.08, turnGuideFade) : lerp(0.94, 0.98, turnGuideFade);
         var maxRibbonDist = startCut + lerp(260, 480, turnGuideFade);
-        var leadArcCut = 1e9;
-        smooth.cars.forEach(function (sc) {
-          if (sc.alpha <= 0.25 || sc.z <= 2.5) return;
-          if (egoTurnDist > 0) {
-            if (Math.abs(sc.x) < 1.65) {
-              var cCut = egoTurnDist + sc.z - (isRb ? 0.35 : 1.65);
-              if (cCut < leadArcCut) leadArcCut = cCut;
-            }
-          } else {
-            var carLat = sc.x - road.c3CenterX(Math.max(0, sc.z));
-            // Check if a lead car is directly blocking before or right on the turn/ramp curve
-            if (Math.abs(carLat - evalPathLat(sc.z)) < 1.60 && sc.z < branchJoinS + 1.5) {
-              leadArcCut = Math.min(leadArcCut, 0);
-              return;
-            }
-            for (var ai = 0; ai < arc.length; ai++) {
-              var a = arc[ai];
-              if (a.d > maxRibbonDist) break;
-              var ds = sc.z - a.s, dl = carLat - a.l;
-              if (ds * ds + dl * dl < 3.6) {
-                var cCut2 = Math.max(0, a.d - (isRb ? 0.35 : 1.65));
-                if (cCut2 < leadArcCut) leadArcCut = cCut2;
-                break;
-              }
-            }
-          }
-        });
-        if (leadArcCut < 1e8) {
-          maxRibbonDist = Math.min(maxRibbonDist, leadArcCut);
-          cam.leadArcCut = leadArcCut;
-        }
+        cam.leadArcCut = null;
         var rPts = [], rLeftPts = [], rRightPts = [];
         for (var i = 0; i < arc.length; i++) {
           if (arc[i].d > maxRibbonDist) break;
@@ -6941,9 +6923,16 @@
       kC3Tgt = lerp(kC3Tgt, clamp(smooth.curvature, -0.0075, 0.0075), 0.45);
     }
     if (inter && inter.distM < 45) kC3Tgt *= 0.45;
-    smooth.roadA0 = oeSmooth(smooth.roadA0, fit.a0, dt, 4.5, 14.0, 0.35, 0.015);
-    smooth.roadA1 = oeSmooth(smooth.roadA1, fit.a1, dt, 4.8, 14.0, 0.03, 0.0010);
-    smooth.roadK = oeSmooth(smooth.roadK, kC3Tgt, dt, 4.5, 14.0, 0.0015, 0.000015);
+    var akC3 = Math.abs(kC3Tgt);
+    if (akC3 <= 0.0009) kC3Tgt = 0;
+    else if (akC3 < 0.0019) { var sfC3 = (akC3 - 0.0009) / 0.0010; kC3Tgt *= sfC3 * sfC3 * (3 - 2 * sfC3); }
+    var a1Tgt = fit.a1;
+    var aa1 = Math.abs(a1Tgt);
+    if (aa1 <= 0.010) a1Tgt = 0;
+    else if (aa1 < 0.024) { var sfA1 = (aa1 - 0.010) / 0.014; a1Tgt *= sfA1 * sfA1 * (3 - 2 * sfA1); }
+    smooth.roadA0 = oeSmooth(smooth.roadA0, fit.a0, dt, 3.6, 11.0, 0.35, 0.015);
+    smooth.roadA1 = oeSmooth(smooth.roadA1, a1Tgt, dt, 2.4, 8.5, 0.03, 0.0015);
+    smooth.roadK = oeSmooth(smooth.roadK, kC3Tgt, dt, 2.2, 8.5, 0.0015, 0.00002);
 
     // 导航开启且存在有效高德路径分段曲率时，按 10m 弧长逐段映射；未开导航时自动启用离线地图 V2 的 4m 精细道路线形曲率！
     var hasNavCurve = !!(target.nav.active && ((navKProfile && navKValidM >= 30) || (navRouteLocal && navRouteSpanM >= 30)));
@@ -6955,7 +6944,7 @@
     if (inter && inter.distM < 180) fitMaxZ = Math.min(fitMaxZ, Math.max(20, inter.stopZ - 8));
     if (isRoundabout && target.nav.distM < 160) fitMaxZ = Math.min(fitMaxZ, 65);
     var useNavNow = (hasNavCurve || !!offCurveProf) && fitMaxZ >= 30 && !(isSharpTurn && target.nav.distM < 42) && !(isRoundabout && target.nav.distM < 35);
-    var kProfRate = 1 - Math.exp(-5.0 * dt);
+    var kProfRate = 1 - Math.exp(-2.6 * dt);
     if (useNavNow) {
       if (activeKProfile && activeKValidM >= 30) {
         var effValidM = Math.min(activeKValidM, fitMaxZ);
@@ -6964,6 +6953,9 @@
         var sumNear = 0, cntNear = 0;
         for (var bi = 0; bi < NAV_K_BINS; bi++) {
           var tgtB = (bi * NAV_K_STEP < effValidM) ? ((activeKProfile[bi] || 0) * scaleK) : 0;
+          var aTgtB = Math.abs(tgtB);
+          if (aTgtB <= 0.0012) tgtB = 0;
+          else if (aTgtB < 0.0024) { var sfB = (aTgtB - 0.0012) / 0.0012; tgtB *= sfB * sfB * (3 - 2 * sfB); }
           smooth.navKProf[bi] = lerp(smooth.navKProf[bi] || 0, tgtB, kProfRate);
           if (bi < 8 && bi * NAV_K_STEP < effValidM) { sumNear += smooth.navKProf[bi]; cntNear++; }
         }
@@ -8877,7 +8869,7 @@
       if(pending){sdkSearching=false;renderSdkPoiList();}
       clearTimeout(deadline);clearTimeout(searchTimer);pending=null;items=[];sid='';turn='';calls.clear();
       chosen=null;ready=false;allowAudio=false;phase='idle';native('end');if(!bar.hidden)native('bubble','0');bar.hidden=true;
-      choices('');if(reason)state('retry',reason,'重试');else arm();
+      choices('');if(reason)state('retry',reason,'重试');else arm(250);
     }
     function send(m){if(sid)m.session_id=sid;native('send',JSON.stringify(m));}
     function start(){

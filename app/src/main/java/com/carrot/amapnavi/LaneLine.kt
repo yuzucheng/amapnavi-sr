@@ -135,6 +135,16 @@ fun startLaneDetectInternal(
                 continue
             }
 
+            // 模拟导航期间暂停 4 模型 OpenCL 实景推理（SrStateAssembler 本身已屏蔽模拟期视觉结果），
+            // 释放全部 Adreno GPU 与 CPU 给高德 3D 分屏与 SR 渲染，退出模拟后 0.5 秒自动恢复。
+            if ((com.carrot.amapnavi.sdk.AmapSdkNavManager.isNavigating &&
+                    com.carrot.amapnavi.sdk.AmapSdkNavManager.isEmulatorMode) ||
+                    SrNavSimulator.running
+            ) {
+                delay(500)
+                continue
+            }
+
             val t0 = System.currentTimeMillis()
             var c3Handled = false
             var c3FullSkip = false

@@ -200,9 +200,10 @@ internal class XiaoZhi(private val host: MainActivity) {
         speaker.execute {output?.let { runCatching {it.pause();it.flush()};it.release() };output=null;decoder=null;writtenFrames=0}
     }
     private val audioManager=host.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+    private fun navSpeaking()=SystemClock.elapsedRealtime()<com.carrot.amapnavi.sdk.AmapSdkNavManager.voiceUntil
     private fun detectSpeech(gate:InterruptionGate,detector:Vad,frame:FloatArray):Boolean {
-        val nav=SystemClock.elapsedRealtime()<com.carrot.amapnavi.sdk.AmapSdkNavManager.voiceUntil
-        return gate.accept(frame,audioManager.isMusicActive,nav){
+        if(navSpeaking())return false
+        return gate.accept(frame,audioManager.isMusicActive,false){
             detector.acceptWaveform(it)
             detector.isSpeechDetected()
         }
@@ -219,8 +220,10 @@ internal class XiaoZhi(private val host: MainActivity) {
         val size=maxOf(16384,AudioRecord.getMinBufferSize(16000,16,2))
         return AudioRecord(MediaRecorder.AudioSource.MIC,16000,16,2,size)
     }
+    @Volatile private var preferDefaultMic=false
     private fun voiceInput():AudioRecord {
         val size=maxOf(16384,AudioRecord.getMinBufferSize(16000,16,2))
+        if(preferDefaultMic)return AudioRecord(MediaRecorder.AudioSource.MIC,16000,16,2,size)
         val mic=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,size)
         if(mic.state==AudioRecord.STATE_INITIALIZED)return mic
         mic.release()
@@ -276,8 +279,9 @@ internal class XiaoZhi(private val host: MainActivity) {
                     // Retry only once at session start. Do not switch on quiet speech.
                     if(retryMic && !monitoring){
                         if(pcm.any{it.toInt()!=0})retryMic=false
-                        else if(++zeroFrames>=35){
+                        else if(++zeroFrames>=15){
                             retryMic=false
+                            preferDefaultMic=true
                             aec?.release();aec=null
                             input.release()
                             if(seq!=capture)break
@@ -290,6 +294,8 @@ internal class XiaoZhi(private val host: MainActivity) {
                             continue
                         }
                     }
+                    val navMuted=navSpeaking()
+                    if(navMuted)pcm.fill(0)
                     val n=enc.encode(pcm,0,960,buf,0,buf.size)
                     if(n<=0)continue
                     val packet=buf.toByteString(0,n)
@@ -371,9 +377,9 @@ internal class XiaoZhi(private val host: MainActivity) {
             try {
                 val model=OnlineModelConfig(transducer=OnlineTransducerModelConfig(
                     "xzkws/encoder.onnx","xzkws/decoder.onnx","xzkws/joiner.onnx"),
-                    tokens="xzkws/tokens.txt",modelType="zipformer2")
+                    tokens="xzkws/tokens.txt",modelType="zipformer2",numThreads=2)
                 if(seq!=capture)return@thread
-                val detector=KeywordSpotter(host.assets,KeywordSpotterConfig(modelConfig=model,keywordsFile="xzkws/keywords.txt",keywordsScore=2.0f,keywordsThreshold=.15f,numTrailingBlanks=1))
+                val detector=KeywordSpotter(host.assets,KeywordSpotterConfig(modelConfig=model,keywordsFile="xzkws/keywords.txt",keywordsScore=2.8f,keywordsThreshold=.08f,numTrailingBlanks=0))
                 spotter=detector
                 detector.createStream().use { stream ->
                     var input=voiceInput()
@@ -383,14 +389,20 @@ internal class XiaoZhi(private val host: MainActivity) {
                     input.startRecording()
                     check(input.recordingState==AudioRecord.RECORDSTATE_RECORDING)
                     main.post {if(seq==capture)event("wakeReady")}
-                    val block=ShortArray(1600)
+                    val block=ShortArray(800)
                     var zero=0
                     while(seq==capture){
                         val n=input.read(block,0,block.size)
                         check(n>0)
+                        if(navSpeaking()){
+                            zero=0
+                            stream.acceptWaveform(FloatArray(n),16000)
+                            continue
+                        }
                         if((0 until n).all {block[it].toInt()==0})zero++ else zero=0
-                        if(zero==30 && retryMic){
+                        if(zero==12 && retryMic){
                             retryMic=false
+                            preferDefaultMic=true
                             input.release()
                             if(seq!=capture)return@use
                             input=openDefaultMic();mic=input
