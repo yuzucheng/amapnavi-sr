@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GRADLE_FILE = ROOT / "app" / "build.gradle"
 DEFAULT_BASE_URL = "https://carkeyai.cn/srv/amapnavi"
 DEFAULT_REMOTE_DIR = "/opt/carkey/deploy/public/srv/amapnavi"
+DEFAULT_CNB_REPO = "yuzucheng/amapnavi-sr"
 
 
 def next_base10_version(ver: str) -> str:
@@ -87,7 +88,9 @@ def main():
     parser.add_argument("--base-url", type=str, default=os.environ.get("AMAPNAVI_OTA_BASE_URL", DEFAULT_BASE_URL))
     parser.add_argument("--ssh-target", type=str, default=os.environ.get("AMAPNAVI_OTA_SSH", ""))
     parser.add_argument("--remote-dir", type=str, default=os.environ.get("AMAPNAVI_OTA_REMOTE_DIR", DEFAULT_REMOTE_DIR))
-    parser.add_argument("--upload", action="store_true", help="上传 APK 与 version.json 到服务器")
+    parser.add_argument("--upload", action="store_true", help="上传 APK 与 version.json 到服务器/CNB")
+    parser.add_argument("--cnb-repo", type=str, default=os.environ.get("AMAPNAVI_CNB_REPO", DEFAULT_CNB_REPO), help="CNB.cool 仓库路径（用于高速 Release 分发）")
+    parser.add_argument("--no-cnb", action="store_true", help="跳过 CNB.cool Release 上传，回退到服务器直传 APK")
     parser.add_argument("--manifest-only", action="store_true", help="仅上传 version.json（跳过 APK 上传）")
     parser.add_argument("--out-json", type=str, default="", help="将生成的 version.json 写入本地路径")
     args = parser.parse_args()
@@ -97,7 +100,9 @@ def main():
         return
 
     ver_name, ver_code = read_gradle_version()
-    apk_path = Path(args.apk) if args.apk else (ROOT / "app" / "build" / "outputs" / "apk" / "release" / f"AmapNavi-SR-V{ver_name}-空Key.apk")
+    apk_path = Path(args.apk) if args.apk else (ROOT / "app" / "release" / f"AmapNavi-SR-V{ver_name}-空Key.apk")
+    if not apk_path.is_file():
+        apk_path = ROOT / "app" / "build" / "outputs" / "apk" / "release" / f"AmapNavi-SR-V{ver_name}-空Key.apk"
     if not apk_path.is_file():
         raise SystemExit(f"找不到发布包: {apk_path}\n请先运行 ./gradlew assembleRelease")
 
@@ -106,11 +111,17 @@ def main():
     digest = sha256_file(apk_path)
     size_bytes = apk_path.stat().st_size
 
+    use_cnb = (not args.no_cnb) and bool(args.cnb_repo.strip())
+    apk_download_url = (
+        f"https://cnb.cool/{args.cnb_repo.strip()}/-/releases/download/v{ver_name}/{remote_apk_name}"
+        if use_cnb else f"{base_url}/{remote_apk_name}"
+    )
+
     changelog_text = args.changelog.replace("\\n", "\n") if args.changelog else f"AmapNavi SR V{ver_name} 版本更新"
     manifest = {
         "versionName": ver_name,
         "versionCode": ver_code,
-        "apkUrl": f"{base_url}/{remote_apk_name}",
+        "apkUrl": apk_download_url,
         "sha256": digest,
         "sizeBytes": size_bytes,
         "changelog": changelog_text,
@@ -132,8 +143,18 @@ def main():
     remote_dir = args.remote_dir.rstrip("/")
     run_checked(["ssh", "-o", "BatchMode=yes", args.ssh_target, f"mkdir -p {remote_dir}"])
     if not args.manifest_only:
-        run_checked(["scp", "-q", str(apk_path), f"{args.ssh_target}:{remote_dir}/{remote_apk_name}.tmp"])
-        run_checked(["ssh", "-o", "BatchMode=yes", args.ssh_target, f"chmod 644 {remote_dir}/{remote_apk_name}.tmp && mv -f {remote_dir}/{remote_apk_name}.tmp {remote_dir}/{remote_apk_name}"])
+        if use_cnb:
+            run_checked([
+                sys.executable,
+                str(ROOT / "scripts" / "upload_cnb_release.py"),
+                "--repo", args.cnb_repo.strip(),
+                "--tag", f"v{ver_name}",
+                "--name", f"AmapNavi SR V{ver_name} (build {ver_code})",
+                "--asset", f"{remote_apk_name}={apk_path}",
+            ])
+        else:
+            run_checked(["scp", "-q", str(apk_path), f"{args.ssh_target}:{remote_dir}/{remote_apk_name}.tmp"])
+            run_checked(["ssh", "-o", "BatchMode=yes", args.ssh_target, f"chmod 644 {remote_dir}/{remote_apk_name}.tmp && mv -f {remote_dir}/{remote_apk_name}.tmp {remote_dir}/{remote_apk_name}"])
 
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as tf:
         tf.write(manifest_text)
