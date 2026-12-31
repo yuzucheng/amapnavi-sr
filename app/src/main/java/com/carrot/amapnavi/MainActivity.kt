@@ -1491,6 +1491,25 @@ class MainActivity : AppCompatActivity() {
         keepAliveService?.sendNavi(json, host, port)
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT,
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+            android.view.KeyEvent.KEYCODE_MEDIA_STOP,
+            android.view.KeyEvent.KEYCODE_HEADSETHOOK -> {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                if (am != null) {
+                    am.dispatchMediaKeyEvent(event)
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun readSystemProp(key: String): String {
         return try {
             val sp = Class.forName("android.os.SystemProperties")
@@ -1550,14 +1569,25 @@ class MainActivity : AppCompatActivity() {
                         }
                     } catch (_: Throwable) {}
                     try {
-                        val back = Intent(applicationContext, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        // 顺带触发一次桌面 onResume，让车机盒子 SdLauncher3 的 MediaControllerManager 绑定网易云媒体会话，
+                        // 确保切回 AmapNavi SR 后方向盘上下一曲按键立即可用
+                        val home = Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_HOME)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(back)
-                        Log.i("BootMusic", "Returned AmapNavi SR to foreground (musicActive=${am?.isMusicActive})")
-                    } catch (e: Throwable) {
-                        Log.w("BootMusic", "Return to foreground failed", e)
-                    }
+                        startActivity(home)
+                    } catch (_: Throwable) {}
+                    handler.postDelayed({
+                        try {
+                            val back = Intent(applicationContext, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            startActivity(back)
+                            Log.i("BootMusic", "Returned AmapNavi SR to foreground (musicActive=${am?.isMusicActive})")
+                        } catch (e: Throwable) {
+                            Log.w("BootMusic", "Return to foreground failed", e)
+                        }
+                    }, 450L)
                 }, 3000L)
             }, 800L)
         } catch (e: Throwable) {

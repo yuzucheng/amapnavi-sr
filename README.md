@@ -2,6 +2,14 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
+## V1.5.32 · 双端体验版 · build 80
+
+[Android 空 Key APK（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.32/AmapNavi-SR-V1.5.32.apk) · [iOS 未签名 IPA（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.32/AmapNavi-SR-iOS-V1.5.32-unsigned.ipa)
+
+- **方向盘媒体切歌键透传修复**：在 Android `MainActivity.dispatchKeyEvent` 中抢在全屏 WebView 之前拦截方向盘上一曲 / 下一曲 / 播放暂停键，直接转发给系统 `AudioManager`，彻底解决前台导航时方向盘无法控制后台音乐切歌的问题。
+- **车机开机自动播放音乐可选支持**：支持通过系统属性 `persist.amapnavi.boot_music_pkg`（默认关闭，不影响普通设备）在车机冷启动时自动拉起指定音乐 App 起播、完成桌面媒体会话绑定并自动切回 AmapNavi SR 前台。
+- **双端安装包升级 CNB.cool 国内高速 CDN 分发**：Android APK 与 iOS 未签名 IPA 统一托管至 CNB.cool Release，OTA 检查更新下载速度大幅提升。
+
 ## V1.5.31 · 双端体验版 · build 79
 
 [Android 空 Key APK](https://carkeyai.cn/srv/amapnavi/AmapNavi-SR-V1.5.31.apk) · [iOS 未签名 IPA](https://carkeyai.cn/srv/amapnavi/ios/AmapNavi-SR-iOS-V1.5.31-unsigned.ipa)
