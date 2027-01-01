@@ -289,6 +289,26 @@ fun MainActivity.sendLaneCmd(index: Int, cmd: String, arg: String) {
     HealthMonitor.onCmdSent(index, cmd, arg)
 }
 
+fun MainActivity.sendLaneCancelCmd() {
+    val idx = nextLaneCmdIndex()
+    sendLaneCmd(idx, "LANECHANGE", "CANCEL")
+    SendBlinkerControl(LaneChangeAction.KEEP)
+}
+
+/**
+ * 判断 C3 原生 atcType 是否正在执行与 App 请求方向相反的转向/分叉动作，避免双脑反向抢控。
+ */
+fun MainActivity.c3AtcConflictsWith(action: LaneChangeAction): Boolean {
+    val t = opStateManager.state.atc_type.lowercase()
+    if (t.isBlank() || t == "none" || t.contains("prepare") || t.contains("canceled") || t.contains("straight")) {
+        return false
+    }
+    val c3WantsLeft = t.contains("left")
+    val c3WantsRight = t.contains("right")
+    return (action == LaneChangeAction.RIGHT && c3WantsLeft) ||
+        (action == LaneChangeAction.LEFT && c3WantsRight)
+}
+
 fun MainActivity.sendBlinkerCtrlComm(index: Int, ctrl: String, state: String) {
     val json = JSONObject() //组JSON
     json.put("ctrlid", index)
@@ -522,15 +542,16 @@ private fun MainActivity.LaneChangeSafetyCheckRaw(
     }
 
     if (action == LaneChangeAction.LEFT) {
+        val lidarRelaxed = lidarSuppressRelaxed(action, purpose)
         //左侧盲区有车
         if (s.l_front_blind) { //原车左侧前方
             return -2
         } else if (s.left_blindspot) { //原车左侧后方
             return -4
-        } else if (lidarSideBlind(action)) { //激光雷达(纯激光，只看侧方)
+        } else if (lidarSideBlind(action) && !lidarRelaxed) { //激光雷达(纯激光，只看侧方；临匝道按开关同口径放宽)
             return -8
         } else if (laneLineJudgement(true, purpose) == LaneLineJudgement.SOLID
-                   && !solidLineRelaxed(action, purpose)) { //左侧实线(取或；临匝道路口放宽)
+                   && !solidLineRelaxed(action, purpose)) { //左侧实线(取或；临匝道路口放宽默认关闭)
             return -1
         } else if (laneLineJudgement(true, purpose) == LaneLineJudgement.UNKNOWN) { //左侧线型判据不可用
             return LANE_BLOCK_UNKNOWN
@@ -538,24 +559,25 @@ private fun MainActivity.LaneChangeSafetyCheckRaw(
             return -16
         }
         // 激光在线时，App 自算的时距/TTC 判据（侧前/侧后逼近）
-        lidarSideHazard(LaneChangeAction.LEFT)?.let { return it.code }
+        if (!lidarRelaxed) lidarSideHazard(LaneChangeAction.LEFT)?.let { return it.code }
     } else if (action == LaneChangeAction.RIGHT) {
+        val lidarRelaxed = lidarSuppressRelaxed(action, purpose)
         //右侧盲区有车
         if (s.r_front_blind) {
             return -2
         } else if (s.right_blindspot) {
             return -4
-        } else if (lidarSideBlind(action)) { //激光雷达(纯激光，只看侧方)
+        } else if (lidarSideBlind(action) && !lidarRelaxed) { //激光雷达(纯激光，只看侧方；临匝道按开关同口径放宽)
             return -8
         } else if (laneLineJudgement(false, purpose) == LaneLineJudgement.SOLID
-                   && !solidLineRelaxed(action, purpose)) { //右侧实线(取或；临匝道路口放宽)
+                   && !solidLineRelaxed(action, purpose)) { //右侧实线(取或；临匝道路口放宽默认关闭)
             return -1
         } else if (laneLineJudgement(false, purpose) == LaneLineJudgement.UNKNOWN) { //线型判据不可用
             return LANE_BLOCK_UNKNOWN
         } else if (s.blind_r) {
             return -16
         }
-        lidarSideHazard(LaneChangeAction.RIGHT)?.let { return it.code }
+        if (!lidarRelaxed) lidarSideHazard(LaneChangeAction.RIGHT)?.let { return it.code }
     }
 
     if (action == LaneChangeAction.LEFT_TURN) {
@@ -777,8 +799,8 @@ fun MainActivity.doLaneChangeAction(action: LaneChangeAction, edgeAction: LaneCh
             return
         }
 
-        //正在变道中或者变道完成中，退出函数
-        if (atc_state >= LaneChangeStarting) {
+        //正在变道中或者变道完成中，或与 C3 原生 ATC 方向冲突，退出函数
+        if (atc_state >= LaneChangeStarting || c3AtcConflictsWith(action)) {
             laneChangeSpeak = false
             blindDecSpeedEnable = false
             blindDecSpeedPause = false
@@ -1027,8 +1049,17 @@ fun MainActivity.doLaneChangeAction(action: LaneChangeAction, edgeAction: LaneCh
         blindSafeTime = 0
     }
 
-    // 命令重发机制
-    if ((laneCmdSent && now - lastCmdSendTime >= RESEND_INTERVAL) && !laneCmdExecOk) {
+    // 命令重发机制（每次重发前必须复检安全门与 C3 冲突，出现盲区/实线立刻撤单关灯）
+    if (!laneActionPause && (laneCmdSent && now - lastCmdSendTime >= RESEND_INTERVAL) && !laneCmdExecOk) {
+        val safeNow = LaneChangeSafetyCheck(laneAction, LaneChangePurpose.NAVI)
+        if (safeNow < 0 || c3AtcConflictsWith(laneAction)) {
+            val msg = "${nowTime} 重发前安全复检未通过(code=$safeNow, atc=${opStateManager.state.atc_type})，立即撤回变道指令"
+            Log.w("LaneCmd", msg)
+            showLaneDebug(msg)
+            sendLaneCancelCmd()
+            completeLaneChange(0)
+            return
+        }
         val msg = "${nowTime} 第{$laneCmdSentRetryCnt}次重发命令: $laneAction"
         Log.d("LaneCmd", msg)
         showLaneDebug(msg)
@@ -1133,7 +1164,11 @@ fun MainActivity.processLaneChangeState(atcState: Int?) {
             showLaneDebug(msg)
 
             appSpeakFile = "audio_lane_change_cancel"
+            atc_state_curr = atcState
+            lastAtcStateChangeTime = now
+            sendLaneCancelCmd()
             completeLaneChange(user_cancel_delay)
+            return
         } else {
             //如果状态有变化，说明命令执行了
             if (!laneCmdExecOk) {
@@ -1166,9 +1201,18 @@ fun MainActivity.processLaneChangeState(atcState: Int?) {
     //     (实车 2026-09-28 有 5 次"变道超时，重置变道请求! 状态：Off"正是这种情况，白等 2 秒)。
     //   要求 laneCmdSent 仍为真：变道完成/驾驶员干预时 completeLaneChange() 会经
     //   resetLaneAction() 清掉 laneCmdSent，所以"收尾阶段的 Off"不会被误补发。
-    if (laneCmdSent && (atcState == PreLaneChange || atcState == LaneChangeOff)
+    if (laneCmdSent && !laneActionPause && (atcState == PreLaneChange || atcState == LaneChangeOff)
         && !inLaneChangeStarting && !inLaneChangeFinishing) {
         if (now - lastCmdSendTime >= LANE_PRE_KEEPALIVE_MS) {
+            val safeNow = LaneChangeSafetyCheck(laneAction, LaneChangePurpose.NAVI)
+            if (safeNow < 0 || c3AtcConflictsWith(laneAction)) {
+                val msg = "${nowTime} 保活阶段安全复检拦截(code=$safeNow, atc=${opStateManager.state.atc_type})，立即取消变道"
+                Log.w("LaneCmd", msg)
+                showLaneDebug(msg)
+                sendLaneCancelCmd()
+                completeLaneChange(0)
+                return
+            }
             // 序号由 sendLaneActionCmd 内部统一取全局递增号(见 nextLaneCmdIndex)，
             //   每次重发都是新序号 → 不会被 CP 去重
             sendLaneActionCmd(laneAction)               // 方向保持不变

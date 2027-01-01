@@ -120,13 +120,14 @@ fun MainActivity.overtakeDataTimedOut(now: Long = System.currentTimeMillis()): B
 /**
  * 计算 TTC(秒)。
  * @param dist 距离(m)
- * @param vrelKph 相对速度(km/h)，**负值表示对方更快正在接近**
+ * @param vrelKph 相对速度(km/h)，与 C3 blindspot.py 同源：vrel = 目标车速 - 本车速度，
+ *                对侧后方目标而言 **正值表示后车更快正在逼近**
  * @return 接近所需秒数；若对方没有接近（远离或静止）返回 null
  */
 fun ttcSeconds(dist: Float, vrelKph: Int?): Float? {
     if (vrelKph == null) return null
-    // vrel 为负 = 对方更快 = 正在接近；取接近速度(m/s)
-    val closing = -vrelKph / 3.6f
+    // vrel 为正 = 后车比本车快 = 正在逼近；取接近速度(m/s)
+    val closing = vrelKph / 3.6f
     if (closing <= 0.1f) return null          // 没有接近趋势，不构成 TTC 威胁
     if (dist <= 0f) return 0f
     return dist / closing
@@ -169,8 +170,8 @@ fun MainActivity.sideRearSafeThroughLaneChange(side: LaneChangeAction): Pair<Flo
     val vrel = sideRearVrel(side)
     if (dist == null) return null to true          // 量程内无车
 
-    // vrel 为负表示后车更快，距离在缩小
-    val closingMps = if (vrel == null) 0f else (-vrel / 3.6f).coerceAtLeast(0f)
+    // vrel = v_target - v_ego：对后方车辆而言，正值表示后车更快，距离在缩小
+    val closingMps = if (vrel == null) 0f else (vrel / 3.6f).coerceAtLeast(0f)
     val predicted = dist - closingMps * LANE_CHANGE_DURATION_S
 
     val need = overtakeRequiredRearDist()
@@ -189,18 +190,49 @@ fun MainActivity.sideRearSafeThroughLaneChange(side: LaneChangeAction): Pair<Flo
  * 场景：还有 300m 就要下高速/转弯了，这时候超到左道去毫无意义，
  * 还要再变回来，等于白白多两次变道风险。
  */
-fun MainActivity.junctionBlockReason(): String? {
-    val d = opStateManager.state.nTurnDist
-    // 【关键修复 2026-09-30】nTurnDist 是 Int(见 DataClass.kt:212)，默认值就是 0；
-    // 高德没有转向引导(没设目的地 / 当前路段无 TBT)时下发的也是 0，而不是 -1。
-    // 原判断只排除了负数(d < 0)，把 0 当成了"真的距路口 0 米" → 0 <= 500 恒成立 →
-    // 全程返回"距路口/匝道0m不超车"。
-    // 实测后果：2026-09-30 首程路测 20 分钟、203 次采样，一次超车都没发起(oc=0)，
-    // decision_phase 长期卡在 1.7-路口禁超，原因就是这个恒为 0 的距离。
-    // 修正：0 和负数都表示"没有引导信息"，直接放行，不参与禁超判断。
+fun MainActivity.junctionBlockReason(candidateSide: LaneChangeAction? = null): String? {
+    val s = opStateManager.state
+    val d = s.nTurnDist
     if (d <= 0) return null
-    if (d.toFloat() > OVERTAKE_JUNCTION_BLOCK_DIST) return null
-    return "距路口/匝道${d}m(<${OVERTAKE_JUNCTION_BLOCK_DIST.toInt()}m)不超车"
+    val vKph = (s.vEgo ?: carState.vEgo).toFloat()
+    val userMax = if (bHighWay) atc_dist_h else atc_dist_l
+    val forkDist = if (bHighWay) fork_dist_h else fork_dist_l
+    val edgeDir = when (s.xTurnInfo) {
+        TurnInfo_TurnLeft, TurnInfo_ForkLeft -> LaneChangeAction.LEFT
+        TurnInfo_TurnRight, TurnInfo_ForkRight -> LaneChangeAction.RIGHT
+        else -> LaneChangeAction.KEEP
+    }
+    val rawRightCnt = if (bHighWay && vLaneResult.rightLaneCnt > 0) vLaneResult.rightLaneCnt - 1 else vLaneResult.rightLaneCnt
+    val lanesToCross = NavDynamicPolicy.estimateLanesToCross(
+        edgeDir = edgeDir,
+        leftLaneCnt = vLaneResult.leftLaneCnt,
+        rightLaneCnt = rawRightCnt,
+        navLaneStrs = navLane.laneStrArray,
+        navLaneValidCount = navLane.validCount,
+    )
+    val busy = when (edgeDir) {
+        LaneChangeAction.LEFT -> s.left_blindspot || s.lidar_lblind || s.l_front_blind || s.l_lead
+        LaneChangeAction.RIGHT -> s.right_blindspot || s.lidar_rblind || s.r_front_blind || s.r_lead
+        else -> false
+    }
+    val dynamicMerge = NavDynamicPolicy.computeDynamicMergeDistM(
+        isHighway = bHighWay,
+        vEgoKph = vKph,
+        lanesToCross = lanesToCross,
+        sideTrafficBusy = busy,
+        userMaxDistM = userMax,
+        forkDistM = forkDist,
+        nTurnDistMaxM = s.nTurnDistMax,
+    )
+    return NavDynamicPolicy.computeJunctionOvertakeBlock(
+        nTurnDistM = d,
+        xTurnInfo = s.xTurnInfo,
+        isHighway = bHighWay,
+        vEgoKph = vKph,
+        candidateSide = candidateSide,
+        dynamicMergeDistM = dynamicMerge,
+        forkDistM = forkDist,
+    )
 }
 
 // ----------------------------------------------------------------------

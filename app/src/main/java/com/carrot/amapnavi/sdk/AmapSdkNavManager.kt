@@ -1540,6 +1540,9 @@ object AmapSdkNavManager {
             activeCameraDistM = first.cameraDistance
             activeCameraSpeedKph = first.cameraSpeed.coerceAtLeast(0)
 
+            // 导航启动 4s 静默期内同样不推给 7714，与 onNaviInfoUpdate 保持一致，避免刚起导航误刹
+            if (isInLimitStartupHold()) return
+
             val second = list.getOrNull(1)
             hostRef?.get()?.let { act ->
                 mainHandler.post {

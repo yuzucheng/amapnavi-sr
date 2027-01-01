@@ -40,7 +40,7 @@ fun MainActivity.loadUserSettings() {
         prefs.getBoolean("tunnel_dec_speed", true)
     } else {
         editor.putBoolean("tunnel_dec_speed", true)
-        false
+        true
     }
     app_speak = if (prefs.contains("app_speak")) {
         prefs.getBoolean("app_speak", false)

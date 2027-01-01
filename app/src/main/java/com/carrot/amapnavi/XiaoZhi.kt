@@ -220,7 +220,17 @@ internal class XiaoZhi(private val host: MainActivity) {
         val size=maxOf(16384,AudioRecord.getMinBufferSize(16000,16,2))
         return AudioRecord(MediaRecorder.AudioSource.MIC,16000,16,2,size)
     }
-    @Volatile private var preferDefaultMic=false
+    @Volatile private var preferDefaultMic=runCatching {
+        host.getSharedPreferences("nav_settings",android.content.Context.MODE_PRIVATE)
+            .getBoolean("xz_prefer_default_mic",false)
+    }.getOrDefault(false)
+    private fun markPreferDefaultMic(){
+        preferDefaultMic=true
+        runCatching {
+            host.getSharedPreferences("nav_settings",android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("xz_prefer_default_mic",true).apply()
+        }
+    }
     private fun voiceInput():AudioRecord {
         val size=maxOf(16384,AudioRecord.getMinBufferSize(16000,16,2))
         if(preferDefaultMic)return AudioRecord(MediaRecorder.AudioSource.MIC,16000,16,2,size)
@@ -281,7 +291,7 @@ internal class XiaoZhi(private val host: MainActivity) {
                         if(pcm.any{it.toInt()!=0})retryMic=false
                         else if(++zeroFrames>=15){
                             retryMic=false
-                            preferDefaultMic=true
+                            markPreferDefaultMic()
                             aec?.release();aec=null
                             input.release()
                             if(seq!=capture)break
@@ -402,7 +412,7 @@ internal class XiaoZhi(private val host: MainActivity) {
                         if((0 until n).all {block[it].toInt()==0})zero++ else zero=0
                         if(zero==12 && retryMic){
                             retryMic=false
-                            preferDefaultMic=true
+                            markPreferDefaultMic()
                             input.release()
                             if(seq!=capture)return@use
                             input=openDefaultMic();mic=input

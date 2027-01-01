@@ -1556,21 +1556,11 @@ class MainActivity : AppCompatActivity() {
                     Log.w("BootMusic", "Launch failed for $pkg", e)
                     return@postDelayed
                 }
-                handler.postDelayed({
+                val startWaitMs = android.os.SystemClock.elapsedRealtime()
+                var playKeySent = false
+                fun finishToSr() {
                     try {
-                        if (am?.isMusicActive != true) {
-                            val now = android.os.SystemClock.uptimeMillis()
-                            am?.dispatchMediaKeyEvent(
-                                android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)
-                            )
-                            am?.dispatchMediaKeyEvent(
-                                android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)
-                            )
-                        }
-                    } catch (_: Throwable) {}
-                    try {
-                        // 顺带触发一次桌面 onResume，让车机盒子 SdLauncher3 的 MediaControllerManager 绑定网易云媒体会话，
-                        // 确保切回 AmapNavi SR 后方向盘上下一曲按键立即可用
+                        // 此时音乐已起播 (musicActive=true)，切一次桌面让原车 CarPlay 锁定「媒体」声道并绑定 SdLauncher3 媒体会话
                         val home = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_HOME)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1587,8 +1577,38 @@ class MainActivity : AppCompatActivity() {
                         } catch (e: Throwable) {
                             Log.w("BootMusic", "Return to foreground failed", e)
                         }
-                    }, 450L)
-                }, 3000L)
+                    }, 900L)
+                }
+                val poll = object : Runnable {
+                    override fun run() {
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - startWaitMs
+                        val active = am?.isMusicActive == true
+                        if (active) {
+                            Log.i("BootMusic", "Music active after ${elapsed}ms, locking Media channel via Home")
+                            handler.postDelayed({ finishToSr() }, 600L)
+                            return
+                        }
+                        if (!playKeySent && elapsed >= 3500L) {
+                            playKeySent = true
+                            try {
+                                val now = android.os.SystemClock.uptimeMillis()
+                                am?.dispatchMediaKeyEvent(
+                                    android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)
+                                )
+                                am?.dispatchMediaKeyEvent(
+                                    android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)
+                                )
+                            } catch (_: Throwable) {}
+                        }
+                        if (elapsed >= 10_000L) {
+                            Log.w("BootMusic", "Wait music timeout (${elapsed}ms), returning to SR")
+                            finishToSr()
+                            return
+                        }
+                        handler.postDelayed(this, 500L)
+                    }
+                }
+                handler.postDelayed(poll, 1500L)
             }, 800L)
         } catch (e: Throwable) {
             Log.w("BootMusic", "maybeAutoPlayBootMusic error", e)

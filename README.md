@@ -2,6 +2,16 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
+## V1.5.33 · 双端体验版 · build 81
+
+[Android 空 Key APK（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.33/AmapNavi-SR-V1.5.33.apk) · [iOS 未签名 IPA（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.33/AmapNavi-SR-iOS-V1.5.33-unsigned.ipa)
+
+- **导航控制链路全量修复与动态效率升级**：
+  - **动态靠边与方向感知禁超**：新增 `NavDynamicPolicy`，按实时车速、高德推荐车道需跨数、邻道繁忙程度与路口实线预留动态计算靠边距离与方向感知路口禁超（告别写死 2000m/500m，顺向出口放行、背离出口提前拦截，兼顾安全与通行效率；保留未装双侧激光雷达禁止自主变道的安全红线）。
+  - **变道与超车安全闭环修复**：修复超车后方来车相对速度 `vrel` 符号反转导致的 TTC/走廊漏判；所有变道/超车保活重发前均强制复检安全门与 C3 `atc_type` 防反向抢控，驾驶员取消当帧立即撤单关灯（配合 C3 `desire_helper.py` 0.6s 保持窗与即时 `CANCEL`）；修复超车自动返回原车道 60s 死锁与 `navi_min_speed` 单位错误。
+  - **双端协议与按键彻底对齐 C3**：修复 Android/iOS 巡航加减速键（`SPEED UP/DOWN`）发往 UDP `7706`；修复 Android 掉头/收费站/隧道转向码与 Navi v2 红绿灯/电子眼码域/车道撤流；修复 iOS 右前方分叉（`5→6`）、合流（`65/66→7/6`）、区间与流动测速映射、`gps_speed` km/h 单位、到达自动停流、UDP `7705` 字段解析、拦截后误发外挂打灯及 SR HUD 转向图标映射。
+- **车机开机自动起播与小智麦克风记忆优化**：开机音乐等待逻辑升级为轮询确认媒体声道锁定后再回前台；小智自动回退默认麦克风后持久化记忆，避免重启重复探测。
+
 ## V1.5.32 · 双端体验版 · build 80
 
 [Android 空 Key APK（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.32/AmapNavi-SR-V1.5.32.apk) · [iOS 未签名 IPA（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.32/AmapNavi-SR-iOS-V1.5.32-unsigned.ipa)

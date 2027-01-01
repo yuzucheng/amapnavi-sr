@@ -76,7 +76,8 @@ data class AmapRoadCategorySource(
     fun carrotCategory(): Int? = when (roadType) {
         0, AMAP_EXPRESSWAY_TYPE -> 1
         in 1..LAST_FIRST_GROUP_REGULAR_TYPE,
-        in FIRST_SECOND_GROUP_REGULAR_TYPE..LAST_SECOND_GROUP_REGULAR_TYPE -> CARROT_REGULAR_CATEGORY
+        in FIRST_SECOND_GROUP_REGULAR_TYPE..LAST_SECOND_GROUP_REGULAR_TYPE,
+        10 -> CARROT_REGULAR_CATEGORY
         else -> null
     }
 }

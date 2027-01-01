@@ -298,11 +298,11 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
         blindDecSpeedOffset = 0
     }
 
-    //导航处理
+    //导航处理（硬安全红线：必须双侧外挂激光雷达在线 lidar_l && lidar_r）
     if (opStateManager.state.lidar_l && opStateManager.state.lidar_r && //激光雷达在线
         !naviDataTimeout && opStateManager.state.engaged && ((!bHighWay && app_road_navi) || (bHighWay && app_navi))
     ) { //开启了APP导航和开启了op定速，并且开启了导航
-        if (carState.vEgo > (navi_min_speed / 3.6)) { //车辆非静止状态
+        if (carState.vEgo > navi_min_speed) { // carState.vEgo 与 navi_min_speed 均为 km/h
             if (app_navi_valid != 1) {
                 app_navi_valid = 1
                 val msg = "${nowTime} 领航功能正常工作中"
@@ -350,16 +350,26 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
                         disableLaneChangeTimer = now
                         enableLaneChangeTimer = now
 
-                        var atc_dist_h_tmp = atc_dist_h
-                        //设置的变道距离比导航引导的最大距离还大(设置自动变道靠边距离为80%)
-                        if (opStateManager.state.nTurnDistMax > 0 && atc_dist_h_tmp > opStateManager.state.nTurnDistMax * 0.8f) {
-                            atc_dist_h_tmp = (opStateManager.state.nTurnDistMax * 0.8f).toInt()
-                            if (atc_dist_h_tmp < fork_dist_h) {
-                                atc_dist_h_tmp = fork_dist_h
-                            }
-                        }
+                        val leftLanesNeeded = NavDynamicPolicy.estimateLanesToCross(
+                            edgeDir = LaneChangeAction.LEFT,
+                            leftLaneCnt = vLaneResult.leftLaneCnt,
+                            rightLaneCnt = vLaneResult.rightLaneCnt,
+                            navLaneStrs = navLane.laneStrArray,
+                            navLaneValidCount = navLane.validCount,
+                        )
+                        val leftBusy = opStateManager.state.left_blindspot || opStateManager.state.lidar_lblind ||
+                            opStateManager.state.l_front_blind || opStateManager.state.l_lead
+                        val atc_dist_h_tmp = NavDynamicPolicy.computeDynamicMergeDistM(
+                            isHighway = true,
+                            vEgoKph = (opStateManager.state.vEgo ?: carState.vEgo).toFloat(),
+                            lanesToCross = leftLanesNeeded,
+                            sideTrafficBusy = leftBusy,
+                            userMaxDistM = atc_dist_h,
+                            forkDistM = fork_dist_h,
+                            nTurnDistMaxM = opStateManager.state.nTurnDistMax,
+                        )
 
-                        //距离路口的距离小于设定的靠左行驶的距离(打方向盘靠边行驶)
+                        //距离路口的距离小于动态靠左距离(打方向盘靠边行驶)
                         if (fork_dist_h > 0 && opStateManager.state.xTurnDist > fork_dist_h && opStateManager.state.xTurnDist <= atc_dist_h_tmp) {
                             if (keep_left_en) {
                                 laneChangeEdge = LaneChangeAction.LEFT
@@ -370,7 +380,7 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
                                     atcInfoShow = 1
                                     atcInfoChange = true
                                     val msg =
-                                        "${nowTime} 高速:路口${opStateManager.state.xTurnDist.toInt()}米，小于${atc_dist_h}米，允许靠左行驶"
+                                        "${nowTime} 高速:路口${opStateManager.state.xTurnDist.toInt()}米，动态靠左阈值${atc_dist_h_tmp}米(上限${atc_dist_h}米,差${leftLanesNeeded}道)，允许靠左行驶"
                                     Log.d("LaneState", msg)
                                     showLaneDebug(msg)
                                 }
@@ -440,16 +450,26 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
                             }
                         }
 
-                        var atc_dist_l_tmp = atc_dist_l
-                        //设置的变道距离比导航引导的最大距离还大(设置自动变道靠边距离为80%)
-                        if (opStateManager.state.nTurnDistMax > 0 && atc_dist_l_tmp > opStateManager.state.nTurnDistMax * 0.8f) {
-                            atc_dist_l_tmp = (opStateManager.state.nTurnDistMax * 0.8f).toInt()
-                            if (atc_dist_l_tmp < fork_dist_l) {
-                                atc_dist_l_tmp = fork_dist_l
-                            }
-                        }
+                        val leftLanesNeededL = NavDynamicPolicy.estimateLanesToCross(
+                            edgeDir = LaneChangeAction.LEFT,
+                            leftLaneCnt = vLaneResult.leftLaneCnt,
+                            rightLaneCnt = vLaneResult.rightLaneCnt,
+                            navLaneStrs = navLane.laneStrArray,
+                            navLaneValidCount = navLane.validCount,
+                        )
+                        val leftBusyL = opStateManager.state.left_blindspot || opStateManager.state.lidar_lblind ||
+                            opStateManager.state.l_front_blind || opStateManager.state.l_lead
+                        val atc_dist_l_tmp = NavDynamicPolicy.computeDynamicMergeDistM(
+                            isHighway = false,
+                            vEgoKph = (opStateManager.state.vEgo ?: carState.vEgo).toFloat(),
+                            lanesToCross = leftLanesNeededL,
+                            sideTrafficBusy = leftBusyL,
+                            userMaxDistM = atc_dist_l,
+                            forkDistM = fork_dist_l,
+                            nTurnDistMaxM = opStateManager.state.nTurnDistMax,
+                        )
 
-                        //距离路口的距离小于设定的靠左行驶的距离(打方向盘靠边行驶)
+                        //距离路口的距离小于动态靠左距离(打方向盘靠边行驶)
                         if (fork_dist_l > 0 && opStateManager.state.xTurnDist >= fork_dist_l && opStateManager.state.xTurnDist <= atc_dist_l_tmp) {
                             if (keep_left_en) {
                                 laneChangeEdge = LaneChangeAction.LEFT
@@ -460,7 +480,7 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
                                     atcInfoShow = 1
                                     atcInfoChange = true
                                     val msg =
-                                        "${nowTime} 公路:路口${opStateManager.state.xTurnDist.toInt()}米，小于${atc_dist_l}米，允许靠左行驶"
+                                        "${nowTime} 公路:路口${opStateManager.state.xTurnDist.toInt()}米，动态靠左阈值${atc_dist_l_tmp}米(上限${atc_dist_l}米,差${leftLanesNeededL}道)，允许靠左行驶"
                                     Log.d("LaneState", msg)
                                     showLaneDebug(msg)
                                 }
@@ -490,14 +510,26 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
                     //---------------------高速--------------------
                     if (bHighWay) //高速
                     {
-                        var atc_dist_h_tmp = atc_dist_h
-                        //设置的变道距离比导航引导的最大距离还大(设置自动变道靠边距离为80%)
-                        if (opStateManager.state.nTurnDistMax > 0 && atc_dist_h_tmp > opStateManager.state.nTurnDistMax * 0.8f) {
-                            atc_dist_h_tmp = (opStateManager.state.nTurnDistMax * 0.8f).toInt()
-                            if (atc_dist_h_tmp < fork_dist_h) {
-                                atc_dist_h_tmp = fork_dist_h
-                            }
-                        }
+                        // 高速右侧视觉车道数通常包含 1 条应急车道，折算行车道需跨数
+                        val hwRightLanes = if (vLaneResult.rightLaneCnt > 0) vLaneResult.rightLaneCnt - 1 else vLaneResult.rightLaneCnt
+                        val rightLanesNeeded = NavDynamicPolicy.estimateLanesToCross(
+                            edgeDir = LaneChangeAction.RIGHT,
+                            leftLaneCnt = vLaneResult.leftLaneCnt,
+                            rightLaneCnt = hwRightLanes,
+                            navLaneStrs = navLane.laneStrArray,
+                            navLaneValidCount = navLane.validCount,
+                        )
+                        val rightBusy = opStateManager.state.right_blindspot || opStateManager.state.lidar_rblind ||
+                            opStateManager.state.r_front_blind || opStateManager.state.r_lead
+                        val atc_dist_h_tmp = NavDynamicPolicy.computeDynamicMergeDistM(
+                            isHighway = true,
+                            vEgoKph = (opStateManager.state.vEgo ?: carState.vEgo).toFloat(),
+                            lanesToCross = rightLanesNeeded,
+                            sideTrafficBusy = rightBusy,
+                            userMaxDistM = atc_dist_h,
+                            forkDistM = fork_dist_h,
+                            nTurnDistMaxM = opStateManager.state.nTurnDistMax,
+                        )
 
                         //进入提前变道靠边范围或存在禁止车道时
                         if ((fork_dist_h > 0 && opStateManager.state.xTurnDist >= fork_dist_h && opStateManager.state.xTurnDist <= atc_dist_h_tmp)
@@ -610,14 +642,24 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
                     }
                     //--------------------低速---------------------
                     else {
-                        var atc_dist_l_tmp = atc_dist_l
-                        //设置的变道距离比导航引导的最大距离还大
-                        if (opStateManager.state.nTurnDistMax > 0 && atc_dist_l_tmp > opStateManager.state.nTurnDistMax * 0.8f) {
-                            atc_dist_l_tmp = (opStateManager.state.nTurnDistMax * 0.8f).toInt()
-                            if (atc_dist_l_tmp < fork_dist_l) {
-                                atc_dist_l_tmp = fork_dist_l
-                            }
-                        }
+                        val rightLanesNeededL = NavDynamicPolicy.estimateLanesToCross(
+                            edgeDir = LaneChangeAction.RIGHT,
+                            leftLaneCnt = vLaneResult.leftLaneCnt,
+                            rightLaneCnt = vLaneResult.rightLaneCnt,
+                            navLaneStrs = navLane.laneStrArray,
+                            navLaneValidCount = navLane.validCount,
+                        )
+                        val rightBusyL = opStateManager.state.right_blindspot || opStateManager.state.lidar_rblind ||
+                            opStateManager.state.r_front_blind || opStateManager.state.r_lead
+                        val atc_dist_l_tmp = NavDynamicPolicy.computeDynamicMergeDistM(
+                            isHighway = false,
+                            vEgoKph = (opStateManager.state.vEgo ?: carState.vEgo).toFloat(),
+                            lanesToCross = rightLanesNeededL,
+                            sideTrafficBusy = rightBusyL,
+                            userMaxDistM = atc_dist_l,
+                            forkDistM = fork_dist_l,
+                            nTurnDistMaxM = opStateManager.state.nTurnDistMax,
+                        )
 
                         //检查是否需要变道或者转弯
                         if (fork_dist_l > 0 && opStateManager.state.xTurnDist >= fork_dist_l && opStateManager.state.xTurnDist <= atc_dist_l_tmp) {
@@ -833,8 +875,8 @@ fun MainActivity.AmapNavi(lane_line_valid: Boolean): Boolean {
         } else {
             if (app_navi_valid != 0) {
                 app_navi_valid = 0
-                val speedKph = carState.vEgo * 3.6
-                val msg = "${nowTime} 车速过低(${speedKph.toInt()}km/h), 小于${navi_min_speed}km/h，暂停领航功能"
+                val speedKph = carState.vEgo
+                val msg = "${nowTime} 车速过低(${speedKph}km/h), 小于${navi_min_speed}km/h，暂停领航功能"
                 Log.d("LaneState", msg)
                 showLaneDebug(msg)
 
@@ -1210,10 +1252,20 @@ fun MainActivity.autoOvertake(naviFlag: Boolean) {
     }
     val leftBlocked = sideBlocked(true)
     val rightBlocked = sideBlocked(false)
-    consider(leftEval, leftEff, !leftBlocked,
-        if (leftBlocked) "左侧已是路沿(没路可走)" else "当前模式不允许该方向")
-    consider(rightEval, rightEff, p.allowRightOvertake && !rightBlocked,
-        if (rightBlocked) "右侧已是路沿(没路可走)" else "当前模式不允许该方向")
+    val leftJunctionBlock = junctionBlockReason(LaneChangeAction.LEFT)
+    val rightJunctionBlock = junctionBlockReason(LaneChangeAction.RIGHT)
+    consider(leftEval, leftEff, !leftBlocked && leftJunctionBlock == null,
+        when {
+            leftBlocked -> "左侧已是路沿(没路可走)"
+            leftJunctionBlock != null -> leftJunctionBlock
+            else -> "当前模式不允许该方向"
+        })
+    consider(rightEval, rightEff, p.allowRightOvertake && !rightBlocked && rightJunctionBlock == null,
+        when {
+            rightBlocked -> "右侧已是路沿(没路可走)"
+            rightJunctionBlock != null -> rightJunctionBlock
+            else -> "当前模式不允许该方向"
+        })
 
     if (candidates.isEmpty()) {
         val detail = rejected.joinToString("；")

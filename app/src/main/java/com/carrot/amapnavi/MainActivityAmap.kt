@@ -28,6 +28,11 @@ fun MainActivity.updateTrafficState(extras: Map<String, Any?>) {
     nTrafficLightStatus = extras["trafficLightStatus"]?.toString()?.toIntOrNull()?:-1
     nTrafficLightSeconds = extras["redLightCountDownSeconds"]?.toString()?.toIntOrNull()?:-1
     srSignalTime=android.os.SystemClock.elapsedRealtime()
+    NaviV2Bridge.onTrafficSignal(
+        status = nTrafficLightStatus.takeIf { it >= 0 },
+        direction = srSignalDir.takeIf { it >= 0 },
+        countdownSec = nTrafficLightSeconds.takeIf { it >= 0 },
+    )
 }
 
 /**
@@ -234,10 +239,10 @@ fun MainActivity.updateNaviState(extras: Map<String, Any?>): Pair<Boolean, Strin
     fun updateSpeedField(extras: Map<String, Any?>) {
         val limitedSpeed = extras["LIMITED_SPEED"]?.toString()?.toIntOrNull()
         // Legacy 7706 通道必须携带 nRoadLimitSpeed，否则 C3 右下角全部导航引导信息会被 carrot_serv 跳过！
-        // 因此仅在 Navi v2 (7714) 下清空 nRoadLimitSpeed；经典 7706 下在 limitedSpeed==null（含启动4s静默与拦截40误限速）
-        // 时走下方安全定速兜底（优先当前定速/实际车速，绝不发 40/60 导致急刹，同时保证 C3 右下角正常显示导航！）。
-        if(extras["SDK_SECTION"]==true && limitedSpeed==null && NaviV2Bridge.isNaviV2){
-            if(naviState.nRoadLimitSpeed!=null || nRoadLimitSpeedRamp>0)clearSdkRoadLimit()
+        // 因此仅在 Navi v2 (7714) 下清空 nRoadLimitSpeed（SDK 与外部高德广播统一不伪造 vCruise/vEgo/60）；
+        // 经典 7706 下在 limitedSpeed==null 时走下方安全定速兜底，保证 C3 右下角正常显示导航且绝不急刹。
+        if ((limitedSpeed == null || limitedSpeed <= 0) && NaviV2Bridge.isNaviV2) {
+            if (naviState.nRoadLimitSpeed != null || nRoadLimitSpeedRamp > 0) clearSdkRoadLimit()
             return
         }
         var icon = extras["ICON"]?.toString()?.toIntOrNull()
@@ -654,11 +659,12 @@ fun MainActivity.parseDriveWay(extras: Map<*, *>?) {
         updateDriveWayTextOnUI("", false)
         val laneStrArray = Array(0) { "" }
 
-        //清空导航车道信息
+        //清空导航车道信息并同步通知 Navi v2 撤流，避免旧车道图在 C3 残留 10s
         navLane = NavLane(
                 laneStrArray = laneStrArray,
                 validCount = 0
         )
+        NaviV2Bridge.onLane(null)
         return
     }
 

@@ -295,11 +295,25 @@ fun MainActivity.updateOvertakeReturnState(now: Long) {
  */
 fun MainActivity.tryReturnToOriginLane(now: Long): Boolean {
     val rs = overtakeReturn
-    if (!rs.returnReady || rs.returning) return false
-    if (overtakeCmdSent || overtakeActionPause) return false
     if (!overtakeReturnEnabled()) return false
-
     val dir = if (overtakeNetLaneChanges > 0) LaneChangeAction.RIGHT else LaneChangeAction.LEFT
+    // 修复返回死锁：首次调用 doOvertakeAction 时仅播报语音进入准备窗（overtakeCmdSent 仍为 false），
+    // 若下一周期因 rs.returning == true 直接 return false，会永远卡死直到 60s 超时。
+    // 这里在 rs.returning 且尚未真正发出命令时继续驱动 doOvertakeAction，并实时复检安全门。
+    if (rs.returning) {
+        if (!overtakeCmdSent && !overtakeActionPause) {
+            if (!opStateManager.state.engaged || LaneChangeSafetyCheck(dir) < 0) {
+                onReturnActionFinished(false, now)
+                return false
+            }
+            doOvertakeAction(dir)
+            return true
+        }
+        return false
+    }
+    if (!rs.returnReady) return false
+    if (overtakeCmdSent || overtakeActionPause) return false
+
     val s = opStateManager.state
 
     // 基础条件与超车一致：OP 定速 + 不在领航接管中

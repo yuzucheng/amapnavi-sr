@@ -749,21 +749,17 @@ fun MainActivity.triggerManualLaneChange(action: LaneChangeAction) {
     val now = System.currentTimeMillis()
     srManualLcAction = action
     srManualLcUntilMs = now + 3400L
-    overtakeAction = action
-    overtakeCmdSent = true
-    overtakeSpeak = true
-    lastOvertakeCmdSendTime = now
-    overtakeLastDirection = action
-    overtakeLastDirectionTime = now
 
     // 立即下发：1) 转向灯信号  2) LANECHANGE 变道命令
+    // 不污染 overtakeCmdSent，避免自动超车关闭时标志残留或与超车状态机并发重发
     SendBlinkerControl(action)
     sendOvertakeActionCmd(action)
     Toast.makeText(this, "已打${dirZh}转向灯并下发向${dirZh}变道指令", Toast.LENGTH_SHORT).show()
     Log.d(SR_TAG, "Manual lane change fired immediately: action=$action")
 
-    // CP(desire_helper.py) 在 Prepare 阶段需要持续 250ms 保活重发，否则 220ms 后会退回 Off
+    // CP(desire_helper.py) 在 Prepare 阶段保活重发，每次重发前均复检完整安全门（盲区 + 实线 + 激光）
     srManualLcJob = lifecycleScope.launch(Dispatchers.Main) {
+        var aborted = false
         try {
             val deadline = System.currentTimeMillis() + 2400L
             while (isActive && System.currentTimeMillis() < deadline) {
@@ -773,20 +769,21 @@ fun MainActivity.triggerManualLaneChange(action: LaneChangeAction) {
                     // CP 已正式进入变道执行阶段，停止重发
                     break
                 }
-                val stillBlind = if (isLeft) {
-                    opStateManager.state.left_blindspot || opStateManager.state.blind_car_l || opStateManager.state.lidar_lblind
-                } else {
-                    opStateManager.state.right_blindspot || opStateManager.state.blind_car_r || opStateManager.state.lidar_rblind
-                }
-                if (stillBlind) {
-                    Log.w(SR_TAG, "Manual lane change keepalive aborted: blindspot appeared ($action)")
+                val safeCode = LaneChangeSafetyCheck(action, LaneChangePurpose.OVERTAKE)
+                if (safeCode < 0) {
+                    Log.w(SR_TAG, "Manual lane change keepalive aborted: unsafe code=$safeCode ($action)")
+                    aborted = true
+                    sendLaneCancelCmd()
                     break
                 }
                 SendBlinkerControl(action)
                 sendOvertakeActionCmd(action)
             }
-            delay(800L)
+            if (!aborted) {
+                delay(800L)
+            }
         } finally {
+            SendBlinkerControl(LaneChangeAction.KEEP)
             if (srManualLcAction == action) {
                 srManualLcAction = LaneChangeAction.KEEP
                 srManualLcUntilMs = 0L
@@ -903,14 +900,14 @@ fun MainActivity.handleSrAction(act: String) {
 }
 
 private fun MainActivity.sendCruiseSpeedStep(arg: String) {
+    // CP 侧 cruise.py 只消费来自 UDP 7706 (carrotMan) 的 carrotCmd="SPEED", carrotArg="UP"|"DOWN"
     val idx = nextLaneCmdIndex()
     val payload = JSONObject().apply {
-        put("index", idx)
-        put("cmd", "SPEED")
-        put("arg", arg)
-        put("timestamp", System.currentTimeMillis())
+        put("carrotIndex", idx)
+        put("carrotCmd", "SPEED")
+        put("carrotArg", arg)
     }.toString()
-    cmUdpServiceSend(payload, port = naviOpPort)
+    cmUdpServiceSend(payload, port = carrotManOpPort)
     Toast.makeText(this, if (arg == "UP") "巡航速度 +5" else "巡航速度 -5", Toast.LENGTH_SHORT).show()
 }
 

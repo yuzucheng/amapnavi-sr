@@ -202,8 +202,18 @@ fun MainActivity.doOvertakeAction(action: LaneChangeAction) {
         return
     }
 
-    // 命令重发机制
-    if ((overtakeCmdSent && now - lastOvertakeCmdSendTime >= RESEND_INTERVAL) && !overtakeCmdExecOk) {
+    // 命令重发机制（重发前必须复检安全门、领航接管态与 C3 ATC 冲突）
+    if (!overtakeActionPause && (overtakeCmdSent && now - lastOvertakeCmdSendTime >= RESEND_INTERVAL) && !overtakeCmdExecOk) {
+        val safeNow = LaneChangeSafetyCheck(overtakeAction, LaneChangePurpose.OVERTAKE)
+        if (safeNow < 0 || naviTakeoverActive() || c3AtcConflictsWith(overtakeAction)) {
+            val msg = "${nowTime} 超车重发前安全/领航复检未通过(code=$safeNow)，取消超车"
+            Log.w("OvertakeCmd", msg)
+            showLaneDebug(msg)
+            sendLaneCancelCmd()
+            finishOvertake(false)
+            completeOvertake(0)
+            return
+        }
         val msg = "${nowTime} 第{$overtakeCmdSentRetryCnt}次重发命令: $overtakeAction"
         Log.d("OvertakeCmd", msg)
         showLaneDebug(msg)
@@ -245,6 +255,8 @@ fun MainActivity.resetOvertakeAction() {
 
 //完成状态处理
 fun MainActivity.completeOvertake(delay_time: Long) {
+    // 立即关闭外挂转向灯，不等待 C3 侧 2s 超时
+    SendBlinkerControl(LaneChangeAction.KEEP)
     if (delay_time > 0) {
         overtakeActionPause = true
 
@@ -337,8 +349,12 @@ fun MainActivity.processOvertakeLaneChangeState(atcState: Int?) {
             showLaneDebug(msg)
 
             appSpeakFile = "audio_lane_change_cancel"
+            overtake_atc_state_curr = atcState
+            lastOvertakeAtcStateChangeTime = now
+            sendLaneCancelCmd()
             finishOvertake(false)
             completeOvertake(USER_CALCEL_OVERTAKE_DELAY)
+            return
         } else {
             //如果状态有变化，说明命令执行了
             if (!overtakeCmdExecOk) {
@@ -354,9 +370,19 @@ fun MainActivity.processOvertakeLaneChangeState(atcState: Int?) {
         lastOvertakeAtcStateChangeTime = now
     }
 
-    // Prepare 期间持续保持变道请求(否则 CP 侧 desire 消失会立刻退回 Off，见常量注释)
-    if (atcState == PreLaneChange && !inOvertakeStarting) {
+    // Prepare 期间持续保持变道请求（每次重发前必须复检安全门、领航接管态与 C3 冲突）
+    if (overtakeCmdSent && !overtakeActionPause && atcState == PreLaneChange && !inOvertakeStarting) {
         if (now - lastOvertakeCmdSendTime >= OVERTAKE_PRE_KEEPALIVE_MS) {
+            val safeNow = LaneChangeSafetyCheck(overtakeAction, LaneChangePurpose.OVERTAKE)
+            if (safeNow < 0 || naviTakeoverActive() || c3AtcConflictsWith(overtakeAction)) {
+                val msg = "${nowTime} 超车保活阶段安全/领航拦截(code=$safeNow)，立即撤回超车命令"
+                Log.w("OvertakeCmd", msg)
+                showLaneDebug(msg)
+                sendLaneCancelCmd()
+                finishOvertake(false)
+                completeOvertake(0)
+                return
+            }
             // 序号由 sendOvertakeActionCmd 内部统一取全局递增号(见 nextLaneCmdIndex)
             sendOvertakeActionCmd(overtakeAction)       // 方向必须保持不变
             lastOvertakeCmdSendTime = now

@@ -148,18 +148,19 @@ fun convert_tbt_type(icon: Int?): Int {
         3    -> 13   // 右转 -> turn right
         4    -> 7    // 左前方转弯 -> fork left
         5    -> 6    // 右前方转弯 -> fork right
-        6    -> 12   // 左后方转弯 -> turn left
-        7    -> 13   // 右后方转弯 -> turn right
-        8    -> 12   // 左转掉头 -> turn left
-        9    -> 13   // 右转掉头 -> turn right
+        6    -> 16   // 左后方转弯 -> sharp left
+        7    -> 19   // 右后方转弯 -> sharp right
+        8    -> 14   // 左转掉头 -> uturn
+        9    -> 14   // 右转掉头 -> uturn
         10   -> 51  // 靠左行驶 -> notification straight直行
         11   -> 51  // 靠右行驶 -> notification straight直行
-        12   -> 51  // 进入环岛 -> notification straight直行
-        13   -> 51  // 离开环岛 -> notification straight直行
-        14   -> 142 // 收费站 -> rotary straight直行
-        16   -> 153 // 隧道 -> straight
+        12   -> 131 // 进入环岛 -> rotary
+        13   -> 132 // 离开环岛 -> rotary
+        14   -> 153 // 收费站 -> TG
+        15   -> 201 // 目的地 -> arrive
+        16   -> 51  // 隧道 -> straight（不误标为收费站）
         65   -> 7    // 走左侧岔路 -> fork left
-        66   -> 6    // 走右侧岔路 -> fork left
+        66   -> 6    // 走右侧岔路 -> fork right
         else -> -1   // 未知或未匹配
     }
 }

@@ -75,10 +75,34 @@ object NaviV2Bridge {
         val destLon: Double? = null,
     )
 
+    @Volatile
+    private var appContext: Context? = null
+
     private val sources = NaviSourceTracker()
     private val ws = NaviV2WsClient()
-    private val manager = NaviV2StreamManager(ws, sources)
+    private val manager = NaviV2StreamManager(
+        ws,
+        sources,
+        suppressHighwayLeftGuidance = {
+            appContext?.getSharedPreferences("user_settings", Context.MODE_PRIVATE)
+                ?.getBoolean(LeftGuidancePolicy.PREFERENCE_KEY, false) == true
+        },
+    )
     private val compact = CompactStateClient()
+
+    /**
+     * 统一高德原始电子眼类型 → CarrotPilot/TMap SDI 类型码，消除 10001/13005/10007 与 12110 码域混用：
+     *  - 高德 0(固定测速) -> CP 0(固定测速)
+     *  - 高德 4(流动测速) -> CP 7(流动测速，受 AutoNaviSpeedCtrlMode>=3 控制)
+     *  - 高德 5/6(区间测速起/终) -> CP 4(区间测速)
+     *  - 其余违章/监控/红绿灯摄像头不作为限速减速源，映射为 -1 或保留非减速码
+     */
+    internal fun mapAmapCameraTypeToCpSdi(rawType: Int): Int = when (rawType) {
+        0 -> 0   // 固定测速
+        4 -> 7   // 流动测速
+        5, 6 -> 4 // 区间测速
+        else -> rawType
+    }
 
     private var scope: CoroutineScope? = null
     private var tickJob: Job? = null
@@ -143,6 +167,7 @@ object NaviV2Bridge {
     // ─────────────────────────── 模式开关 ───────────────────────────
 
     fun loadMode(context: Context) {
+        appContext = context.applicationContext
         CpNetworkBinder.init(context)
         val prefs = context.getSharedPreferences("user_settings", Context.MODE_PRIVATE)
         mode = prefs.getInt(PREF_MODE_KEY, MODE_LEGACY)
@@ -340,7 +365,7 @@ object NaviV2Bridge {
         if (sdiType != null && sdiType >= 0 && sdiDist != null && sdiDist >= 0) {
             sources.updateSdi(
                 AmapSdiSource(
-                    type = sdiType,
+                    type = mapAmapCameraTypeToCpSdi(sdiType),
                     distanceM = sdiDist,
                     speedLimitKph = input.sdiSpeedLimitKph?.takeIf { it > 0 },
                     routeGeneration = gen,
@@ -402,6 +427,13 @@ object NaviV2Bridge {
             )
         )
         sources.update("vehicle", nowMs = fix.receivedAtMs)
+    }
+
+    /** 高德 60073 红绿灯倒计时：接入 Navi v2 traffic_signal 流。 */
+    fun onTrafficSignal(status: Int?, direction: Int?, countdownSec: Int?) {
+        if (!isNaviV2) return
+        val now = System.currentTimeMillis()
+        sources.updateNavigationSignal(status, direction, countdownSec, routeGeneration, now)
     }
 
     /** 高德 13012（车道图）到达时调用。 */
@@ -557,7 +589,7 @@ object NaviV2Bridge {
         }
         sources.updateSdi(
             AmapSdiSource(
-                type = type,
+                type = mapAmapCameraTypeToCpSdi(type),
                 distanceM = distanceM,
                 speedLimitKph = speedLimitKph?.takeIf { it in 1..MAX_SDI_LIMIT_KPH },
                 routeGeneration = gen,
@@ -582,7 +614,7 @@ object NaviV2Bridge {
         }
         sources.updateSdi(
             AmapSdiSource(
-                type = type,
+                type = mapAmapCameraTypeToCpSdi(type),
                 distanceM = distanceM,
                 speedLimitKph = speedLimitKph?.takeIf { it in 1..MAX_SDI_LIMIT_KPH },
                 routeGeneration = gen,

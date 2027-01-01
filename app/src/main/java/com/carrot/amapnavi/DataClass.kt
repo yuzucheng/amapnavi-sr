@@ -201,6 +201,7 @@ data class OpState(
         var r_edge_prob: Float? = null,
 
         var atc_state: Int? = null,
+        var atc_type: String = "none",
 
         var data_time : Long = 0L,
         var nTurnInfo : Int = -1,

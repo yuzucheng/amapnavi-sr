@@ -88,6 +88,29 @@ class FloatField(
     }
 }
 
+class StringField(
+        key: String,
+        private val setter: (OpState, String) -> Unit,
+        private val defaultVal: String = "none",
+        resetOnTimeout: Boolean = true
+) : FieldSpec(key, resetOnTimeout) {
+
+    override fun update(
+            json: JSONObject,
+            state: OpState,
+            lastUpdate: MutableMap<String, Long>,
+            now: Long,
+            debounceMs: Long
+    ) {
+        if (json.has(key) && !json.isNull(key)) {
+            setter(state, json.optString(key, defaultVal))
+            lastUpdate[key] = now
+        } else if (shouldReset(lastUpdate, now, debounceMs)) {
+            setter(state, defaultVal)
+        }
+    }
+}
+
 private val OP_FIELD_TABLE = listOf(
         //常规车辆状态
         BoolField("IsOnroad", { s, v -> s.isOnroad = v }, resetOnTimeout = false),
@@ -206,7 +229,8 @@ private val OP_FIELD_TABLE = listOf(
         FloatField("r_edge_prob", { s, v -> s.r_edge_prob = v }),
 
         //自动转弯状态
-        IntField("atc_state", { s, v -> s.atc_state = v }, resetOnTimeout = false)
+        IntField("atc_state", { s, v -> s.atc_state = v }, resetOnTimeout = false),
+        StringField("atc_type", { s, v -> s.atc_type = v }, defaultVal = "none", resetOnTimeout = true)
 )
 
 class OpStateManager(
