@@ -75,6 +75,22 @@ object CpNetworkBinder {
         return sharedClient.newCall(request).execute()
     }
 
+    /**
+     * 局域网快速 TCP 端口探测（严格走 CP 所在非蜂窝网络），用于 7714/7706 协议自动识别。
+     */
+    fun probeTcp(host: String, port: Int, timeoutMs: Int = 1000): Boolean {
+        val clean = host.trim().substringBefore(':').removePrefix("[").removeSuffix("]")
+        if (clean.isEmpty()) return false
+        setCpHost(clean)
+        return runCatching {
+            Socket().use { s ->
+                bind(s)
+                s.connect(InetSocketAddress(clean, port), timeoutMs.coerceIn(200, 3000))
+                true
+            }
+        }.getOrDefault(false)
+    }
+
     /** 仅用于独立 :web 进程（C3 :7000 / :8088 WebView），将该子进程全部流量绑定到 C3 所在局域网。 */
     fun bindCurrentProcessToCpNetwork(host: String): Boolean {
         setCpHost(host)

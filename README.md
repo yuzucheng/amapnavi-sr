@@ -2,6 +2,13 @@
 
 面向 **openpilot / CarrotPilot (C3)** 的全屏 3D 智驾 SR（Surround Reality）与高德地图融合导航安卓车机/手机应用。将 C3 实时视觉感知、规控轨迹、周围车辆、盲区雷达与高德实时导航路线、车道级引导、路口/匝道/高架/隧道/环岛/收费站等复杂道路场景无缝融为一体，带来接近新势力车机原生 NOA 的驾驶可视化体验。
 
+## V1.5.34 · 双端体验版 · build 82
+
+[Android 空 Key APK（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.34/AmapNavi-SR-V1.5.34.apk) · [iOS 未签名 IPA（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.34/AmapNavi-SR-iOS-V1.5.34-unsigned.ipa)
+
+- **7714 / 7706 导航协议自动识别（默认开启）**：Android 新增 `自动识别（默认）/ 强制 Navi v2 (7714) / 强制经典 (7706)` 三档协议模式。连接 C3 后通过局域网非蜂窝通道（`CpNetworkBinder`）1 秒快速探测 `C3:7714`：探测通自动启用 13 流 Navi v2（完整路线折线/车道图/电子眼/限速）；不通或持续握手失败自动无缝回退经典 UDP `7706`，新装机零配置即可获得最佳链路。
+- **双端 C3 手动 IP 输入防呆校验**：Android 与 iOS（含 SR 抽屉、弹窗与设备扫描页）统一拦截连续小数点（如 `192.168..0.139`）、空格、中文标点（`。/，`）、误带 `http://` 或端口及超 `0~255` 段值，直接弹窗给出精确错误原因，杜绝输错 IP 导致连不上 C3。
+
 ## V1.5.33 · 双端体验版 · build 81
 
 [Android 空 Key APK（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.33/AmapNavi-SR-V1.5.33.apk) · [iOS 未签名 IPA（CNB 国内高速）](https://cnb.cool/yuzucheng/amapnavi-sr/-/releases/download/v1.5.33/AmapNavi-SR-iOS-V1.5.33-unsigned.ipa)

@@ -27,6 +27,8 @@ object NaviV2Bridge {
     const val PREF_MODE_KEY = "navi_send_mode"
     const val MODE_LEGACY = 0
     const val MODE_NAVI_V2 = 1
+    /** 自动识别（默认）：探测 C3:7714，通则启用 Navi v2，不通则自动回退经典 7706 */
+    const val MODE_AUTO = 2
 
     /** Route generation bump threshold: remaining distance jumping up means a re-route. */
     private const val REROUTE_JUMP_M = 800
@@ -37,10 +39,36 @@ object NaviV2Bridge {
     /** SDI 限速的合法范围（与 10001 的摄像头限速一致） */
     private const val MAX_SDI_LIMIT_KPH = 249
 
-    @Volatile
-    private var mode = MODE_LEGACY
+    /** 自动探测 7714 超时与同 IP 重探冷却 */
+    private const val AUTO_PROBE_TIMEOUT_MS = 1000
+    private const val AUTO_REPROBE_COOLDOWN_MS = 15_000L
 
-    val isNaviV2: Boolean get() = mode == MODE_NAVI_V2
+    @Volatile
+    private var mode = MODE_AUTO
+
+    @Volatile
+    private var autoDetectedV2 = false
+
+    @Volatile
+    private var probing = false
+
+    @Volatile
+    private var lastProbedHost = ""
+
+    @Volatile
+    private var lastProbeMs = 0L
+
+    /** 用户配置的协议模式（0=强制经典7706 / 1=强制Navi v2 / 2=自动识别） */
+    val configuredMode: Int get() = mode
+
+    /** 当前实际生效的协议是否为 Navi v2 (7714) */
+    val isNaviV2: Boolean get() = mode == MODE_NAVI_V2 || (mode == MODE_AUTO && autoDetectedV2)
+
+    fun statusLabel(): String = when (mode) {
+        MODE_NAVI_V2 -> "强制 Navi v2 (7714)"
+        MODE_LEGACY -> "强制经典 (7706)"
+        else -> if (autoDetectedV2) "自动识别 → Navi v2 (7714)" else "自动识别 → 经典 (7706)"
+    }
 
     /** 一次高德 10001 广播解析出的导航快照（由 MainActivity 侧组装，避免这里依赖 Activity） */
     data class GuideInput(
@@ -170,32 +198,82 @@ object NaviV2Bridge {
         appContext = context.applicationContext
         CpNetworkBinder.init(context)
         val prefs = context.getSharedPreferences("user_settings", Context.MODE_PRIVATE)
-        mode = prefs.getInt(PREF_MODE_KEY, MODE_LEGACY)
+        mode = prefs.getInt(PREF_MODE_KEY, MODE_AUTO)
         // Web 补线客户端只需要一个 applicationContext 读 Key/开关
         AmapWebRouteClient.attach(context)
     }
 
     fun setMode(context: Context, value: Int) {
-        val previous = mode
-        mode = value
+        val clean = when (value) {
+            MODE_LEGACY, MODE_NAVI_V2, MODE_AUTO -> value
+            else -> MODE_AUTO
+        }
+        val wasV2 = isNaviV2
+        mode = clean
+        lastProbedHost = ""
+        lastProbeMs = 0L
+        if (clean == MODE_LEGACY) autoDetectedV2 = false
         context.getSharedPreferences("user_settings", Context.MODE_PRIVATE)
-            .edit().putInt(PREF_MODE_KEY, value).apply()
-        // 从 v2 落回旧格式：必须主动收掉 7714/7000，否则 CP 侧还留着旧会话
-        if (previous == MODE_NAVI_V2 && value != MODE_NAVI_V2) stop()
-        Log.i(TAG, "navi send mode -> $value (0=旧格式7706, 1=NaviV2 7714)")
+            .edit().putInt(PREF_MODE_KEY, clean).apply()
+        // 从 v2 落回旧格式：必须主动收掉 7714，否则 CP 侧还留着旧会话
+        if (wasV2 && !isNaviV2) stop()
+        Log.i(TAG, "navi send mode -> $clean (0=强制7706, 1=强制7714, 2=自动识别; activeV2=$isNaviV2)")
+    }
+
+    /** 自动模式后台快速探测 C3:7714（1s 超时），通则自动切 7714，不通则平滑保持 7706。 */
+    private fun triggerAutoProbe(host: String) {
+        val now = System.currentTimeMillis()
+        if (probing) return
+        if (host == lastProbedHost && (now - lastProbeMs) < AUTO_REPROBE_COOLDOWN_MS) return
+        probing = true
+        lastProbedHost = host
+        lastProbeMs = now
+        Thread({
+            try {
+                val reachable = CpNetworkBinder.probeTcp(host, NaviV2Constants.DEFAULT_PORT, AUTO_PROBE_TIMEOUT_MS)
+                if (mode != MODE_AUTO) return@Thread
+                if (reachable) {
+                    if (!autoDetectedV2) {
+                        Log.i(TAG, "auto-detect: $host:7714 reachable -> switching to Navi v2 (7714)")
+                    }
+                    autoDetectedV2 = true
+                    startV2Internal(host)
+                } else {
+                    if (autoDetectedV2) {
+                        Log.i(TAG, "auto-detect: $host:7714 unreachable -> falling back to classic UDP 7706")
+                        autoDetectedV2 = false
+                        stop()
+                    } else {
+                        Log.i(TAG, "auto-detect: $host:7714 unreachable -> staying on classic UDP 7706")
+                    }
+                }
+            } finally {
+                probing = false
+            }
+        }, "NaviV2AutoProbe").apply { isDaemon = true }.start()
     }
 
     // ─────────────────────────── 生命周期 ───────────────────────────
 
-    /**
-     * CP 地址确定后调用。可以重复调用：内部做**地址抖动抑制**。
-     *
-     * 现场可能有两台设备（或同一台设备的两个网口）都在往本机发 CM 包，地址会交替出现；
-     * 若每个 UDP 包都直接 `setTarget`，socket 会被反复作废，表现为"握手成功随即 EOF"。
-     * 因此同一地址要连续出现若干次才采纳。
-     */
     @Synchronized
     fun start(host: String) {
+        val clean = host.trim()
+        if (clean.isBlank()) return
+        if (mode == MODE_LEGACY) return
+        if (mode == MODE_AUTO) {
+            if (autoDetectedV2 && started && currentHost == clean) return
+            if (autoDetectedV2 && !started) {
+                startV2Internal(clean)
+            } else {
+                triggerAutoProbe(clean)
+            }
+            return
+        }
+        startV2Internal(clean)
+    }
+
+    @Synchronized
+    private fun startV2Internal(host: String) {
         if (!isNaviV2 || host.isBlank()) return
         if (knownHosts.add(host)) Log.i(TAG, "CP host learned: $host (known=${knownHosts.size})")
         // 会话建立后不再因为 UDP 里出现的其它地址（同一台 CP 可能报出多个 IP）而重建
@@ -214,7 +292,15 @@ object NaviV2Bridge {
                 }
                 NaviV2ConnectionState.RECONNECTING -> {
                     hostFailures += 1
-                    if (hostFailures >= ROTATE_AFTER_FAILURES) rotateHost()
+                    if (hostFailures >= ROTATE_AFTER_FAILURES) {
+                        if (mode == MODE_AUTO && knownHosts.size <= 1 && hostFailures >= 4) {
+                            Log.w(TAG, "auto-detect: $currentHost:7714 repeated failures -> fallback to 7706")
+                            autoDetectedV2 = false
+                            stop()
+                        } else {
+                            rotateHost()
+                        }
+                    }
                 }
                 else -> Unit
             }

@@ -312,9 +312,22 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
         }
 
         @JavascriptInterface
-        fun connectC3Ip(ip: String?) {
-            val host = ip?.trim().orEmpty()
-            if (host.isEmpty()) return
+        fun connectC3Ip(ip: String?): String {
+            val check = IpInputValidator.validate(ip)
+            if (!check.valid) {
+                runOnUiThread {
+                    androidx.appcompat.app.AlertDialog.Builder(this@configureSrWebView)
+                        .setTitle("IP 地址格式不正确")
+                        .setMessage(check.errorMessage)
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+                return JSONObject().apply {
+                    put("ok", false)
+                    put("error", check.errorMessage)
+                }.toString()
+            }
+            val host = check.normalizedIp
             runOnUiThread {
                 getSharedPreferences("user_settings", Context.MODE_PRIVATE)
                     .edit().putString("sr_manual_c3_ip", host).apply()
@@ -325,6 +338,10 @@ private fun MainActivity.configureSrWebView(wv: WebView) {
                 NaviV2Bridge.ensureCompact(host)
                 Toast.makeText(this@configureSrWebView, "已连接 C3：$host", Toast.LENGTH_SHORT).show()
             }
+            return JSONObject().apply {
+                put("ok", true)
+                put("ip", host)
+            }.toString()
         }
 
         @JavascriptInterface
@@ -985,6 +1002,8 @@ private fun MainActivity.buildFullSettingsJson(): JSONObject {
         put("app_navi", prefs.getBoolean("app_navi", false))
         put("app_road_navi", prefs.getBoolean("app_road_navi", false))
         put("navi_v2", NaviV2Bridge.isNaviV2)
+        put("navi_send_mode", NaviV2Bridge.configuredMode)
+        put("navi_proto_label", NaviV2Bridge.statusLabel())
         put("nav_mode", prefs.getInt("nav_mode", 2))
         put("nav_turn",prefs.getBoolean("nav_turn",false))
         put("suggest_lane_en", prefs.getBoolean("suggest_lane_en", false))
@@ -1097,6 +1116,14 @@ private fun MainActivity.applySingleSetting(key: String, raw: String) {
         }
         "return_to_lane" -> {
             OvertakeWebSettings.saveReturnSwitch(this, asBool())
+            return
+        }
+        "navi_send_mode" -> {
+            val m = asInt(NaviV2Bridge.MODE_AUTO).coerceIn(NaviV2Bridge.MODE_LEGACY, NaviV2Bridge.MODE_AUTO)
+            NaviV2Bridge.setMode(this, m)
+            if (m != NaviV2Bridge.MODE_LEGACY) {
+                (carrotManIp ?: naviSrvIp)?.takeIf { it.isNotBlank() }?.let { NaviV2Bridge.start(it) }
+            }
             return
         }
         "navi_v2" -> {

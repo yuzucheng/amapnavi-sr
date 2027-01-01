@@ -7498,7 +7498,7 @@
     lidar_front_dist_mode: 0, lidar_front_dist_m: 5, lidar_front_time_s: 1.2,
     lidar_rear_dist_mode: 0, lidar_rear_dist_m: 10, lidar_rear_time_s: 1.5,
     lidar_front_vrel_time_s: 4, lidar_rear_vrel_time_s: 4,
-    app_navi: false, app_road_navi: false, navi_v2: true, nav_mode: 2, nav_turn: false,
+    app_navi: false, app_road_navi: false, navi_v2: true, navi_send_mode: 2, navi_proto_label: '自动识别', nav_mode: 2, nav_turn: false,
     suggest_lane_en: false, dis_lane_en: false, keep_left_en: false, keep_right_en: false,
     navi_speak: true, navi_speak_first: true, navi_blind_dec_speed: false,
     last_lane_suppress_en: true, road_median: true, road_right_first: true,
@@ -7974,7 +7974,13 @@
       '<div class="set-adv' + (openAdv.connect_compat ? ' open' : '') + '">' +
       '<button class="set-adv-head" data-adv="connect_compat"><span>高级参数 · 协议兼容</span><span class="adv-arrow">▸</span></button>' +
       '<div class="set-adv-body">' +
-      renderRowHtml({ t: 'sw', k: 'navi_v2', name: '启用 Navi v2 协议 (7714)', desc: '默认开启，走 7714 二进制导航链路；仅极老版本 C3 需关闭以兼容 7706' }) +
+      renderRowHtml({
+        t: 'sel',
+        k: 'navi_send_mode',
+        name: 'C3 导航协议模式',
+        desc: '当前生效：' + (cfgState.navi_proto_label || (cfgState.navi_v2 ? 'Navi v2 (7714)' : '经典 7706')) + '。自动识别会探测 C3:7714，支持则切 Navi v2，旧版自动回退经典 7706',
+        opts: [['2', '自动识别（默认）'], ['1', '强制 Navi v2 (7714)'], ['0', '强制经典 (7706)']]
+      }) +
       '</div></div>';
   }
 
@@ -7986,7 +7992,7 @@
     if (!d) {
       d = {
         c3Ip: cfgState.c3_ip || '-', compactConnected: target.source === 'c3', hz: target.hz || 0,
-        protocol: cfgState.navi_v2 ? 'Navi v2' : '经典 7706', vKph: target.ego.vKph, cruiseKph: target.ego.cruiseKph,
+        protocol: cfgState.navi_proto_label || (cfgState.navi_v2 ? 'Navi v2' : '经典 7706'), vKph: target.ego.vKph, cruiseKph: target.ego.cruiseKph,
         limitKph: target.ego.limitKph, cruiseMode: target.ego.cruiseMode || 'standby',
         latActive: !!target.ego.latActive, longActive: !!target.ego.longActive, gear: target.ego.gear || '-',
         laneCount: target.laneCount, egoLaneIdx: target.egoLaneIdx + 1, carCount: (target.cars || []).length,
@@ -8344,15 +8350,53 @@
       }
       return;
     }
+    function validateIpv4Input(raw) {
+      var s = (raw || '').trim();
+      if (!s) return '请输入 C3 的 IP 地址（例如 192.168.1.11）';
+      if (/\s/.test(s)) return 'IP 地址不能包含空格，请检查后重试';
+      if (/[。，．,]/.test(s)) return '检测到中文标点或逗号，请使用英文小数点 "."';
+      if (s.indexOf('://') >= 0 || s.indexOf('/') >= 0 || s.indexOf(':') >= 0) return '请只输入纯 IPv4 地址，不要带 http:// 或端口号';
+      if (s.charAt(0) === '.' || s.charAt(s.length - 1) === '.' || s.indexOf('..') >= 0) return 'IP 格式错误：存在连续小数点(..)或首尾多余小数点';
+      var parts = s.split('.');
+      if (parts.length !== 4) return 'IPv4 必须由 4 段数字组成（当前 ' + parts.length + ' 段）';
+      var allZero = true, allMax = true;
+      for (var i = 0; i < 4; i++) {
+        if (!/^\d+$/.test(parts[i])) return 'IP 第 ' + (i + 1) + ' 段包含非数字字符';
+        var n = parseInt(parts[i], 10);
+        if (n < 0 || n > 255) return 'IP 第 ' + (i + 1) + ' 段超出范围（须为 0~255）';
+        if (n !== 0) allZero = false;
+        if (n !== 255) allMax = false;
+      }
+      if (allZero || allMax) return '无效的主机 IP 地址';
+      return '';
+    }
     var cu = ev.target.closest('[data-custom]');
     if (cu) {
       var act = cu.dataset.custom;
       if (act === 'connect_c3') {
         var ip = (document.getElementById('inpC3Ip').value || '').trim();
-        if (ip && hasBridge && window.NavBridge.connectC3Ip) {
-          window.NavBridge.connectC3Ip(ip);
-          cfgState.c3_ip = ip;
-          showHint('正在连接 C3: ' + ip, 2000);
+        var ipErr = validateIpv4Input(ip);
+        if (ipErr) {
+          showHint(ipErr, 3200);
+          if (hasBridge && window.NavBridge.connectC3Ip) {
+            try { window.NavBridge.connectC3Ip(ip); } catch (e) {}
+          }
+          return;
+        }
+        if (hasBridge && window.NavBridge.connectC3Ip) {
+          var resRaw = window.NavBridge.connectC3Ip(ip);
+          var ok = true;
+          try {
+            if (typeof resRaw === 'string' && resRaw.indexOf('{') === 0) {
+              var parsed = JSON.parse(resRaw);
+              if (parsed && parsed.ok === false) { ok = false; showHint(parsed.error || 'IP 格式不正确', 3200); }
+              else if (parsed && parsed.ip) { ip = parsed.ip; }
+            }
+          } catch (e) {}
+          if (ok) {
+            cfgState.c3_ip = ip;
+            showHint('正在连接 C3: ' + ip, 2000);
+          }
         }
       } else if (act === 'privacy_amap') {
         if (hasBridge && window.NavBridge.openAmapPrivacy) window.NavBridge.openAmapPrivacy();

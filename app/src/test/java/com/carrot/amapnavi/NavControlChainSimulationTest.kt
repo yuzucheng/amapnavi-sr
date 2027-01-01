@@ -184,4 +184,44 @@ class NavControlChainSimulationTest {
 
         println("[SIM-A5] Suggested-lane cross count PASS: ego=0 -> $neededFrom0 lanes, ego=2 -> $neededFrom2 lanes")
     }
+
+    @Test
+    fun sim06_ipInputValidator_rejectsTyposAndAcceptsValidIpv4() {
+        // 合法地址（含首尾空白自动清理）
+        val ok1 = IpInputValidator.validate("192.168.0.139")
+        assertTrue(ok1.valid)
+        assertEquals("192.168.0.139", ok1.normalizedIp)
+
+        val ok2 = IpInputValidator.validate("  192.168.11.221  ")
+        assertTrue(ok2.valid)
+        assertEquals("192.168.11.221", ok2.normalizedIp)
+
+        // 车友典型误输入：连续点、中间空格、中文句号、带端口/协议、段数不对、超 255、广播地址
+        val badCases = listOf(
+            "192.168..0.139" to "连续小数点",
+            "192.168. 0.139" to "空格",
+            "192。168.0.139" to "中文标点",
+            "http://192.168.1.11" to "纯 IPv4",
+            "192.168.1.11:7000" to "纯 IPv4",
+            "192.168.1" to "4 段",
+            "192.168.1.256" to "超出范围",
+            "0.0.0.0" to "无效的主机",
+            "255.255.255.255" to "无效的主机",
+            "" to "请输入",
+        )
+        for ((input, expectedKey) in badCases) {
+            val res = IpInputValidator.validate(input)
+            assertFalse("应拦截非法 IP: '$input'", res.valid)
+            assertTrue("错误提示应包含 '$expectedKey'，实际 '${res.errorMessage}'",
+                res.errorMessage.contains(expectedKey))
+        }
+        println("[SIM-A6] IpInputValidator PASS: 2 valid normalized, ${badCases.size} typo cases rejected with clear popup reasons")
+    }
+
+    @Test
+    fun sim07_naviV2Bridge_defaultModeIsAuto() {
+        assertEquals(NaviV2Bridge.MODE_AUTO, NaviV2Bridge.configuredMode)
+        assertTrue(NaviV2Bridge.statusLabel().contains("自动识别"))
+        println("[SIM-A7] NaviV2Bridge default mode PASS: configuredMode=${NaviV2Bridge.configuredMode}, label='${NaviV2Bridge.statusLabel()}'")
+    }
 }

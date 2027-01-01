@@ -304,8 +304,8 @@ class NavSettingActivity : AppCompatActivity() {
         cbSafetyLegacy.isChecked = prefs.getBoolean("safety_legacy_mode", true)
         cbLastLaneSuppress.isChecked = prefs.getBoolean("last_lane_suppress_en", true)
         cbDriveLog.isChecked = prefs.getBoolean("drive_log_en", true)
-        cbNaviV2.isChecked = prefs.getInt(NaviV2Bridge.PREF_MODE_KEY, NaviV2Bridge.MODE_LEGACY) ==
-                NaviV2Bridge.MODE_NAVI_V2
+        cbNaviV2.isChecked = prefs.getInt(NaviV2Bridge.PREF_MODE_KEY, NaviV2Bridge.MODE_AUTO) !=
+                NaviV2Bridge.MODE_LEGACY
         etNaviMinSpeed.setText(prefs.getInt("navi_min_speed", 20).toString())
         etAtcDistH.setText(prefs.getInt("atc_dist_h", 2000).toString())
         etAtcDistL.setText(prefs.getInt("atc_dist_l", 500).toString())
